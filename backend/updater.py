@@ -29,8 +29,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-GITHUB_OWNER = 'Gyulaa'
-GITHUB_REPO  = 'Image-Organizer'
+GITHUB_OWNER = 'gyulamiklos'
+GITHUB_REPO  = 'mnemosyne'
 _API_URL     = f'https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest'
 
 IS_FROZEN = getattr(sys, 'frozen', False)
