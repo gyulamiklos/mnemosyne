@@ -1269,10 +1269,12 @@ This is the part that matters most. Every individual failure above is recoverabl
 
 | Tool | Version |
 |---|---|
-| Python | 3.11+ |
+| Python | 3.11 (what CI builds with; newer versions may lack wheels for `insightface` / `onnxruntime`) |
 | Node.js | 18+ |
 
 > **Windows:** building `insightface` may require the [Visual C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) ("Desktop development with C++" workload).
+>
+> **Linux:** `insightface` compiles a C++ extension and needs `g++` (`sudo apt install g++`). If the system Python is newer than 3.11, [`uv`](https://docs.astral.sh/uv/) fetches a 3.11 for the venv.
 
 ---
 
@@ -1280,7 +1282,7 @@ This is the part that matters most. Every individual failure above is recoverabl
 
 ```bash
 git clone <repo-url>
-cd Image-Organizer
+cd mnemosyne
 ```
 
 ### Python backend
@@ -1293,6 +1295,14 @@ python -m venv .venv
 source .venv/bin/activate       # macOS / Linux
 
 pip install -r requirements.txt
+```
+
+Or with `uv`, on any OS: `uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements.txt`.
+
+Enable the repo's git hooks once per clone — `pre-commit` runs `scripts/check.sh`, `commit-msg` strips AI attribution trailers:
+
+```bash
+git config core.hooksPath .githooks
 ```
 
 ### Frontend
@@ -1321,12 +1331,23 @@ npm run dev
 
 Open: **http://localhost:5173**
 
+### Developing against a scratch copy (macOS / Linux)
+
+Run like the above, the backend uses `projects/` and `config.json` next to the code — your real data. For development, `scripts/dev.sh` sets `MNEMOSYNE_APP_DIR` to a scratch folder (`~/.cache/mnemosyne-dev` unless you set it) **before** Python starts, which matters because importing `backend` already activates and migrates a project:
+
+```bash
+scripts/dev.sh copy <path-to-a-project-dir>   # copies the whole folder, WAL files included
+scripts/dev.sh backend                        # instead of Terminal 1 above
+scripts/dev.sh py -c "from backend import main"   # any one-off script or import check
+scripts/check.sh                              # frontend type check + build, backend byte-compile
+```
+
 ---
 
 ## Project structure
 
 ```
-Image-Organizer/
+mnemosyne/
 ├── backend/
 │   ├── main.py              # FastAPI app, all REST API endpoints
 │   ├── scanner.py           # Background, resumable file scanner
@@ -1384,6 +1405,12 @@ Image-Organizer/
 │           ├── ProjectSwitcher.tsx
 │           ├── FolderPicker.tsx
 │           └── NameEditor.tsx
+├── scripts/
+│   ├── check.sh             # One command for "green": frontend build + backend byte-compile
+│   └── dev.sh               # Runs backend code against a scratch app dir, never projects/
+├── .githooks/               # pre-commit (check.sh) + commit-msg; enable with core.hooksPath
+├── .claude/                 # Agent settings, guard rules, area rules (see CLAUDE.md)
+├── STATE.md                 # One-page "where the work stands", for the next session
 ├── version.txt              # Written by CI before build; "dev" in local checkouts
 ├── mnemosyne.spec           # PyInstaller build spec
 ├── requirements.txt
@@ -1816,7 +1843,8 @@ This file and `CLAUDE.md` are read at the start of the next task, so a change th
 | What a feature does for the user | this file → *For users* |
 | How a subsystem works, and *why* it is built that way | this file → the section for that area |
 | Which files must change together | this file → the checklist above |
-| How to work in this repo — workflow, verification, conventions, traps | `CLAUDE.md` |
+| How to work in this repo — workflow, verification, conventions, traps that apply everywhere | `CLAUDE.md` |
+| Advice or a trap that belongs to one area (backend, frontend, export, assistant, …) | `.claude/rules/<area>.md`, loaded only when a matching file is read |
 | Rules that override an AI assistant's default behaviour | `CLAUDE.md` → *Non-negotiables* |
 
 Rules for keeping them usable:
