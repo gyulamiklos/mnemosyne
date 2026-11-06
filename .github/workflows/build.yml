@@ -13,8 +13,15 @@ jobs:
         include:
           - os: windows-latest
             name: windows
+            asset: Mnemosyne-windows.zip
           - os: macos-latest
             name: mac
+            asset: Mnemosyne-mac.zip
+          # The oldest supported runner: a PyInstaller build runs on the glibc it was
+          # built against and newer, not older.
+          - os: ubuntu-22.04
+            name: linux
+            asset: Mnemosyne-linux.tar.gz
 
     runs-on: ${{ matrix.os }}
 
@@ -46,8 +53,8 @@ jobs:
           $date = (Get-Date -Format "yyyyMMdd")
           "build-$date-${{ github.run_number }}" | Out-File -FilePath version.txt -Encoding utf8 -NoNewline
 
-      - name: Write version (macOS)
-        if: runner.os == 'macOS'
+      - name: Write version (macOS, Linux)
+        if: runner.os != 'Windows'
         run: printf "build-$(date +%Y%m%d)-${{ github.run_number }}" > version.txt
 
       - name: Build with PyInstaller
@@ -62,10 +69,16 @@ jobs:
         if: runner.os == 'macOS'
         run: cd dist && zip -r ../Mnemosyne-mac.zip Mnemosyne.app
 
+      # A tarball, not a zip: the updater extracts it with tarfile, which keeps the
+      # executable bits that zipfile drops (see backend/updater.py, ASSET_NAME).
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: tar -czf Mnemosyne-linux.tar.gz -C dist Mnemosyne
+
       - uses: actions/upload-artifact@v4
         with:
           name: Mnemosyne-${{ matrix.name }}
-          path: Mnemosyne-${{ matrix.name }}.zip
+          path: ${{ matrix.asset }}
           if-no-files-found: error
 
   release:
@@ -89,6 +102,7 @@ jobs:
           gh release create "$TAG" \
             artifacts/Mnemosyne-windows/Mnemosyne-windows.zip \
             artifacts/Mnemosyne-mac/Mnemosyne-mac.zip \
+            artifacts/Mnemosyne-linux/Mnemosyne-linux.tar.gz \
             --title "Mnemosyne — $TAG" \
             --notes "## Letöltés
 
@@ -96,5 +110,6 @@ jobs:
           |----------|------|
           | Windows | \`Mnemosyne-windows.zip\` → kicsomagol, duplakattint \`Mnemosyne.exe\` |
           | Mac | \`Mnemosyne-mac.zip\` → kicsomagol, \`Mnemosyne.app\` az Applications mappába |
+          | Linux | \`Mnemosyne-linux.tar.gz\` → \`tar -xzf\`, majd \`./Mnemosyne/Mnemosyne\` |
 
           > **Első indításkor** az insightface modell (~300 MB) automatikusan letöltődik — ehhez internet szükséges."

@@ -134,7 +134,7 @@ Commit only when asked. Never push, force-push, amend, or skip hooks unless aske
 
 **Solo project — work on `main`.** Only one person develops this right now, so commit straight to `main`; no feature branches unless asked for one.
 
-A push to `main` triggers `.github/workflows/build.yml`, which builds and publishes the Windows and macOS bundles — so a commit here is a release, not a checkpoint.
+A push to `main` triggers `.github/workflows/build.yml`, which builds and publishes the Windows, macOS and Linux bundles — so a commit here is a release, not a checkpoint.
 
 ---
 

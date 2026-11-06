@@ -36,6 +36,7 @@ The assistant and web research are the only features that send your family data 
 |---|---|
 | **Windows** | Windows 10 or newer (64-bit) |
 | **macOS** | macOS 11 Big Sur or newer |
+| **Linux** | 64-bit, glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) |
 
 No Python, no Node.js, no technical setup needed — just download and run.
 
@@ -47,9 +48,11 @@ No Python, no Node.js, no technical setup needed — just download and run.
 2. Download the file for your computer:
    - **Windows** → `Mnemosyne-windows.zip`
    - **Mac** → `Mnemosyne-mac.zip`
-3. Unzip the downloaded file
+   - **Linux** → `Mnemosyne-linux.tar.gz`
+3. Unzip the downloaded file (Linux: `tar -xzf Mnemosyne-linux.tar.gz`)
 4. **Windows**: open the unzipped folder and double-click `Mnemosyne.exe`
    **Mac**: open the unzipped folder, double-click `Mnemosyne.app`
+   **Linux**: run `./Mnemosyne/Mnemosyne` from a terminal. Put the folder somewhere you can write to (your home folder) — your projects are stored inside it
 
 > **Mac note:** On first launch macOS may say the app "cannot be opened because the developer cannot be verified." If that happens, right-click (or Control-click) the app and choose **Open** — then click Open again in the dialog that appears. You only need to do this once.
 
@@ -1223,10 +1226,13 @@ State is held in a module-level dict (`_state`) protected by a `threading.Lock`.
 |---|---|---|---|
 | Windows | Files at ZIP root (CI: `Compress-Archive -Path dist\Mnemosyne\*`) | `%TEMP%\mnemosyne_updater.bat` — `robocopy /E /IS /IT /R:2 /W:2`, merged into the existing folder | `start "" "%APP%\Mnemosyne.exe"` |
 | macOS | `Mnemosyne.app/` at ZIP root | `/tmp/mnemosyne_updater.sh` — `mv`; falls back to `osascript` admin prompt if in `/Applications` | `open "$OLD"` + `xattr -cr` to clear quarantine |
+| Linux | `Mnemosyne/` at the root of a **tarball** (`tar -czf … -C dist Mnemosyne`), extracted with `tarfile(filter='data')` | `/tmp/mnemosyne_updater_linux.sh` — `cp -a "$NEW/." "$APP/"`, merged into the existing folder | `setsid "$APP/Mnemosyne"`, detached, no terminal |
+
+**Linux ships a tarball because a zip loses the executable bits.** Python's `zipfile` does not restore permissions, so a zipped build would extract with a `Mnemosyne` binary and `.so` files that cannot run, and the restart would fail after the old version had already been overwritten. `ASSET_NAME` in `updater.py` is the one place that names each platform's asset; CI's matrix `asset` field must agree with it. The CI build runs on the oldest supported Ubuntu runner, because a PyInstaller build runs on the glibc it was built against and newer, never older.
 
 **The scripts take their paths as arguments, never baked into the file.** A script file is read back in the *platform's* encoding, and on Windows that is not the one Python wrote: `cmd.exe` parses a `.bat` in the console OEM code page (cp852 on a Hungarian install) while `write_text` produced UTF-8. One accented character anywhere in the install path — `…\Programozás\Mnemosyne` — therefore turned `%APP%` into a different, non-existent directory; robocopy then **created** it, copied the new build into it, exited 3 (success), and the batch restarted the untouched old app. The app came back on the old version, found the same release again, and offered the same update forever. Arguments go through `CreateProcessW` as Unicode and survive intact, so the script files stay pure ASCII (`encoding='ascii'` is asserted at write time by the codec itself). The same applies to any future script the app generates.
 
-**Windows merges, macOS replaces.** `robocopy` without `/PURGE` never touches destination-only files, so `projects/`, `config.json` and `models/` in the app folder survive a Windows update untouched — they are `/XD`/`/XF`-excluded as a belt, not copied out to the temp dir and back. On macOS the whole `.app` is `mv`-ed, so there the user data genuinely has to be carried into the new bundle first. Do not "simplify" the two into one shape.
+**Windows and Linux merge, macOS replaces.** `robocopy` without `/PURGE` never touches destination-only files, so `projects/`, `config.json` and `models/` in the app folder survive a Windows update untouched — they are `/XD`/`/XF`-excluded as a belt, not copied out to the temp dir and back. On macOS the whole `.app` is `mv`-ed, so there the user data genuinely has to be carried into the new bundle first. Do not "simplify" the two into one shape.
 
 **Two robocopy details are load-bearing.** Its built-in retry defaults are `/R:1000000 /W:30`, so a single file it cannot open — the old process still running, a scanner holding the freshly extracted DLLs — makes it retry for weeks instead of failing; `/R:2 /W:2` bounds it. And exit codes below 8 mean success while 8 and above mean at least one file was not copied: nothing used to read that, so a completely failed replace still ended with the batch cheerfully restarting the old app.
 
@@ -1238,7 +1244,7 @@ State is held in a module-level dict (`_state`) protected by a `threading.Lock`.
 
 | Env var | Frozen value | Holds |
 |---|---|---|
-| `MNEMOSYNE_APP_DIR` | Windows: dir containing `Mnemosyne.exe` · macOS: `Mnemosyne.app/Contents/MacOS/` | User data (`projects/`, `config.json`) and the update target |
+| `MNEMOSYNE_APP_DIR` | Windows: dir containing `Mnemosyne.exe` · Linux: dir containing `Mnemosyne` · macOS: `Mnemosyne.app/Contents/MacOS/` | User data (`projects/`, `config.json`) and the update target |
 | `MNEMOSYNE_BUNDLE_DIR` | `sys._MEIPASS` — under PyInstaller 6 onedir this is `<exe dir>/_internal/` | Everything from the spec's `datas`, including `version.txt` |
 
 `get_current_version()` must therefore read `version.txt` from the **bundle** dir first, not the app dir. Spec `datas` with target `'.'` land in `_internal/`, one level *below* `MNEMOSYNE_APP_DIR`. Reading only the app dir silently yields `'dev'` in every packaged build — which, combined with the `dev` guard below, made released apps report themselves as permanently up to date. The file is read with `utf-8-sig` so a BOM from a PowerShell 5.1 `Out-File -Encoding utf8` step cannot corrupt the tag.
@@ -1779,6 +1785,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **New built-in document type** → add it to the migration seed in `database.py`, to `SEED_LABELS` in `docTypes.ts` (with the exact seeded English label), and add a `docType.<key>` entry to both dictionaries
 - **New file bundled into the build** → add it to `datas` in `mnemosyne.spec` **and** read it via `MNEMOSYNE_BUNDLE_DIR`, not `MNEMOSYNE_APP_DIR` — see *Auto-update* for why the two are not interchangeable
 - **Change to the update scripts in `updater.py`** → the script text is only half of it. Keep the paths as script *arguments* (never interpolated into the file, which is read back in the platform's own encoding), keep the file pure ASCII, keep `robocopy`'s retries bounded and its exit code read, keep `_internal/version.txt` copied last, and make sure whatever new way the update can fail ends up in `result.txt` so `check_install_result()` and `_copy_ok()` can see it. A new failure state that reaches the user needs `install_failed` in `updater.py`, the `UpdateStatus` interface in `types.ts`, the red block in `UpdateBanner.tsx`, and its keys in **both** dictionaries. See *Auto-update → Verifying that the update landed* — an update path that can fail silently is the one bug in this repo that costs the user a 160 MB download every time they retry
+- **A release asset is renamed, or a platform is added** → `ASSET_NAME` in `updater.py`, the matrix `asset` field, the package step and the `gh release create` file list and notes table in `.github/workflows/build.yml`, a `build_<os>` script, and *Installation* / *System requirements* / the *Auto-update* platform table here. An asset the updater looks for under a name CI does not publish reads as `update_available: false` forever, with nothing saying why
 - **Any generated script or file a platform tool reads back** (a `.bat` for `cmd.exe`, an `.sh`, an `.ini`) → decide its encoding deliberately. Python writes UTF-8; `cmd.exe` reads a batch file in the console **OEM** code page. Pass variable text as arguments and keep the file itself ASCII rather than hoping the two agree
 - **New streaming ZIP endpoint** → wrap the pipe in `NonSeekableWriter` (see *ZIP export*), otherwise the archive is silently corrupt on Windows
 - **New UI that removes a shared object from one person's page** (a document row, a linked cluster, anything a second person can also be attached to) → call the *unlink* endpoint, never the delete one — for documents that is `DELETE /api/documents/{id}/persons/{person_id}` via `api.documents.unlinkPerson()`. A person's page shows one person's view of something shared, so an X there means "not on this page"; wiring it to the delete endpoint destroys the object for everybody else too, with nothing on screen to warn the user. Deleting outright belongs on the tab that lists every owner. Invalidate both `['person-docs', personId]` and `['docs-all']` afterwards
