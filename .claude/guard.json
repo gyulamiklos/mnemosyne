@@ -1,0 +1,30 @@
+{
+  "_comment": "Enforced by the agentic-code plugin's guard hook on every shell command Claude runs here. Regexes are searched per command segment (split on && || ; | newline). See CLAUDE.md -> Non-negotiables.",
+  "rules": [
+    {
+      "name": "backend import without a scratch app dir",
+      "match": "\\b(python[\\d.]*|uvicorn)\\b.*(\\bfrom\\s+backend\\b|\\bimport\\s+backend\\b|\\bbackend[.:]main\\b|\\blauncher\\.py\\b)",
+      "unless": "MNEMOSYNE_APP_DIR=",
+      "action": "deny",
+      "reason": "Importing backend boots ProjectManager and migrates the active project under the repo. Use scripts/dev.sh (backend | launcher | py ...), or put MNEMOSYNE_APP_DIR=<scratch> in front of the command in the same segment."
+    },
+    {
+      "name": "real project data",
+      "match": "(?<![\\w./~-])projects/|mnemosyne/projects\\b",
+      "action": "ask",
+      "reason": "projects/ holds real living people. Reading to debug is fine; writing, moving or deleting is not. Test against scripts/dev.sh copy <dir>."
+    },
+    {
+      "name": "app config with API keys",
+      "match": "(?<![\\w./~-])config\\.json\\b|mnemosyne/config\\.json\\b",
+      "action": "ask",
+      "reason": "config.json holds the user's API keys and is gitignored user data."
+    },
+    {
+      "name": "push to main is a release",
+      "match": "git\\s+push\\b",
+      "action": "ask",
+      "reason": "A push to main runs .github/workflows/build.yml and publishes a Windows + macOS + Linux release. Push only when the user asked for it."
+    }
+  ]
+}
