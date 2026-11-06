@@ -142,7 +142,7 @@ coll = COLLECT(
     name='Mnemosyne',
 )
 
-# macOS .app bundle (ignored on Windows)
+# macOS .app bundle (ignored on Windows and Linux)
 app = BUNDLE(
     coll,
     name='Mnemosyne.app',
