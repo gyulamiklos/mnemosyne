@@ -34,6 +34,27 @@ else:
 os.environ.setdefault('MNEMOSYNE_APP_DIR', str(APP_DIR))
 os.environ.setdefault('MNEMOSYNE_BUNDLE_DIR', str(BUNDLE_DIR))
 
+# On Linux the PyInstaller bootloader points LD_LIBRARY_PATH at the bundle, and every
+# child process inherits it. xdg-open then started the system browser against the
+# bundle's older GLib, which died with a symbol lookup error, so the app ran with no
+# window. The dynamic loader read the variable when this process started, so putting
+# the original back changes only what children see, not how the app loads its own libs.
+# It runs again right before the browser opens, because importing cv2 adds a path of
+# its own to the variable after this point.
+_ORIG_LD = os.environ.pop('LD_LIBRARY_PATH_ORIG', None)
+
+
+def _restore_system_library_path() -> None:
+    if not (getattr(sys, 'frozen', False) and sys.platform.startswith('linux')):
+        return
+    if _ORIG_LD is not None:
+        os.environ['LD_LIBRARY_PATH'] = _ORIG_LD
+    else:
+        os.environ.pop('LD_LIBRARY_PATH', None)
+
+
+_restore_system_library_path()
+
 if str(BUNDLE_DIR) not in sys.path:
     sys.path.insert(0, str(BUNDLE_DIR))
 
@@ -59,6 +80,7 @@ def _open_browser(port: int) -> None:
             break
         except Exception:
             time.sleep(0.5)
+    _restore_system_library_path()
     webbrowser.open(f'http://localhost:{port}')
 
 
