@@ -9,8 +9,9 @@ export interface ScanStatus {
 
 export interface MaintenanceStatus {
   running: boolean
-  removed_images: number
-  removed_faces: number
+  missing_images: number
+  newly_missing: number
+  recovered: number
 }
 
 export interface DuplicateImageInfo {

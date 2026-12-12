@@ -70,7 +70,7 @@ export default function ProjectSwitcher({
   useEffect(() => {
     if (watchingMaintenance && maintenanceStatus && !maintenanceStatus.running) {
       setWatchingMaintenance(false)
-      if (maintenanceStatus.removed_images > 0) qc.invalidateQueries()
+      if (maintenanceStatus.newly_missing > 0 || maintenanceStatus.recovered > 0) qc.invalidateQueries()
     }
   }, [watchingMaintenance, maintenanceStatus, qc])
 
