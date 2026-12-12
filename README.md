@@ -1321,6 +1321,15 @@ npm run dev
 
 Open: **http://localhost:5173**
 
+### Before committing
+
+```bash
+git config core.hooksPath .githooks   # once per clone
+scripts/check.sh                      # Python syntax + frontend build; prints OK or FAILED
+```
+
+The pre-commit hook runs the same check; the commit-msg hook strips AI attribution lines. Working notes: `STATE.md` (where things stand), `docs/decisions.md`, `docs/traps.md` (what has gone wrong before, by area); the UI's design tokens are in `DESIGN.md`.
+
 ---
 
 ## Project structure

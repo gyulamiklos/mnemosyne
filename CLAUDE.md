@@ -8,10 +8,14 @@ Two facts shape everything below: **there is no automated test suite**, so "done
 
 ## Start of a task
 
+0. **Read `STATE.md`** (one page: where things stand, what is next). `/agentic-code:resume-work` does this; `/agentic-code:save-work` rewrites it at the end.
 1. **Open `README.md` → *Orientation*.** Its routing table maps a task to the sections that describe it and the files that implement it. Two minutes there saves re-deriving behaviour that is already written down.
 2. **Read the named section before the code.** The README documents *why* things are the way they are — most of it exists because the obvious implementation failed once.
-3. **Find the code by grepping, not by reading whole files.** `main.py` is 3.6k lines, `ClustersTab.tsx` 2.9k, `PersonPanel.tsx` 2.4k, `translations.ts` 2.5k. See *Finding things fast*.
-4. **Before finishing, walk README → *Keeping this document up to date*.** It lists the files that silently drift apart when only one of them is edited. This is the single highest-value check in the repo.
+3. **Read the area's section in `docs/traps.md`** before touching that area.
+4. **Find the code by grepping, not by reading whole files.** `main.py` is 3.6k lines, `ClustersTab.tsx` 2.9k, `PersonPanel.tsx` 2.4k, `translations.ts` 2.5k. See *Finding things fast*.
+5. **Before finishing, walk README → *Keeping this document up to date*.** It lists the files that silently drift apart when only one of them is edited. This is the single highest-value check in the repo.
+
+Skills (agentic-code): `quality-gate` and `match-the-codebase` before a code change, `spec` for anything bigger than a one-sentence diff, **`privacy-check` whenever a change touches what leaves the machine** (exports, share profiles, GEDCOM, anything sent to an AI provider), `design` for a new screen (reads `DESIGN.md`).
 
 ---
 
@@ -71,7 +75,7 @@ Vite proxies `/api` to `:8000`, so the frontend is always talked to on 5173 in d
 
 There are no tests. A change is verified when you have run it, not when it compiles.
 
-- **Frontend:** `cd frontend && npm run build`. This is `tsc && vite build`, so it is also the type check. It must pass before you claim anything.
+- **`scripts/check.sh`** — Python syntax (parsed, never imported) plus `npm run build` (`tsc && vite build`, so it is also the type check). Prints `OK` or `FAILED`; it must pass before you claim anything. The pre-commit hook runs it; once per clone `git config core.hooksPath .githooks`, once per machine `cd frontend && npm ci`.
 - **Backend:** call the actual endpoint (`curl`/`Invoke-RestMethod` against `:8000`) and read the response. For anything with a UI, click it through at 5173 as well.
 - **Migrations:** run the backend against a *copy* of a real project DB in the scratchpad, then run it a second time — idempotency is the property that breaks silently.
 - **Exports (ZIP, GEDCOM, bulk download):** open the produced archive and look inside. Privacy filters and missing tables are invisible from the endpoint's status code.
@@ -128,47 +132,20 @@ Test data: copy a project directory into the scratchpad and point the app at tha
 
 ## Traps that have cost time before
 
-- A missing `hu` key falls back to English **silently** — and a hardcoded literal that never calls `t()` is invisible to any key check.
-- `MNEMOSYNE_APP_DIR` vs `MNEMOSYNE_BUNDLE_DIR`: bundled files are read from the *bundle*. Getting this wrong made every packaged build report itself as version `dev`.
-- Streaming a ZIP without `NonSeekableWriter` produces a silently corrupt archive on Windows.
-- In `markdown.ts` the citation rule eats link forms if the order changes.
-- Tree card size lives in `treeGeometry.ts` only; a second copy makes the exported PNG disagree with the screen.
-- Event photo strips are capped by `ROW_PHOTO_LIMIT` / `EDITOR_PHOTO_LIMIT` in `EventTimeline.tsx`. `EventEditor` is shared by three tabs, so a number hardcoded in one of them is a cap that only some screens have.
-- `document_persons` and `documents.person_id` must be kept in step by hand in merge, link/unlink and delete paths.
-- Making a column nullable quietly widens every export: `WHERE x IN (SELECT …)` is never true of NULL, so rows the copy-then-filter used to delete now survive into the ZIP. Each such column needs its own `IS NULL` delete.
-- `PRAGMA foreign_keys` is **silently ignored inside a transaction**, so a migration that needs FKs off must run on a connection with nothing open on it — otherwise the pragma appears to work and every `ON DELETE CASCADE` fires anyway.
-- Anything popup-anchored to a textarea caret goes through `caretPopup.ts`, not the field's own rect.
-- Latin registers decline names, so a faithful transcript returns `Stephani`, not `Stephanus` — and the tree holds `István` anyway. The prompt asks for the nominative and does not reliably get it (the first real run returned one name nominative and two genitive off the same page); the matching therefore expands both sides in code, in `_given_variants` in `transcriber.py`. Case endings are undone on **given names only** — a Hungarian surname ending in `-i` is a place-name suffix, and stripping it wrecks the name.
-- On a reasoning model the thinking is charged against the **same** output ceiling as the answer, so a budget sized for the answer returns an empty string with `finish_reason: "length"` — a failure that arrives looking like a success. `doc_reader.MAX_OUTPUT_TOKENS` is deliberately an order of magnitude above the transcript size, and both adapters turn a cut-off empty answer into an explicit error rather than reporting nothing.
-- **A provider quirk is learned from the refusal, not declared in a manifest.** Some reasoning models reject `reasoning_effort` on `/v1/chat/completions` when the request *also* carries function tools — it breaks the batch report and not transcription, and no capability flag describes it because the model does support both separately. `OpenAICompatProvider` sends the request, believes the 400, retries with `reasoning_effort="none"` — **set, not removed**: dropping it returns the same 400, because these models do not default to no reasoning — and remembers the id in `_NO_EFFORT_WITH_TOOLS` for the process. Do not put the id in `models.json`. Read what the error asks for; it names the value it wants.
-- **Never write a model list into a file.** `models.json` holds providers, family-level capability rules and prices — no model ids beyond `default_model` and the price table. The picker asks the provider. A curated "best model" list is wrong the day the next one ships and then argues with the live list beside it; the same goes for any `note` that ranks rather than describes.
-- **Perception jobs go to the document reader, text jobs to the assistant** (`_text_job_settings`). Reading handwriting and writing prose are chosen for different reasons and the user configures them separately.
-- **Markdown escapes what it thinks is code, including your injected anchors.** A line indented four spaces past its surroundings becomes `<pre><code>`, so a model that over-indented one continuation line produced person references rendering as literal `<a href=…>` text. Indented code blocks are switched off in `markdown.ts`; fenced blocks still work. Never assume HTML injected before a Markdown parse survives it.
-- **An age in a record is evidence; a lifespan is barely any.** `_age_check` turns a stated age plus the entry's year into an implied birth year and compares it with the recorded one — agreement dates the match, a large gap rules it out, and a gap of two or three years settles **nothing**, because register ages are approximate. Do the arithmetic in Python and hand the model the answer; never ask a prompt to do sums it will do differently each run.
-- **The index is not the document.** A precomputed table of names and dates is for *finding*; anything writing about a record must be given the record. Excerpting transcripts to 400 characters produced a report that was accurate about names and blind to what the entries said — and where a corpus is too large to send whole, give the model a tool to open a page (`read_page`) rather than a smaller slice of it.
-- **A page is not a record.** A register page holds many entries; anything that pairs two people on a page must first establish they are in the *same* entry, or it invents relationships out of unrelated lines. The boundary is read from the **transcript** (`_entry_blocks` cuts on the register's own line numbering, `_place` puts a person in an entry when both parts of their name are written inside it) — not from a number the extraction supplies, which exists only for pages read after the question was added and can be checked against nothing. `_corroborating_relation` refuses to pair across entries and refuses entirely where either person cannot be placed. An entry is also the unit a match is *dated* against: a page spanning eight years lends all eight to everyone on it.
-- **The extraction is an index of the page, not the page.** It stays for the two things it alone can do — assembling a name out of a ruled table's separate columns, and saying which role a name plays — and is not the source of anything else. Names are also swept out of the transcript directly, and the row handed to the report carries no `kind`/`date`/`place`/person list: beside a full transcript an index reads as a summary of it, and where the two disagree the short definite one wins.
-- **No amount of name agreement is evidence of identity.** Surnames repeat across a village, given names within a family. In `transcriber.py` the top relevance rung is reachable only through `_corroborating_relation` — two names in roles that assert a relationship the tree already records. Dates can only ever get a page to the middle rung.
-- **Don't spend money on a side effect.** The batch report is a paid call and runs only when the user presses the button; the free matching pass runs after every transcription because it is what they need in order to decide whether the paid one is worth it.
-- **Absence of evidence is not evidence.** A name match with no date to check it against is a *candidate*, never a find — scoring "nothing contradicts this" as agreement is what put an 1860s record under an identification of a man born in 1920. The same bug twice over: `_page_years` also had to stop trusting the extraction's empty `date` field and read the transcript.
-- **Where a model must not re-rank, hand it groups, not a sortable field.** `_capped_rows` returns a dict keyed by evidence level because a flat list with a `relevance` column got silently re-sorted.
-- **A prompt instruction is not a mechanism.** Where correctness depends on a shape, normalise or enforce it in code and let the prompt merely help. This is the same rule as `try_consume_doc_page` for quota and `_match_page` for ranking; it applies to output shape too.
-- `transcript_pages.document_id` is `ON DELETE SET NULL`, and `Document.transcript` is a `viewonly` relationship, so deleting a document leaves the transcript alive and the page importable again. Making that relationship writable, or the FK a cascade, silently destroys work the user may have corrected by hand.
-- **The `ON DELETE CASCADE` in `database.py`'s `CREATE TABLE IF NOT EXISTS` block is not what the database has.** `init_db_schema` runs `create_all()` *first*, so tables that also exist as models (`events`, `event_persons`, `event_images`) are built from the models — which declare no `ondelete` — and the `IF NOT EXISTS` statements below never fire. Read the real schema with `PRAGMA foreign_key_list(<table>)` on a copy before trusting a cascade. Raw SQL deleting an event therefore has to clear `event_images` by hand, and because these cleanups run *after* the request's main `commit()`, the constraint failure arrives as a 500 on a delete that already happened — it reads as "deleting is broken", not as "cleanup is broken".
-- **Importing anything from `backend` boots the app against the real `projects/`.** `project_manager.py` instantiates `ProjectManager()` at *module scope*, and its `__init__` activates a project and runs `init_db_schema` on it. So a bare `python -c "from backend import main"` — an import check, a one-off script, anything — silently migrates the user's active database. Every script that touches `backend`, even to check that it imports, must set `MNEMOSYNE_APP_DIR` to a scratch copy **first**; the variable is read at import time, so setting it inside the script after the import is too late. Symptom: the work looks clean and `git status` is unchanged, while a real project's `schema_version` has moved.
-- **A project database is three files, and copying one of them lies.** The DBs run in WAL mode, so recent writes — including a migration that just ran — live in `photo_organizer.db-wal` until a checkpoint folds them in. Copying only `photo_organizer.db` to the scratchpad therefore hands you a *stale* schema, and every `PRAGMA` you then run describes a database that no longer exists. This reads exactly like a migration that failed: the version is current, the column is not. Copy `photo_organizer.db*` — all three — or open the original read-write so SQLite reads the WAL.
-- **A generated script is read back in the platform's encoding, not the one you wrote it in.** `cmd.exe` parses a `.bat` in the console **OEM** code page (cp852 on a Hungarian Windows) while Python's `write_text` produces UTF-8. An install path with one accented character therefore turned the updater's `%APP%` into a *different, non-existent* directory — and robocopy does not object to that, it **creates** it, copies the new build in, exits 3 and reports success. Pass variable text to a generated script as **arguments** (they go through `CreateProcessW` as Unicode) and keep the file itself pure ASCII. This applies to any file a platform tool reads back, not only batch files.
-- **A tool's default retry policy can turn a failure into a hang.** `robocopy`'s built-in defaults are `/R:1000000 /W:30` — one locked file and it retries for weeks rather than failing. Always set `/R` and `/W`, and always read the exit code (`< 8` success, `>= 8` at least one file not copied). The same instinct applies elsewhere: check what a CLI does when it *cannot* do the job, not only what it prints when it can.
-- **An operation that cannot report back needs a breadcrumb, not optimism.** The updater script runs after the process that launched it is gone, so nothing it does can reach `_state`. It writes `result.txt`, the *next* start reads it (`check_install_result`), and a mismatch surfaces as `install_failed` in the UI. Without that, a failed update is indistinguishable from never having tried: the app restarts on the old version, finds the same release, and offers it again forever while the user re-downloads 160 MB each round. Any fire-and-forget step that outlives the process needs the same shape.
-- **Don't wait a fixed number of seconds for another process to die — wait for its pid.** The updater slept 3 s while the app exited after 1 s; two seconds of margin on a machine with a virus scanner is not a margin. And when a copy replaces files a running process holds, a partial copy is the dangerous outcome: `_internal/version.txt` is written *last*, so the stamp the app reads can never say "installed" while the binary is still the old one.
-- **A new modal's panel must call `stopPropagation()` on its own click.** `useBackdropClose` in `modalBackdrop.ts` closes whenever a click's mousedown and click share a target — it never checks that the target *is* the backdrop. A panel that omits it closes on every button inside it, and the symptom is not "the modal is broken": it is the app apparently dumping you back on whatever tab was underneath. Every other modal in the repo already does this; grep for `stopPropagation` in a new one before believing it works.
-- **Two features that delete from the same tables need one list of those tables.** Share-profile content strips and living-person redaction answer different questions and do the same work underneath, so `_redact_persons` is built from the same `_strip_*` helpers `apply_content_strips` dispatches to. Keeping them as separate copies is how a table gets added to one and forgotten in the other, and here that is a leak rather than a bug.
-- **An empty selection is not the absence of one.** `build_export_db` reads `person_ids=None` as "no person filter" and `person_ids=[]` as "keep nobody". Testing truthiness instead of `is not None` collapses the two and turns a profile that selects nobody into an export of the entire family — the worst outcome this code has. The same trap sits in `api.ts` (`if (personIds?.length)` omits the parameter) and in a FastAPI `Query(default="")`, where absent and empty arrive as the same string.
-- **"Which photos travel" and "who is named on them" are different questions.** The first comes from the cluster derivation at the top of `build_export_db`; the second from whether a cluster keeps its `person_id`. A change made in the wrong one is silent: narrowing the second gives the user unlabelled faces rather than a smaller archive, and narrowing the first without keeping the second wide delivers photographs with half the family anonymous.
-- **Kinship distance is measured over blood links only.** `Tree.blood` in `share_filter.py` holds parent and child edges; marriages are not steps. Counting a marriage as one hop makes a spouse's entire family rank nearer than one's own cousins, which is not what anybody means by "close relative". Spouses are added afterwards at their partner's degree, without walking on from them.
-- **Redaction is not deletion, and the photographs are the part that gets missed.** A redacted person's columns are blanked in `_redact_persons`, but their pictures are governed by the *cluster* derivation much earlier in `build_export_db`. Blanking the row after their cluster has already pulled every photo of them into the archive redacts nothing — which is why `redact_person_ids` is subtracted from the cluster list too. Anything else hanging off a person by a route other than `person_id` has the same shape.
-- **The obvious "is this person alive?" test hides most of a genealogy.** "No death year" is not "living": in an old tree most people's deaths were never written down. The birth year has to be checked too (`is_living` in `share_filter.py`). The tree tab's older `excludeLiving` checkbox had this bug and would drop people born in the 1800s from an export meant to be *about* them.
-- `images.duplicate_of` is a self-referential FK with no ORM relationship, so nothing orders deletes against it. Deleting an image that another row's `duplicate_of` still points to fails the FK check — even inside the same bulk-delete batch, since SQLAlchemy won't sequence a plain `Column` FK. Both `delete_image` and `bulk_delete_images` in `main.py` must null out inbound `duplicate_of` references before deleting.
+The full list (each entry a failure that already happened once) is in `docs/traps.md`, grouped by area. **Read the section for the area before you change it:**
+
+| Touching | Section of `docs/traps.md` |
+|---|---|
+| `database.py`, migrations, FKs, any delete path | *Database, migrations and deletes* |
+| `export_utils.py`, `share_filter.py`, share endpoints, redaction | *Export, sharing and privacy* |
+| `backend/ai/`, `transcriber.py`, prompts, providers | *AI assistant and document reading* |
+| components, `markdown.ts`, modals, i18n | *Frontend* |
+| `launcher.py`, `updater.py`, `mnemosyne.spec`, generated scripts | *Running, packaging and the updater* |
+
+Three cost real data and stay here:
+- **Importing anything from `backend` boots the app against the real `projects/`** and migrates the active database. Put `MNEMOSYNE_APP_DIR=<scratch copy>` in front of the same command; `.claude/guard.json` blocks it otherwise.
+- **A project database is three files** (`photo_organizer.db*`, WAL mode). Copying only the `.db` hands you a stale schema.
+- **An empty selection is not the absence of one.** `person_ids=[]` keeps nobody, `None` filters nothing; test `is not None`, never truthiness.
 
 ---
 
@@ -217,6 +194,9 @@ A push to `main` triggers `.github/workflows/build.yml`, which builds and publis
 | Assistant tools, primer, providers | *AI assistant (implementation detail)* |
 | Auto-updater, `APP_DIR` vs `BUNDLE_DIR` | *Auto-update* |
 | Which files a given kind of change touches | *Keeping this document up to date* |
+| Where things stand, what is next | `STATE.md` |
+| Why a lasting choice was made | `docs/decisions.md` |
+| What has gone wrong before, by area | `docs/traps.md` |
 
 **Check that last section before finishing any change** — it lists the files that drift apart if you only edit one of them. Add an entry there when you introduce a new pattern, and update the relevant section when behaviour changes.
 
@@ -235,13 +215,13 @@ A push to `main` triggers `.github/workflows/build.yml`, which builds and publis
   - When an example is genuinely needed, invent one — obviously fictional names, round numbers.
   - This applies to findings too. Report a data defect you spotted **in the conversation**, where the user can act on it; never in a file.
 - **Migrations are idempotent and run at startup.** Never break an existing project database; new columns need an explicit `ALTER TABLE` in a version block.
-- Verify before claiming done: `cd frontend && npm run build` for frontend work, and exercise the actual endpoints for backend work.
+- Verify before claiming done: `scripts/check.sh` green, and exercise the actual endpoints for backend work.
 
 ---
 
 ## Definition of done
 
-- [ ] `cd frontend && npm run build` passes (frontend work)
+- [ ] `scripts/check.sh` prints `OK`
 - [ ] The endpoint or screen was actually exercised, and you say how
 - [ ] New user strings exist in **both** dictionaries and render through `useT()`
 - [ ] README → *Keeping this document up to date* walked; every file it names for this kind of change was edited
@@ -263,7 +243,9 @@ Both documents are load-bearing for the next task, so treat them as part of the 
 | How a subsystem works and *why* it is built that way | `README.md`, in the section for that area |
 | Which files must change together for a kind of change | `README.md` → *Keeping this document up to date* |
 | What a feature does for the user | `README.md` → *For users* |
-| How to work here — workflow, verification, conventions, traps | `CLAUDE.md` (this file) |
+| How to work here — workflow, verification, conventions | `CLAUDE.md` (this file) |
+| A trap that cost time, under its area | `docs/traps.md` |
+| A lasting decision and its reason | `docs/decisions.md` |
 | Rules that override default assistant behaviour | `CLAUDE.md` → *Non-negotiables* |
 
 **Rules**
