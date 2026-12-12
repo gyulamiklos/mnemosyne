@@ -6,16 +6,23 @@
   "permissions": {
     "allow": [
       "Bash(scripts/check.sh*)",
+      "Bash(scripts/dev.sh where)",
       "Bash(git status*)",
       "Bash(git diff*)",
       "Bash(git log*)",
       "Bash(git show*)",
       "Bash(git branch*)",
       "Bash(git fetch*)",
-      "Bash(npm run build*)"
+      "Bash(npm run build*)",
+      "Bash(cd frontend && npm run build*)"
     ],
     "deny": [
-      "Read(./config.json)"
+      "Read(./config.json)",
+      "Read(./frontend/.env)",
+      "Edit(./projects/**)",
+      "Write(./projects/**)",
+      "Edit(./config.json)",
+      "Write(./config.json)"
     ]
   }
 }

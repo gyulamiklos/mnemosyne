@@ -17,7 +17,9 @@ jobs:
           - os: macos-latest
             name: mac
             asset: Mnemosyne-mac.zip
-          - os: ubuntu-24.04
+          # The oldest supported runner: a PyInstaller build runs on the glibc it was
+          # built against and newer, not older.
+          - os: ubuntu-22.04
             name: linux
             asset: Mnemosyne-linux.tar.gz
 
@@ -67,9 +69,8 @@ jobs:
         if: runner.os == 'macOS'
         run: cd dist && zip -r ../Mnemosyne-mac.zip Mnemosyne.app
 
-      # tar, not zip: it keeps the executable bit on the binary and its libraries.
-      # The archive holds a Mnemosyne/ folder with no projects/ or config.json, so
-      # extracting it over an existing install replaces the program and keeps the data.
+      # A tarball, not a zip: the updater extracts it with tarfile, which keeps the
+      # executable bits that zipfile drops (see backend/updater.py, ASSET_NAME).
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: tar -czf Mnemosyne-linux.tar.gz -C dist Mnemosyne
@@ -109,6 +110,6 @@ jobs:
           |----------|------|
           | Windows | \`Mnemosyne-windows.zip\` → kicsomagol, duplakattint \`Mnemosyne.exe\` |
           | Mac | \`Mnemosyne-mac.zip\` → kicsomagol, \`Mnemosyne.app\` az Applications mappába |
-          | Linux | \`Mnemosyne-linux.tar.gz\` → \`tar -xzf Mnemosyne-linux.tar.gz\`, majd \`Mnemosyne/Mnemosyne\`. A projektek ebben a mappában vannak; a további frissítések az alkalmazásból települnek |
+          | Linux | \`Mnemosyne-linux.tar.gz\` → \`tar -xzf\`, majd \`./Mnemosyne/Mnemosyne\` |
 
           > **Első indításkor** az insightface modell (~300 MB) automatikusan letöltődik — ehhez internet szükséges."

@@ -36,6 +36,7 @@ The assistant and web research are the only features that send your family data 
 |---|---|
 | **Windows** | Windows 10 or newer (64-bit) |
 | **macOS** | macOS 11 Big Sur or newer |
+| **Linux** | 64-bit, glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) |
 
 No Python, no Node.js, no technical setup needed — just download and run.
 
@@ -48,10 +49,10 @@ No Python, no Node.js, no technical setup needed — just download and run.
    - **Windows** → `Mnemosyne-windows.zip`
    - **Mac** → `Mnemosyne-mac.zip`
    - **Linux** → `Mnemosyne-linux.tar.gz`
-3. Unzip the downloaded file
+3. Unzip the downloaded file (Linux: `tar -xzf Mnemosyne-linux.tar.gz`)
 4. **Windows**: open the unzipped folder and double-click `Mnemosyne.exe`
    **Mac**: open the unzipped folder, double-click `Mnemosyne.app`
-   **Linux**: `tar -xzf Mnemosyne-linux.tar.gz`, then run `Mnemosyne/Mnemosyne`. Your projects are stored in that folder, so keep it. Later versions install themselves from the update icon, like on Windows and Mac
+   **Linux**: run `./Mnemosyne/Mnemosyne` from a terminal. Put the folder somewhere you can write to (your home folder) — your projects are stored inside it. Later versions install themselves from the update icon, like on Windows and Mac
 
 > **Mac note:** On first launch macOS may say the app "cannot be opened because the developer cannot be verified." If that happens, right-click (or Control-click) the app and choose **Open** — then click Open again in the dialog that appears. You only need to do this once.
 
@@ -1225,7 +1226,6 @@ The updater module lives in `backend/updater.py`. It runs as a state machine:
 ```
 idle → checking → up_to_date
                 → dev_build          (version unknown, cannot compare)
-                → unsupported        (no release asset for this OS: reports the latest version, never downloads)
                 → update_available → downloading → ready → applying
 any  → error
 ```
@@ -1242,10 +1242,13 @@ State is held in a module-level dict (`_state`) protected by a `threading.Lock`.
 |---|---|---|---|
 | Windows | Files at ZIP root (CI: `Compress-Archive -Path dist\Mnemosyne\*`) | `%TEMP%\mnemosyne_updater.bat` — `robocopy /E /IS /IT /R:2 /W:2`, merged into the existing folder | `start "" "%APP%\Mnemosyne.exe"` |
 | macOS | `Mnemosyne.app/` at ZIP root | `/tmp/mnemosyne_updater.sh` — `mv`; falls back to `osascript` admin prompt if in `/Applications` | `open "$OLD"` + `xattr -cr` to clear quarantine |
+| Linux | `Mnemosyne/` at the root of a **tarball** (`tar -czf … -C dist Mnemosyne`), extracted with `tarfile(filter='data')` | `/tmp/mnemosyne_updater_linux.sh` — `cp -a "$NEW/." "$APP/"`, merged into the existing folder | `setsid "$APP/Mnemosyne"`, detached, no terminal |
+
+**Linux ships a tarball because a zip loses the executable bits.** Python's `zipfile` does not restore permissions, so a zipped build would extract with a `Mnemosyne` binary and `.so` files that cannot run, and the restart would fail after the old version had already been overwritten. `ASSET_NAME` in `updater.py` is the one place that names each platform's asset; CI's matrix `asset` field must agree with it. The CI build runs on the oldest supported Ubuntu runner, because a PyInstaller build runs on the glibc it was built against and newer, never older.
 
 **The scripts take their paths as arguments, never baked into the file.** A script file is read back in the *platform's* encoding, and on Windows that is not the one Python wrote: `cmd.exe` parses a `.bat` in the console OEM code page (cp852 on a Hungarian install) while `write_text` produced UTF-8. One accented character anywhere in the install path — `…\Programozás\Mnemosyne` — therefore turned `%APP%` into a different, non-existent directory; robocopy then **created** it, copied the new build into it, exited 3 (success), and the batch restarted the untouched old app. The app came back on the old version, found the same release again, and offered the same update forever. Arguments go through `CreateProcessW` as Unicode and survive intact, so the script files stay pure ASCII (`encoding='ascii'` is asserted at write time by the codec itself). The same applies to any future script the app generates.
 
-**Windows merges, macOS replaces.** `robocopy` without `/PURGE` never touches destination-only files, so `projects/`, `config.json` and `models/` in the app folder survive a Windows update untouched — they are `/XD`/`/XF`-excluded as a belt, not copied out to the temp dir and back. On macOS the whole `.app` is `mv`-ed, so there the user data genuinely has to be carried into the new bundle first. Do not "simplify" the two into one shape.
+**Windows and Linux merge, macOS replaces.** `robocopy` without `/PURGE` never touches destination-only files, so `projects/`, `config.json` and `models/` in the app folder survive a Windows update untouched — they are `/XD`/`/XF`-excluded as a belt, not copied out to the temp dir and back. On macOS the whole `.app` is `mv`-ed, so there the user data genuinely has to be carried into the new bundle first. Do not "simplify" the two into one shape.
 
 **Two robocopy details are load-bearing.** Its built-in retry defaults are `/R:1000000 /W:30`, so a single file it cannot open — the old process still running, a scanner holding the freshly extracted DLLs — makes it retry for weeks instead of failing; `/R:2 /W:2` bounds it. And exit codes below 8 mean success while 8 and above mean at least one file was not copied: nothing used to read that, so a completely failed replace still ended with the batch cheerfully restarting the old app.
 
@@ -1257,7 +1260,7 @@ State is held in a module-level dict (`_state`) protected by a `threading.Lock`.
 
 | Env var | Frozen value | Holds |
 |---|---|---|
-| `MNEMOSYNE_APP_DIR` | Windows: dir containing `Mnemosyne.exe` · macOS: `Mnemosyne.app/Contents/MacOS/` | User data (`projects/`, `config.json`) and the update target |
+| `MNEMOSYNE_APP_DIR` | Windows: dir containing `Mnemosyne.exe` · Linux: dir containing `Mnemosyne` · macOS: `Mnemosyne.app/Contents/MacOS/` | User data (`projects/`, `config.json`) and the update target |
 | `MNEMOSYNE_BUNDLE_DIR` | `sys._MEIPASS` — under PyInstaller 6 onedir this is `<exe dir>/_internal/` | Everything from the spec's `datas`, including `version.txt` |
 
 `get_current_version()` must therefore read `version.txt` from the **bundle** dir first, not the app dir. Spec `datas` with target `'.'` land in `_internal/`, one level *below* `MNEMOSYNE_APP_DIR`. Reading only the app dir silently yields `'dev'` in every packaged build — which, combined with the `dev` guard below, made released apps report themselves as permanently up to date. The file is read with `utf-8-sig` so a BOM from a PowerShell 5.1 `Out-File -Encoding utf8` step cannot corrupt the tag.
@@ -1265,10 +1268,6 @@ State is held in a module-level dict (`_state`) protected by a `threading.Lock`.
 The app exits via `os._exit(0)` (not `sys.exit`) one second after launching the updater script, to guarantee the process terminates even if FastAPI shutdown hooks are slow.
 
 **Unversioned builds**: when `current_version == 'dev'` the tag cannot be compared, so `_do_check()` reports status `dev_build` rather than `up_to_date` — claiming "up to date" here hides real updates. The UI surfaces it as its own state with a link to the release page. `apply_update()` still raises `RuntimeError` when `IS_FROZEN` is false.
-
-**Linux updates itself by swapping two entries.** CI publishes `Mnemosyne-linux.tar.gz`, built on `ubuntu-24.04`, so it needs a glibc at least that new. It is tar rather than zip because `zipfile.extractall` drops the executable bit. The archive holds a single `Mnemosyne/` folder. `apply_update()` first checks that the install folder is writable, so a system-wide install is refused before the app exits rather than after. It then extracts with `tarfile` (`filter='data'`) and starts `_LINUX_SCRIPT`. The script waits for the pid, then copies the new build into `<install>/.update_new` (the temp dir is often another filesystem). Next it renames `_internal/` and `Mnemosyne` aside into `.update_old` and moves the new ones in, putting the old ones back if any rename fails. It writes `replace=ok|fail` and relaunches with `setsid`. Nothing else in the folder is touched: `projects/`, `config.json` and `models/` never move, which is why the swap names the two program entries instead of replacing the folder. `unsupported` remains for an OS with no release asset (`ASSET_NAME` is `None`). A `build_linux.sh` install lays out the same two entries, so it updates the same way.
-
-**`build_linux.sh` never rebuilds in place.** The packaged app keeps `projects/` and `config.json` next to the executable (`APP_DIR`), and PyInstaller deletes its output folder on every build. So the script builds into `dist/linux/` (leaving a Windows build in `dist/` alone) and then replaces only `_internal/` and the `Mnemosyne` binary in the install folder (default `~/.local/share/mnemosyne`, or its first argument), and writes a menu entry to `~/.local/share/applications/mnemosyne.desktop`. Its Python environment is `~/.venvs/mnemosyne` (override with `MNEMOSYNE_VENV`), outside the repo, because on a drive shared with Windows the repo's `.venv` is a Windows one. `mnemosyne.spec` builds the `.app` `BUNDLE` only on macOS.
 
 ### Verifying that the update landed
 
@@ -1292,10 +1291,12 @@ This is the part that matters most. Every individual failure above is recoverabl
 
 | Tool | Version |
 |---|---|
-| Python | 3.11+ |
+| Python | 3.11 (what CI builds with; newer versions may lack wheels for `insightface` / `onnxruntime`) |
 | Node.js | 18+ |
 
 > **Windows:** building `insightface` may require the [Visual C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) ("Desktop development with C++" workload).
+>
+> **Linux:** `insightface` compiles a C++ extension and needs `g++` (`sudo apt install g++`). If the system Python is newer than 3.11, [`uv`](https://docs.astral.sh/uv/) fetches a 3.11 for the venv.
 
 ---
 
@@ -1303,7 +1304,7 @@ This is the part that matters most. Every individual failure above is recoverabl
 
 ```bash
 git clone <repo-url>
-cd Image-Organizer
+cd mnemosyne
 ```
 
 ### Python backend
@@ -1316,6 +1317,14 @@ python -m venv .venv
 source .venv/bin/activate       # macOS / Linux
 
 pip install -r requirements.txt
+```
+
+Or with `uv`, on any OS: `uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements.txt`.
+
+Enable the repo's git hooks once per clone — `pre-commit` runs `scripts/check.sh`, `commit-msg` strips AI attribution trailers:
+
+```bash
+git config core.hooksPath .githooks
 ```
 
 ### Frontend
@@ -1344,21 +1353,32 @@ npm run dev
 
 Open: **http://localhost:5173**
 
+### Developing against a scratch copy (macOS / Linux)
+
+Run like the above, the backend uses `projects/` and `config.json` next to the code — your real data. For development, `scripts/dev.sh` sets `MNEMOSYNE_APP_DIR` to a scratch folder (`~/.cache/mnemosyne-dev` unless you set it) **before** Python starts, which matters because importing `backend` already activates and migrates a project:
+
+```bash
+scripts/dev.sh copy <path-to-a-project-dir>   # copies the whole folder, WAL files included
+scripts/dev.sh backend                        # instead of Terminal 1 above
+scripts/dev.sh py -c "from backend import main"   # any one-off script or import check
+scripts/check.sh                              # frontend type check + build, backend byte-compile
+```
+
 ### Before committing
 
 ```bash
 git config core.hooksPath .githooks   # once per clone
-scripts/check.sh                      # Python syntax + frontend build; prints OK or FAILED
+scripts/check.sh                      # frontend type check + build, backend byte-compile
 ```
 
-The pre-commit hook runs the same check; the commit-msg hook strips AI attribution lines. Working notes: `STATE.md` (where things stand), `docs/decisions.md`, `docs/traps.md` (what has gone wrong before, by area); the UI's design tokens are in `DESIGN.md`.
+The pre-commit hook runs the same check; the commit-msg hook strips AI attribution lines. Working notes: `STATE.md` (where things stand), `docs/decisions.md`, `.claude/rules/` (what has gone wrong before, by area); the UI's design tokens are in `DESIGN.md`.
 
 ---
 
 ## Project structure
 
 ```
-Image-Organizer/
+mnemosyne/
 ├── backend/
 │   ├── main.py              # FastAPI app, all REST API endpoints
 │   ├── scanner.py           # Background, resumable file scanner
@@ -1417,9 +1437,15 @@ Image-Organizer/
 │           ├── ProjectSwitcher.tsx
 │           ├── FolderPicker.tsx
 │           └── NameEditor.tsx
+├── scripts/
+│   ├── check.sh             # One command for "green": frontend build + backend byte-compile
+│   └── dev.sh               # Runs backend code against a scratch app dir, never projects/
+├── .githooks/               # pre-commit (check.sh) + commit-msg; enable with core.hooksPath
+├── .claude/                 # Agent settings, guard rules, area rules (see CLAUDE.md)
+├── STATE.md                 # One-page "where the work stands", for the next session
 ├── version.txt              # Written by CI before build; "dev" in local checkouts
 ├── mnemosyne.spec           # PyInstaller build spec
-├── build_win.bat / build_mac.sh / build_linux.sh  # local builds; Linux installs into its own folder
+├── build_win.bat / build_mac.sh / build_linux.sh  # local builds
 ├── requirements.txt
 ├── config.json              # ← gitignored (active project name)
 └── projects/                # ← gitignored (databases, user data)
@@ -1791,6 +1817,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **New built-in document type** → add it to the migration seed in `database.py`, to `SEED_LABELS` in `docTypes.ts` (with the exact seeded English label), and add a `docType.<key>` entry to both dictionaries
 - **New file bundled into the build** → add it to `datas` in `mnemosyne.spec` **and** read it via `MNEMOSYNE_BUNDLE_DIR`, not `MNEMOSYNE_APP_DIR` — see *Auto-update* for why the two are not interchangeable
 - **Change to the update scripts in `updater.py`** → the script text is only half of it. Keep the paths as script *arguments* (never interpolated into the file, which is read back in the platform's own encoding), keep the file pure ASCII, keep `robocopy`'s retries bounded and its exit code read, keep `_internal/version.txt` copied last, and make sure whatever new way the update can fail ends up in `result.txt` so `check_install_result()` and `_copy_ok()` can see it. A new failure state that reaches the user needs `install_failed` in `updater.py`, the `UpdateStatus` interface in `types.ts`, the red block in `UpdateBanner.tsx`, and its keys in **both** dictionaries. See *Auto-update → Verifying that the update landed* — an update path that can fail silently is the one bug in this repo that costs the user a 160 MB download every time they retry
+- **A release asset is renamed, or a platform is added** → `ASSET_NAME` in `updater.py`, the matrix `asset` field, the package step and the `gh release create` file list and notes table in `.github/workflows/build.yml`, a `build_<os>` script, and *Installation* / *System requirements* / the *Auto-update* platform table here. An asset the updater looks for under a name CI does not publish reads as `update_available: false` forever, with nothing saying why
 - **Any generated script or file a platform tool reads back** (a `.bat` for `cmd.exe`, an `.sh`, an `.ini`) → decide its encoding deliberately. Python writes UTF-8; `cmd.exe` reads a batch file in the console **OEM** code page. Pass variable text as arguments and keep the file itself ASCII rather than hoping the two agree
 - **New streaming ZIP endpoint** → wrap the pipe in `NonSeekableWriter` (see *ZIP export*), otherwise the archive is silently corrupt on Windows
 - **New UI that removes a shared object from one person's page** (a document row, a linked cluster, anything a second person can also be attached to) → call the *unlink* endpoint, never the delete one — for documents that is `DELETE /api/documents/{id}/persons/{person_id}` via `api.documents.unlinkPerson()`. A person's page shows one person's view of something shared, so an X there means "not on this page"; wiring it to the delete endpoint destroys the object for everybody else too, with nothing on screen to warn the user. Deleting outright belongs on the tab that lists every owner. Invalidate both `['person-docs', personId]` and `['docs-all']` afterwards
@@ -1855,7 +1882,8 @@ This file and `CLAUDE.md` are read at the start of the next task, so a change th
 | What a feature does for the user | this file → *For users* |
 | How a subsystem works, and *why* it is built that way | this file → the section for that area |
 | Which files must change together | this file → the checklist above |
-| How to work in this repo — workflow, verification, conventions, traps | `CLAUDE.md` |
+| How to work in this repo — workflow, verification, conventions, traps that apply everywhere | `CLAUDE.md` |
+| Advice or a trap that belongs to one area (backend, frontend, export, assistant, …) | `.claude/rules/<area>.md`, loaded only when a matching file is read |
 | Rules that override an AI assistant's default behaviour | `CLAUDE.md` → *Non-negotiables* |
 
 Rules for keeping them usable:
