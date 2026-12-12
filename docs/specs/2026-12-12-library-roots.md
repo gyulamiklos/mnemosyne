@@ -92,7 +92,7 @@ Each is one commit; run `scripts/check.sh`; exercise the path on a scratch copy 
 4. [x] **Unreachable roots and Locate.** Maintenance skips unreachable roots; roots API; banner + Locate; config.json entry. *Check:* scratch copy on a machine where its roots do not exist → banner, nothing marked missing; Locate a wrong folder → refused with count; Locate the right folder → photos served, maintenance clean.
 5. [x] **ZIP export/import reference local copies.** *(Also: an image whose file is not in the archive keeps its root at its old path, so Locate can bring it back.)* Export carries roots; `find_local_copy` with hash verification; legacy `source_path` translation. *Check:* export from scratch app A, import into scratch app B that has a root over a **copy** of the photos → images referenced, no extracted duplicates, hash mismatch case falls back to copying.
 6. [x] **Merge import + rollback safety.** Same lookup; `owns_file` in `added_image_ids`; rollback honours it. *Check:* merge into a scratch project whose root is a scratch **copy** of photos, roll back, confirm referenced files still exist and created ones are gone.
-7. [ ] **Linux build.** `build_linux.sh`, `BUNDLE` only on darwin, updater refuses on Linux, README. *Check:* build, run `dist/Mnemosyne/Mnemosyne` with its own empty `projects/`, import a test ZIP, open the gallery.
+7. [x] **Linux build.** `build_linux.sh`, `BUNDLE` only on darwin, updater refuses on Linux, README. *Check:* build, run `dist/Mnemosyne/Mnemosyne` with its own empty `projects/`, import a test ZIP, open the gallery.
 
 ## Verification (end to end)
 

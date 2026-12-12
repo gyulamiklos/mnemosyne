@@ -3,6 +3,7 @@
 # Run: pyinstaller mnemosyne.spec --clean --noconfirm
 
 import importlib.util
+import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH)
@@ -142,14 +143,15 @@ coll = COLLECT(
     name='Mnemosyne',
 )
 
-# macOS .app bundle (ignored on Windows)
-app = BUNDLE(
-    coll,
-    name='Mnemosyne.app',
-    icon=str(ROOT / 'frontend' / 'public' / 'favicon.png'),
-    bundle_identifier='hu.prometheusagency.mnemosyne',
-    info_plist={
-        'NSHighResolutionCapable': True,
-        'CFBundleShortVersionString': '1.0.0',
-    },
-)
+# macOS .app bundle; Windows and Linux ship the COLLECT folder as is
+if sys.platform == 'darwin':
+    app = BUNDLE(
+        coll,
+        name='Mnemosyne.app',
+        icon=str(ROOT / 'frontend' / 'public' / 'favicon.png'),
+        bundle_identifier='hu.prometheusagency.mnemosyne',
+        info_plist={
+            'NSHighResolutionCapable': True,
+            'CFBundleShortVersionString': '1.0.0',
+        },
+    )
