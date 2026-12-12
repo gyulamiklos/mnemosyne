@@ -79,6 +79,26 @@ def get_db():
     yield from project_manager.get_db()
 
 
+DUPLICATE_STATUSES = ("exact_duplicate", "near_duplicate")
+
+
+def _release_duplicates_of(db: Session, image_ids: list[int]) -> None:
+    """Before deleting images, turn their duplicates into ordinary photos.
+
+    Clearing `duplicate_of` alone (it is a self-referential FK with no ORM
+    relationship, so the delete fails otherwise) left the row marked as a
+    skipped duplicate of nothing: never face-scanned, counted by the scan
+    tab's duplicate banner forever, and absent from the review list, which
+    groups by original. `pending` is what the review's *keep* action sets,
+    so the next scan processes it like any other photo."""
+    db.query(DBImage).filter(
+        DBImage.duplicate_of.in_(image_ids), DBImage.scan_status.in_(DUPLICATE_STATUSES),
+        ~DBImage.id.in_(image_ids),
+    ).update({"scan_status": "pending"}, synchronize_session=False)
+    db.query(DBImage).filter(DBImage.duplicate_of.in_(image_ids)).update(
+        {"duplicate_of": None}, synchronize_session=False)
+
+
 def _purge_empty_named_clusters(db: Session) -> None:
     """Delete named clusters (label >= 0) with no remaining faces.
     Persons linked via person_id are intentionally left intact so they stay
@@ -910,7 +930,9 @@ def get_duplicate_groups(db: Session = Depends(get_db)):
             sim = "exact" if d.scan_status == "exact_duplicate" else "near"
             h_dist = None
             if sim == "near" and d.phash is not None and orig.phash is not None:
-                h_dist = bin(d.phash ^ orig.phash).count('1')
+                # Masked like scanner._hamming: the hashes are stored signed, and
+                # XOR of two values with different sign bits is negative in Python.
+                h_dist = bin((d.phash & 0xFFFFFFFFFFFFFFFF) ^ (orig.phash & 0xFFFFFFFFFFFFFFFF)).count('1')
             dup_infos.append(_info(d, sim, h_dist))
 
         result.append(DuplicateGroup(original=orig_info, duplicates=dup_infos))
@@ -1374,7 +1396,7 @@ def bulk_delete_images(body: dict, db: Session = Depends(get_db)):
     # duplicate_of is a self-referential FK with no ORM relationship, so nothing
     # orders these deletes against it — clear inbound references first or deleting
     # a duplicate group's "original" alongside its duplicates fails the FK check.
-    db.query(DBImage).filter(DBImage.duplicate_of.in_(image_ids)).update({"duplicate_of": None}, synchronize_session=False)
+    _release_duplicates_of(db, image_ids)
     images = db.query(DBImage).filter(DBImage.id.in_(image_ids)).all()
     count = len(images)
     for img in images:
@@ -1400,7 +1422,7 @@ def delete_image(image_id: int, db: Session = Depends(get_db)):
     if not img:
         raise HTTPException(404, "Image not found")
     db.query(DBEventImage).filter(DBEventImage.image_id == image_id).delete(synchronize_session=False)
-    db.query(DBImage).filter(DBImage.duplicate_of == image_id).update({"duplicate_of": None}, synchronize_session=False)
+    _release_duplicates_of(db, [image_id])
     db.delete(img)
     db.commit()
     _purge_empty_named_clusters(db)
