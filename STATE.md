@@ -28,7 +28,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
    - the Photo folders panel on the Scan tab;
    - the Linux update modal (`unsupported`).
 2. Install the Linux build for real: `./build_linux.sh` (default `~/.local/share/mnemosyne`). Then import the newest ZIP, and Locate the photo folders under the media folder.
-3. Push only when the user decides; it publishes a Windows/macOS release.
+3. Push only when the user decides; it publishes a Windows/macOS/Linux release. The CI Linux job (`ubuntu-24.04`, `Mnemosyne-linux.tar.gz`) has never run: watch the first run after the push.
 4. `mnemosyne.spec` hidden imports list `httpx`/`httpcore`/`distro`, which the build no longer finds (the SDKs moved to `httpx2`). It is harmless, but tidy it with a Windows build at hand.
 
 ## Linux dev setup
