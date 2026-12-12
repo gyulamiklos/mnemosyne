@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import FolderPicker from './FolderPicker'
+import { LibraryRootsPanel } from './LibraryRoots'
 import DuplicateReviewModal from './DuplicateReviewModal'
 import { useT } from '../SettingsContext'
 
@@ -163,6 +164,11 @@ export default function ScanTab() {
             {skipDuplicates ? t('scan.skipDupes.on') : t('scan.skipDupes.off')}
           </span>
         </label>
+      </Panel>
+
+      {/* Folders the project's photos are read from */}
+      <Panel title={t('roots.title')}>
+        <LibraryRootsPanel />
       </Panel>
 
       {/* Individual file import */}

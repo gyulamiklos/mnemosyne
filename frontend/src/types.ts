@@ -108,6 +108,19 @@ export interface ImageItem {
   is_private: boolean
   missing: boolean
   missing_since: string | null
+  unavailable: boolean
+}
+
+export interface LibraryRoot {
+  id: number
+  stable_id: string
+  name: string
+  kind: 'project' | 'external'
+  location: string | null
+  last_known_path: string | null
+  reachable: boolean
+  image_count: number
+  missing_count: number
 }
 
 export interface ImagesPage {

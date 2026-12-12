@@ -1,4 +1,4 @@
-import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, ShareProfile, ShareRules, ShareOptions, SharePreview, LivingPolicy, PhotoKinship } from './types'
+import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareOptions, SharePreview, LivingPolicy, PhotoKinship } from './types'
 
 const BASE = '/api'
 
@@ -48,6 +48,12 @@ const put = <T>(url: string, body?: unknown) =>
   })
 
 export const api = {
+  libraryRoots: {
+    list: () => fetchJson<LibraryRoot[]>(`${BASE}/library-roots`),
+    rename: (id: number, name: string) => patch<{ ok: boolean }>(`${BASE}/library-roots/${id}`, { name }),
+    locate: (id: number, path: string) =>
+      post<{ ok: boolean; matched: number; sampled: number }>(`${BASE}/library-roots/${id}/locate`, { path }),
+  },
   scan: {
     start: (path: string, skipDuplicates = false) =>
       post(`${BASE}/scan/start`, { path, skip_duplicates: skipDuplicates }),

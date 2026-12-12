@@ -25,6 +25,7 @@ _state: dict = {
     "missing_images": 0,   # missing after this pass, in total
     "newly_missing": 0,    # became missing during this pass
     "recovered": 0,        # were missing, file found again
+    "unreachable_roots": 0,  # library roots whose folder is not on this machine
 }
 _lock = threading.Lock()
 
@@ -55,17 +56,34 @@ def mark_missing(db, images) -> tuple[int, int, int]:
 
 
 def _run(session_factory) -> None:
+    """Images of a library root whose folder is not reachable here are not
+    checked at all — the whole folder being absent says nothing about any one
+    photo in it — and a mark left on them from before is cleared, so the
+    Missing filter only ever lists photos that are gone from a folder that is
+    there. The UI asks where such a root is instead (library_roots.py)."""
     from .database import Image as DBImage
+    from . import library_roots
 
     result = (0, 0, 0)
+    unreachable = 0
     db = session_factory()
     try:
-        result = mark_missing(db, db.query(DBImage).all())
+        _pid, pdir, rcfg = library_roots.active_context()
+        roots = library_roots.roots_with_locations(db, pdir, rcfg)
+        reachable = {r["id"] for r in roots if r["reachable"]}
+        unreachable = len(roots) - len(reachable)
+        check, parked = [], []
+        for img in db.query(DBImage).all():
+            (check if img.root_id is None or img.root_id in reachable else parked).append(img)
+        for img in parked:
+            img.missing_since = None
+        result = mark_missing(db, check)
     finally:
         db.close()
         with _lock:
             _state["running"] = False
             _state["missing_images"], _state["newly_missing"], _state["recovered"] = result
+            _state["unreachable_roots"] = unreachable
 
 
 def start(session_factory) -> bool:
