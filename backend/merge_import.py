@@ -21,6 +21,8 @@ import zipfile
 from pathlib import Path
 from typing import Optional
 
+from . import library_roots
+from .export_utils import _sha256_file
 from .gedcom_import import (
     _name_norms,
     store_session, get_session, clear_session,
@@ -209,10 +211,17 @@ def read_zip_db(zip_data: bytes) -> dict:
 
         # Images referenced by those faces only.
         face_image_ids = ', '.join(str(f['image_id']) for f in faces) if faces else '0'
+        # content_hash / source_path / root_id / rel_path let the merge find a
+        # photo that is already on this machine (library_roots.find_local_copy);
+        # an older ZIP lacks some of them.
+        extra = "".join(f", {c}" for c in ("content_hash", "source_path", "root_id", "rel_path")
+                        if _has_column(conn, "images", c))
         images = _safe_rows(conn,
-            f"SELECT id, path, mtime, exif_date, scan_status, meta_json "
+            f"SELECT id, path, mtime, exif_date, scan_status, meta_json{extra} "
             f"FROM images WHERE id IN ({face_image_ids})"
         )
+        library_roots_rows = _safe_rows(conn,
+            "SELECT id, stable_id, kind, last_known_path FROM library_roots")
 
         sources = _safe_rows(conn,
             "SELECT id, title, source_type, author, year, publisher, location, url, description, "
@@ -250,6 +259,7 @@ def read_zip_db(zip_data: bytes) -> dict:
         'clusters':         clusters,
         'faces':            faces,
         'images':           images,
+        'library_roots':    library_roots_rows,
         'sources':          sources,
         'citations':        citations,
         'note_citations':   note_citations,
@@ -687,7 +697,7 @@ def execute_merge(
         # image / cluster rollback
         'relinked_clusters':  [],   # [{id, old_person_id}]
         'added_cluster_ids':  [],
-        'added_image_ids':    [],   # [{id, path}]
+        'added_image_ids':    [],   # [{id, path, owns_file}] — see the images section
         'added_face_ids':     [],
     }
 
@@ -1025,6 +1035,17 @@ def execute_merge(
         incoming_images   = incoming_data.get('images', [])
         incoming_images_by_id = {img['id']: img for img in incoming_images}
 
+        # Where each incoming photo folder probably is on this machine, for
+        # find_local_copy below. The active project's own roots count too.
+        projects_dir = db_path.parent.parent
+        lr_cfg = library_roots.read_config(projects_dir)
+        lr_local = library_roots.local_roots_index(projects_dir, "", lr_cfg)
+        lr_archive = {
+            r['id']: library_roots.guess_root_location(r['stable_id'], r['last_known_path'], lr_local, lr_cfg)
+            for r in incoming_data.get('library_roots', [])
+            if r.get('kind') == library_roots.EXTERNAL_KIND
+        }
+
         try:
             with zipfile.ZipFile(io.BytesIO(zip_data)) as zf:
                 zip_names = set(zf.namelist())
@@ -1101,20 +1122,35 @@ def execute_merge(
                         img_id_remap[img['id']] = existing_id
                         continue
 
-                    # Copy image file from ZIP.
+                    # The same photo may already be on this machine, in one of
+                    # its photo folders: reference it instead of copying it.
+                    # `owns_file` tells a rollback whether the file is ours to
+                    # delete — a referenced original never is.
+                    found = library_roots.find_local_copy(
+                        img.get('content_hash'), lr_archive.get(img.get('root_id')), img.get('rel_path'),
+                        img.get('source_path'), lr_local, _sha256_file)
                     zip_path = img['path']   # e.g. "images/42_photo.jpg"
-                    if zip_path not in zip_names:
-                        img_id_remap[img['id']] = None
-                        continue
+                    if found:
+                        new_abs, owns_file = found[0], False
+                        if conn.execute("SELECT 1 FROM images WHERE path = ?", (new_abs,)).fetchone():
+                            img_id_remap[img['id']] = conn.execute(
+                                "SELECT id FROM images WHERE path = ?", (new_abs,)).fetchone()[0]
+                            continue
+                    else:
+                        # Copy image file from ZIP.
+                        if zip_path not in zip_names:
+                            img_id_remap[img['id']] = None
+                            continue
 
-                    orig_fn     = _extract_orig_filename(zip_path)
-                    new_name    = f"{uuid.uuid4().hex}_{orig_fn}"
-                    new_abs     = str(imported_dir / new_name)
-                    (imported_dir / new_name).write_bytes(zf.read(zip_path))
-                    # Preserve original mtime so the scanner won't treat the file
-                    # as changed and delete our imported faces on next scan.
-                    if img['mtime']:
-                        os.utime(new_abs, (img['mtime'], img['mtime']))
+                        orig_fn     = _extract_orig_filename(zip_path)
+                        new_name    = f"{uuid.uuid4().hex}_{orig_fn}"
+                        new_abs     = str(imported_dir / new_name)
+                        owns_file   = True
+                        (imported_dir / new_name).write_bytes(zf.read(zip_path))
+                        # Preserve original mtime so the scanner won't treat the file
+                        # as changed and delete our imported faces on next scan.
+                        if img['mtime']:
+                            os.utime(new_abs, (img['mtime'], img['mtime']))
 
                     cur = conn.execute(
                         "INSERT INTO images (path, mtime, exif_date, scan_status, meta_json) "
@@ -1126,7 +1162,7 @@ def execute_merge(
                     new_img_id = cur.lastrowid
                     img_id_remap[img['id']] = new_img_id
                     local_mtimes[img['mtime']] = new_img_id   # update cache
-                    rollback['added_image_ids'].append({'id': new_img_id, 'path': new_abs})
+                    rollback['added_image_ids'].append({'id': new_img_id, 'path': new_abs, 'owns_file': owns_file})
                     stats['images_imported'] += 1
 
                 # ── 6c. Faces ─────────────────────────────────────────────────
@@ -1166,6 +1202,13 @@ def execute_merge(
 
         except zipfile.BadZipFile:
             pass
+
+        # The merged photos join this project's library roots now rather than
+        # at the next activation (library_roots.assign_unrooted).
+        library_roots.assign_unrooted(
+            conn, db_path.parent.name, db_path.parent,
+            library_roots.roots_config(lr_cfg, db_path.parent.name))
+        conn.commit()
 
     # ── 7. Sources + Citations ────────────────────────────────────────────────
     if include_sources:

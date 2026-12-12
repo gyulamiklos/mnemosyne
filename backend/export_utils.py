@@ -1233,11 +1233,7 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
 
         # Build index of every image already on this machine (excluding the new project)
         local_index = _build_local_image_index(projects_dir, exclude_id=new_id)
-        cfg_path = projects_dir.parent / "config.json"
-        try:
-            cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
-        except Exception:
-            cfg = {}
+        cfg = library_roots.read_config(projects_dir)
         local_roots = library_roots.local_roots_index(projects_dir, new_id, cfg)
         conn = sqlite3.connect(str(dest_db))
         conn.row_factory = sqlite3.Row

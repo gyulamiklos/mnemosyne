@@ -1528,6 +1528,8 @@ Every document delete goes through `_delete_documents()`, which clears `document
 
 Documents carry `is_text` (without it a chronicle arrives as an opaque file), `document_citations` and `document_description_citations` (both remapped through `src_id_remap`, `source_id NULL` kept for free-text labels), and `document_images` (remapped through `img_id_remap`; a merge import only brings in images belonging to named clusters, so a link whose photo stayed behind is skipped).
 
+Images go through the same local lookup as a project import (`library_roots.find_local_copy`, hash-checked): a photo already on this machine is **referenced at its local path instead of copied** into `imported/images/`, and if that path is already an image row here, the incoming image is mapped onto it. After the merge, `assign_unrooted` gives every new image a root. Each entry in the rollback data's `added_image_ids` carries `owns_file`: `execute_rollback` deletes the file only when the merge created it (`owns_file` true, the default for older rollback data), so undoing a merge never deletes a referenced photo from the user's own folders.
+
 **Callers**
 
 | Caller | Scope |
