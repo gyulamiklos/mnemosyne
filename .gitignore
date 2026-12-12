@@ -39,6 +39,7 @@ desktop.ini
 *.sln
 *.sw?
 *.zip
+*.tar.gz
 
 # ── Claude Code (personal / per machine) ─────────────────────────────────────
 CLAUDE.local.md

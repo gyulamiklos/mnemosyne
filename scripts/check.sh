@@ -8,25 +8,18 @@
 # Limitation: --staged checks the working-tree version of the staged files, so a partially
 # staged file is checked as it is on disk.
 set -u
-# Check the repository (or worktree) this script lives in, whatever the current folder:
-# an agent may call <worktree>/scripts/check.sh from another checkout. Under a git hook,
-# GIT_DIR is set and may be relative to the current folder, so stay there.
-if [ -n "${GIT_DIR:-}" ]; then
-  top=$(git rev-parse --show-toplevel)
-else
-  top=$(cd "$(dirname "$0")" && git rev-parse --show-toplevel)
-fi
-cd "$top" || exit 1
+cd "$(git rev-parse --show-toplevel)" || exit 1
 
 # --- configuration (set by project-setup; an empty value skips the step; the environment can override) ---
-EXTS=${EXTS-""}                                 # no formatter in this project (none is installed; adding one is a separate decision)
+EXTS=${EXTS-""}                         # file extensions to format, space separated
 FORMAT_CHECK=${FORMAT_CHECK-""} # gets the files as arguments, fails if unformatted
 FORMAT_FIX=${FORMAT_FIX-""}       # gets the files as arguments, formats them
-# Python: syntax only, via ast.parse. Never import backend here: importing it boots the app
-# against the real projects/ folder and migrates the active database (see CLAUDE.md, Traps).
-LINT=${LINT-"$(command -v python3 || command -v python) -c 'import ast,glob,sys; fs=glob.glob(\"backend/**/*.py\",recursive=True)+[\"launcher.py\"]; [ast.parse(open(f,encoding=\"utf-8\").read(),f) for f in fs]; print(len(fs),\"python files parse\")'"}
-# There is no test suite. The frontend build is tsc + vite build, i.e. the type check.
-TEST=${TEST-"[ -d frontend/node_modules ] || { echo 'frontend/node_modules missing: run npm ci in frontend/'; exit 1; }; cd frontend && npm run build --silent"}
+# No formatter and no test suite in this repo. "Lint" is the two real gates:
+# the frontend type check + build, and a byte-compile of the backend. compileall does
+# not import anything, so it cannot boot the app against projects/ (see CLAUDE.md).
+PY=$( [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3 )
+LINT=${LINT-"(cd frontend && npm run build --silent) && $PY -m compileall -q backend launcher.py"}
+TEST=${TEST-""}
 TEST_ARGS_NOT_MACOS=${TEST_ARGS_NOT_MACOS-""}   # extra test arguments off macOS, e.g. --exclude-tags golden
 # ---
 

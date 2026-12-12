@@ -4,7 +4,6 @@ Mnemosyne auto-updater.
 State machine:
   idle → checking → up_to_date
                  → dev_build          (version unknown, cannot compare)
-                 → unsupported        (no release asset for this OS; never downloads)
                  → update_available → downloading → ready → applying
   any → error
 
@@ -30,21 +29,21 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-GITHUB_OWNER = 'Gyulaa'
-GITHUB_REPO  = 'Image-Organizer'
+GITHUB_OWNER = 'gyulamiklos'
+GITHUB_REPO  = 'mnemosyne'
 _API_URL     = f'https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest'
 
 IS_FROZEN = getattr(sys, 'frozen', False)
 IS_MAC    = platform.system() == 'Darwin'
 IS_WIN    = platform.system() == 'Windows'
 IS_LINUX  = platform.system() == 'Linux'
-# Releases ship one asset per OS. Anything else can report the latest version
-# but never replaces itself.
+
+# The release asset this platform installs from. Linux ships a tarball, not a zip:
+# zipfile does not restore permission bits, so an extracted Mnemosyne binary and
+# its .so files would come back non-executable and the restarted app could not run.
 ASSET_NAME = ('Mnemosyne-mac.zip' if IS_MAC
               else 'Mnemosyne-windows.zip' if IS_WIN
-              else 'Mnemosyne-linux.tar.gz' if IS_LINUX
-              else None)
-CAN_SELF_UPDATE = ASSET_NAME is not None
+              else 'Mnemosyne-linux.tar.gz')
 
 # ── State ──────────────────────────────────────────────────────────────────────
 
@@ -159,8 +158,7 @@ def _do_check() -> None:
             and _parse_version(latest) > _parse_version(current)
         )
         _set(
-            status          = ('unsupported' if not CAN_SELF_UPDATE
-                               else 'update_available' if has_update
+            status          = ('update_available' if has_update
                                else 'dev_build' if is_dev
                                else 'up_to_date'),
             current_version = current,
@@ -209,9 +207,6 @@ def _do_download(url: str) -> None:
 def start_download() -> None:
     """Start the ZIP download in a background thread."""
     url = _state.get('download_url')
-    if not CAN_SELF_UPDATE:
-        _set(status='error', error='Ezen a rendszeren az automatikus frissítés nem érhető el.')
-        return
     if not url:
         _set(status='error', error='Nincs letöltési URL.')
         return
@@ -329,8 +324,6 @@ def apply_update() -> None:
     """
     if not IS_FROZEN:
         raise RuntimeError('Frissítés csak csomagolt alkalmazásban érhető el.')
-    if not CAN_SELF_UPDATE:
-        raise RuntimeError('Ezen a rendszeren az automatikus frissítés nem érhető el.')
 
     zip_path = Path(_state.get('zip_path') or '')
     if not zip_path.exists():
@@ -347,23 +340,16 @@ def apply_update() -> None:
         # not turn the next attempt into a 500 with the UI stuck on 'applying'.
         extract_dir.mkdir(parents=True, exist_ok=True)
 
-        app_dir = _app_dir()
-        if IS_LINUX:
-            # Checked before anything is unpacked: an install the user cannot
-            # write to (a system folder) would otherwise exit the app, fail the
-            # swap and come back on the old version.
-            if not os.access(app_dir, os.W_OK):
-                raise RuntimeError(f'Nincs írási jog a telepítési mappára: {app_dir}')
-            # tar keeps the executable bit, which zipfile.extractall drops.
+        if zip_path.name.endswith('.tar.gz'):
+            # filter='data' refuses absolute paths and links leaving the tree, and
+            # unlike zipfile it keeps the executable bits.
             with tarfile.open(zip_path, 'r:gz') as t:
-                if hasattr(tarfile, 'data_filter'):
-                    t.extractall(extract_dir, filter='data')
-                else:
-                    t.extractall(extract_dir)
+                t.extractall(extract_dir, filter='data')
         else:
             with zipfile.ZipFile(zip_path, 'r') as z:
                 z.extractall(extract_dir)
 
+        app_dir = _app_dir()
         try:
             _result_path().unlink(missing_ok=True)
         except OSError:
@@ -377,10 +363,10 @@ def apply_update() -> None:
             old_bundle = app_dir.parent.parent  # Contents/MacOS → Contents → .app
             _launch_mac_updater(old_bundle, new_bundle)
         elif IS_LINUX:
-            # The archive holds one Mnemosyne/ folder (tar -C dist Mnemosyne)
+            # The tarball holds a top-level Mnemosyne/ folder (tar -C dist Mnemosyne)
             new_dir = extract_dir / 'Mnemosyne'
-            if not (new_dir / 'Mnemosyne').is_file() or not (new_dir / '_internal').is_dir():
-                raise RuntimeError('A kicsomagolt archívum nem Mnemosyne-build.')
+            if not (new_dir / 'Mnemosyne').is_file():
+                raise RuntimeError('Nem található Mnemosyne a kicsomagolt archívumban.')
             _launch_linux_updater(app_dir, new_dir)
         else:
             # Windows: Compress-Archive used `dist\Mnemosyne\*`, so files are at zip root
@@ -524,7 +510,7 @@ endlocal
 
 
 _LINUX_SCRIPT = '''\
-#!/bin/bash
+#!/bin/sh
 APP="$1"
 NEW="$2"
 APPPID="$3"
@@ -541,50 +527,52 @@ while kill -0 "$APPPID" 2>/dev/null && [ "$WAITED" -lt 60 ]; do
     sleep 1
     WAITED=$((WAITED + 1))
 done
+[ "$WAITED" -ge 60 ] && echo "  Figyelmeztetes: a folyamat 60 mp utan is fut" >> "$LOG"
 sleep 1
 
-# Only the program is replaced: _internal/ and the Mnemosyne binary. projects/,
-# config.json, models/ and anything else in the folder are never touched.
-# The new build is copied into the install folder first (the temp dir is often
-# another filesystem), so the swap itself is renames and can be undone.
-STAGE="$APP/.update_new"
-OLD="$APP/.update_old"
-rm -rf "$STAGE" "$OLD"
-STATUS=fail
-if cp -a "$NEW" "$STAGE" 2>>"$LOG" && mkdir "$OLD" 2>>"$LOG"; then
-    if mv "$APP/_internal" "$OLD/_internal" 2>>"$LOG" \\
-       && mv "$APP/Mnemosyne" "$OLD/Mnemosyne" 2>>"$LOG" \\
-       && mv "$STAGE/_internal" "$APP/_internal" 2>>"$LOG" \\
-       && mv "$STAGE/Mnemosyne" "$APP/Mnemosyne" 2>>"$LOG"; then
-        STATUS=ok
-        echo "  Csere sikeres." >> "$LOG"
+# Merge-copy into the existing folder, like robocopy on Windows: projects/ and
+# config.json live only in APP and are never touched. The version stamp is held
+# back and written last, so it can only say "installed" once everything else is.
+STAMP="$NEW/_internal/version.txt"
+HELD="$NEW.version.txt"
+rm -rf "$NEW/projects" "$NEW/config.json"
+mv "$STAMP" "$HELD" 2>>"$LOG"
+
+echo "Fajlok cserelese..." >> "$LOG"
+if cp -a "$NEW/." "$APP/" 2>>"$LOG"; then
+    if cp "$HELD" "$APP/_internal/version.txt" 2>>"$LOG"; then
+        echo "replace=ok" > "$RESULT"
+        echo "Ideiglenes fajlok torlese..." >> "$LOG"
+        rm -rf "$NEW" "$HELD"
     else
-        echo "  HIBA: a csere nem sikerult - a regi verzio visszaallitasa." >> "$LOG"
-        for item in _internal Mnemosyne; do
-            if [ -e "$OLD/$item" ]; then
-                rm -rf "$APP/$item"
-                mv "$OLD/$item" "$APP/$item" 2>>"$LOG"
-            fi
-        done
+        echo "  HIBA: a verziojelolo irasa nem sikerult." >> "$LOG"
+        echo "stamp=fail" > "$RESULT"
     fi
 else
-    echo "  HIBA: az uj verzio masolasa nem sikerult - a regi verzio marad." >> "$LOG"
+    echo "  HIBA: a masolas nem sikerult - a regi verzio marad." >> "$LOG"
+    echo "replace=fail" > "$RESULT"
 fi
-echo "replace=$STATUS" > "$RESULT"
-rm -rf "$STAGE" "$OLD" "$NEW"
 
-echo "Alkalmazas inditasa..." >> "$LOG"
-cd "$APP" && setsid "$APP/Mnemosyne" >/dev/null 2>&1 < /dev/null &
+echo "Alkalmazas ujrainditasa..." >> "$LOG"
+cd "$APP" && setsid "$APP/Mnemosyne" > /dev/null 2>&1 < /dev/null &
 echo "=== Kesz ===" >> "$LOG"
 '''
 
 
 def _launch_linux_updater(app_dir: Path, new_dir: Path) -> None:
-    script_path = _tmp_dir() / 'mnemosyne_updater.sh'
-    script_path.write_text(_LINUX_SCRIPT, encoding='utf-8')
+    """
+    `cp -a` merges like robocopy without `/PURGE`: files only in the old folder —
+    projects/, config.json — stay where they are. A failing `cp` returns non-zero
+    (a binary still held by a process that outlived the 60 s wait fails with
+    "Text file busy"), which lands in result.txt as `replace=fail` for
+    check_install_result(). The restarted app has no terminal; it opens the
+    browser itself, as on macOS.
+    """
+    script_path = Path(tempfile.gettempdir()) / 'mnemosyne_updater_linux.sh'
+    script_path.write_text(_LINUX_SCRIPT, encoding='ascii')
     script_path.chmod(0o755)
     subprocess.Popen(
-        ['bash', str(script_path), str(app_dir), str(new_dir),
+        ['sh', str(script_path), str(app_dir), str(new_dir),
          str(os.getpid()), str(_result_path()), str(_log_path())],
         start_new_session=True,
         close_fds=True,

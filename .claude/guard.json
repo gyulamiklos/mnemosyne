@@ -1,32 +1,30 @@
 {
-  "_comment": "Enforced by the agentic-code plugin's guard hook on every shell command Claude runs here. 'match' and 'unless' are Python regexes, checked per command segment (split on && || ; | and newlines). action: deny or ask.",
+  "_comment": "Enforced by the agentic-code plugin's guard hook on every shell command Claude runs here. Regexes are searched per command segment (split on && || ; | newline). See CLAUDE.md -> Non-negotiables.",
   "rules": [
     {
-      "name": "push is a release",
-      "match": "\\bgit\\s+push\\b",
-      "action": "ask",
-      "reason": "A push to main triggers build.yml and publishes the Windows and macOS bundles. Push only when the user asked for it in this conversation."
-    },
-    {
-      "name": "backend against the real projects/",
-      "match": "\\buvicorn\\b[^\\n]*\\bbackend\\b|\\bpython3?(\\.exe)?\\b[^\\n]*(\\bfrom\\s+backend\\b|\\bimport\\s+backend\\b|-m\\s+backend\\b|\\blauncher\\.py\\b)",
+      "name": "backend import without a scratch app dir",
+      "match": "\\b(python[\\d.]*|uvicorn)\\b.*(\\bfrom\\s+backend\\b|\\bimport\\s+backend\\b|\\bbackend[.:]main\\b|\\blauncher\\.py\\b)",
       "unless": "MNEMOSYNE_APP_DIR=",
       "action": "deny",
-      "reason": "Importing backend activates a project and migrates it. Copy a project (all three photo_organizer.db* files) into the scratchpad and prefix the same segment: MNEMOSYNE_APP_DIR=<scratch copy> python ..."
+      "reason": "Importing backend boots ProjectManager and migrates the active project under the repo. Use scripts/dev.sh (backend | launcher | py ...), or put MNEMOSYNE_APP_DIR=<scratch> in front of the command in the same segment."
     },
     {
-      "name": "deleting or moving user data",
-      "match": "\\b(rm|rmdir|mv|shred|truncate|del|Remove-Item)\\b[^\\n]*(\\bprojects\\b|\\bconfig\\.json\\b)",
-      "unless": "/tmp/claude-\\d+/",
-      "action": "deny",
-      "reason": "projects/ and config.json are the user's real data and are gitignored, so git cannot bring them back. Work on a copy in the scratchpad."
-    },
-    {
-      "name": "writing to a real project database",
-      "match": "\\bsqlite3\\b[^\\n]*\\bprojects/",
-      "unless": "-readonly\\b|mode=ro\\b",
+      "name": "real project data",
+      "match": "(?<![\\w./~-])projects/|mnemosyne/projects\\b",
       "action": "ask",
-      "reason": "This opens a real project database read-write. Use sqlite3 -readonly, or a scratchpad copy."
+      "reason": "projects/ holds real living people. Reading to debug is fine; writing, moving or deleting is not. Test against scripts/dev.sh copy <dir>."
+    },
+    {
+      "name": "app config with API keys",
+      "match": "(?<![\\w./~-])config\\.json\\b|mnemosyne/config\\.json\\b",
+      "action": "ask",
+      "reason": "config.json holds the user's API keys and is gitignored user data."
+    },
+    {
+      "name": "push to main is a release",
+      "match": "git\\s+push\\b",
+      "action": "ask",
+      "reason": "A push to main runs .github/workflows/build.yml and publishes a Windows + macOS + Linux release. Push only when the user asked for it."
     }
   ]
 }
