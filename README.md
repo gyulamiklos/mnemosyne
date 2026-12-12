@@ -257,7 +257,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Backend | FastAPI, ~160 REST endpoints in one module (`backend/main.py`), SQLAlchemy over SQLite |
 | Frontend | React 19 + TypeScript + Vite, Tailwind v4, react-query; one large component per tab in `frontend/src/components/` |
 | Data | one project directory per family archive: `projects/<id>/` with its own DB, documents and `project.json` |
-| Schema | version stamped in the DB, idempotent migrations at startup (currently v19) |
+| Schema | version stamped in the DB, idempotent migrations at startup (currently v20) |
 | Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the browser |
 | CI | `.github/workflows/build.yml` — a push to `main` builds and publishes the Windows and macOS bundles |
 | Tests | none; changes are verified by exercising the real endpoint or screen |
@@ -307,9 +307,11 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 - EXIF metadata extraction (date, camera, resolution)
 
 ### Gallery maintenance
-Photos can disappear from disk without the app knowing — moved, deleted in the OS, a drive unmounted. Without this, the broken thumbnail sits in the gallery until the user notices and deletes the entry by hand, faces and all.
+Photos can disappear from disk without the app knowing — moved, deleted in the OS, a drive unmounted, or the project opened on another machine. The app **marks** such an image (`images.missing_since`) and never deletes it on its own: an absent file is far more often a drive that is not plugged in than a deleted photo, and a delete takes the faces, their named clusters and person links with it. An earlier version did delete here, and a project opened where its photo folders did not exist lost the face work for every photo outside the project. The mark clears itself when the file is back; removing a missing image is the user's decision, through the normal delete path.
 
-`scanner.py` already prunes this during a full scan (`_run`, Phase 1) — but only for files under the root just scanned, since that's the only part of the collection it walked. `maintenance.py` runs the equivalent check across *every* image in the project — no directory walk, just a disk-existence check per known path — so it can run automatically without the user pointing a scan at anything.
+`scanner.py` marks during a full scan (`_run`, Phase 1) — but only images under the root just scanned (a real directory boundary, so `/photos/2020-old` is not under `/photos/2020`). `maintenance.py` runs the same check across *every* image in the project — no directory walk, just a disk-existence check per known path — so it can run automatically without the user pointing a scan at anything. Both go through `maintenance.mark_missing`, so they agree on what "missing" means.
+
+A rescan also treats a changed **mtime** with an unchanged **content hash** as the same photo: copying a folder to another drive or machine rarely preserves timestamps, and resetting such an image to `pending` would delete its faces and re-detect them from scratch.
 
 It runs once per project activation, as a background daemon thread (`GET /api/maintenance/status` is polled briefly by `ProjectSwitcher.tsx`), from two call sites:
 - `main.py`'s `startup` event, when `project_manager` loads the project that was active at last shutdown — this is the "app just opened" case, and it never goes through `activate_project` because `ProjectManager.__init__` activates that project directly.
@@ -317,7 +319,7 @@ It runs once per project activation, as a background daemon thread (`GET /api/ma
 
 `activate_project` also blocks switching while either a scan or a maintenance pass is running, for the same reason project switching already blocks on a running scan: switching disposes the SQLAlchemy engine so Windows releases the file handle, and a background write racing that disposal is the failure mode to avoid.
 
-A removed image takes its faces with it, and `_purge_empty_named_clusters`'s query (mirrored in `maintenance.py`) removes any named cluster (`label >= 0`) left with no faces at all — a linked person is kept regardless, exactly like every other place that empties a cluster. Sub-cluster centroids for an affected person are **not** recomputed here; they refresh at the next `run_clustering` call, same as after deleting an image or batch-deleting faces from the Clusters tab. New photos are not detected this way — that still needs an explicit scan.
+The status reports `missing_images` (in total after the pass), `newly_missing` and `recovered`. New photos are not detected this way — that still needs an explicit scan.
 
 ### Clusters
 - Rename, merge, and delete clusters
@@ -1430,6 +1432,7 @@ Each project has its own directory (`projects/<id>/`) with its own SQLite databa
 | v16→v17 | `transcript_pages.batch_id` becomes nullable. Nothing writes NULL any more — per-document readings go into the description instead — but the relaxation stays: undoing it in SQLite means another table rebuild, for nothing, and would leave new projects with a stricter column than existing ones |
 | v17→v18 | `event_description_citations` — `[n]` references inside an event's `description`, the event-side twin of `document_description_citations` |
 | v18→v19 | `stable_id` on `persons`, `relations`, `documents`, `events`, `sources`, `person_notes` (`images` already had it), plus the `share_profiles` table. The backfill is guarded on the *data* rather than the version, so it runs every startup and costs one indexed count per table once everything is filled in — see [Cross-database identity](#cross-database-identity) |
+| v19→v20 | `images.missing_since` — maintenance and the scanner mark an image whose file is absent instead of deleting it; see [Gallery maintenance](#gallery-maintenance). Guarded on the column |
 
 `Base.metadata.create_all()` runs before the migration block, so new *tables* appear on their own; a new *column* on an existing table still needs an explicit `ALTER TABLE` in the version block.
 

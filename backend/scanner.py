@@ -118,7 +118,6 @@ def _run(root_path: str, session_factory, det_size: int, skip_duplicates: bool =
             p for p in root.rglob("*")
             if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
         )
-        all_path_strs = {str(p) for p in all_paths}
 
         # Build a map of content_hash → id for already-completed images (exact dup detection)
         done_hashes: dict[str, int] = {
@@ -151,6 +150,12 @@ def _run(root_path: str, session_factory, det_size: int, skip_duplicates: bool =
                 if orig_id:
                     with _state.lock:
                         _state.dupes_skipped += 1
+            elif existing.mtime != mtime and existing.content_hash \
+                    and _sha256_file(p) == existing.content_hash:
+                # Same bytes, new timestamp: the file was copied or moved to
+                # another drive or machine, which rarely preserves mtime. The
+                # faces found on it are still right — keep them.
+                existing.mtime = mtime
             elif existing.mtime != mtime:
                 db.query(DBFace).filter(DBFace.image_id == existing.id).delete()
                 existing.mtime = mtime
@@ -165,28 +170,18 @@ def _run(root_path: str, session_factory, det_size: int, skip_duplicates: bool =
                 existing.content_hash = _sha256_file(p)
                 existing.source_path = existing.source_path or str(p)
 
-        # Remove DB records for images under this root that no longer exist on disk
-        root_prefix = str(root)
-        stale = [
+        # Mark images under this root whose file is gone (and clear the mark on
+        # those that are back). Never delete: see maintenance.py. The separator
+        # check keeps a sibling folder that merely shares the prefix
+        # ("/photos/2020" vs "/photos/2020-old") out of it.
+        root_prefix = str(root).rstrip("/\\")
+        under_root = [
             img for img in db.query(DBImage).all()
-            if img.path.startswith(root_prefix) and img.path not in all_path_strs
+            if img.path.startswith(root_prefix)
+            and img.path[len(root_prefix):len(root_prefix) + 1] in ("/", "\\")
         ]
-        for img in stale:
-            db.query(DBFace).filter(DBFace.image_id == img.id).delete()
-            db.delete(img)
-
-        if stale:
-            db.commit()
-            from sqlalchemy import text as _text
-            db.execute(_text("""
-                DELETE FROM clusters
-                WHERE label >= 0
-                  AND id NOT IN (
-                      SELECT DISTINCT cluster_id FROM faces WHERE cluster_id IS NOT NULL
-                  )
-            """))
-
-        db.commit()
+        from .maintenance import mark_missing
+        mark_missing(db, under_root)
 
         # Phase 2: process pending images one by one
         pending_ids = [

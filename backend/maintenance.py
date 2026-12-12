@@ -2,12 +2,13 @@
 Quiet gallery maintenance.
 
 Photos referenced by the DB can vanish from disk outside the app — moved,
-deleted in the OS, on a drive that was unmounted. Without this, the user has
-to notice the broken thumbnail and delete the entry here too. `scanner.py`
-already prunes this during a full scan, but only for files under the root
-being scanned; this module does the same check across every image in the
-project, so it can run automatically whenever a project is opened without
-requiring the user to point a scan at anything.
+deleted in the OS, or simply on a drive that is not plugged in, or a project
+opened on another machine. This pass checks every image of the project against
+the disk and **marks** the ones it cannot see (`images.missing_since`); it
+clears the mark when a file is back. It never deletes: an absent file is far
+more often an unmounted drive than a deleted photo, and deleting would take the
+faces, their clusters and person links with it. The user removes missing
+images from the "Missing photos" view, through the normal delete path.
 
 Runs once per project activation, in a background thread, so opening a
 project is never blocked by it. All public functions are thread-safe.
@@ -16,14 +17,14 @@ project is never blocked by it. All public functions are thread-safe.
 from __future__ import annotations
 
 import threading
+from datetime import datetime
 from pathlib import Path
-
-from sqlalchemy import text
 
 _state: dict = {
     "running": False,
-    "removed_images": 0,
-    "removed_faces": 0,
+    "missing_images": 0,   # missing after this pass, in total
+    "newly_missing": 0,    # became missing during this pass
+    "recovered": 0,        # were missing, file found again
 }
 _lock = threading.Lock()
 
@@ -33,52 +34,43 @@ def get_status() -> dict:
         return dict(_state)
 
 
-def _run(session_factory) -> None:
-    from .database import EventImage as DBEventImage, Image as DBImage, Face as DBFace
+def mark_missing(db, images) -> tuple[int, int, int]:
+    """Set or clear `missing_since` on each image by whether its file exists.
+    Commits. Returns (missing in total, newly missing, recovered). Shared with
+    `scanner.py` so a scan and the maintenance pass agree on what "missing" means."""
+    now = datetime.now()
+    missing = newly = recovered = 0
+    for img in images:
+        if Path(img.path).exists():
+            if img.missing_since is not None:
+                img.missing_since = None
+                recovered += 1
+        else:
+            missing += 1
+            if img.missing_since is None:
+                img.missing_since = now
+                newly += 1
+    db.commit()
+    return missing, newly, recovered
 
-    removed_images = 0
-    removed_faces = 0
+
+def _run(session_factory) -> None:
+    from .database import Image as DBImage
+
+    result = (0, 0, 0)
     db = session_factory()
     try:
-        stale_ids = [img.id for img in db.query(DBImage).all() if not Path(img.path).exists()]
-        if stale_ids:
-            removed_faces = db.query(DBFace).filter(DBFace.image_id.in_(stale_ids)) \
-                .delete(synchronize_session=False)
-            db.query(DBEventImage).filter(DBEventImage.image_id.in_(stale_ids)) \
-                .delete(synchronize_session=False)
-            # duplicate_of is a self-referential FK with no ORM relationship, so
-            # nothing orders this delete against it — null out inbound references
-            # first or pruning an original alongside its still-present duplicates
-            # fails the FK check (see bulk_delete_images in main.py).
-            db.query(DBImage).filter(DBImage.duplicate_of.in_(stale_ids)) \
-                .update({"duplicate_of": None}, synchronize_session=False)
-            removed_images = len(stale_ids)
-            db.query(DBImage).filter(DBImage.id.in_(stale_ids)).delete(synchronize_session=False)
-            db.commit()
-
-            # Named clusters (label >= 0) left with no faces at all — mirrors
-            # main.py's _purge_empty_named_clusters. Linked persons are kept.
-            db.execute(text("""
-                DELETE FROM clusters
-                WHERE label >= 0
-                  AND id NOT IN (
-                      SELECT DISTINCT cluster_id FROM faces WHERE cluster_id IS NOT NULL
-                  )
-            """))
-            db.commit()
+        result = mark_missing(db, db.query(DBImage).all())
     finally:
         db.close()
         with _lock:
             _state["running"] = False
-            _state["removed_images"] = removed_images
-            _state["removed_faces"] = removed_faces
+            _state["missing_images"], _state["newly_missing"], _state["recovered"] = result
 
 
 def start(session_factory) -> bool:
-    """Kick off a prune pass for the active project. No-op if one is already
-    running. Sub-cluster centroids for any affected person are left alone —
-    they refresh at the next clustering run, same as every other place that
-    removes faces (deleting an image, batch-deleting faces, ...)."""
+    """Kick off a check pass for the active project. No-op if one is already
+    running or a scan is running."""
     from . import scanner as scanner_mod
 
     with _lock:

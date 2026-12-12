@@ -48,6 +48,9 @@ class Image(Base):
     is_private   = Column(Boolean, nullable=False, default=False, server_default="0")
     phash        = Column(Integer, nullable=True)   # 64-bit dHash for near-duplicate detection
     duplicate_of = Column(Integer, ForeignKey("images.id"), nullable=True)  # FK to original image
+    # Set when the file was not found on disk, cleared when it is back. A missing
+    # image is never deleted automatically: the user removes it (maintenance.py).
+    missing_since = Column(DateTime, nullable=True)
     faces = relationship("Face", back_populates="image", cascade="all, delete-orphan")
 
 
@@ -1292,6 +1295,20 @@ def init_db_schema(engine):
         current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
         if current_version < 19:
             conn.execute(text("UPDATE schema_version SET version = 19"))
+            conn.commit()
+
+        # v19 -> v20: `images.missing_since`. Maintenance and the scanner used to
+        # delete an image whose file they could not see, faces and all — which,
+        # on a drive that was merely unplugged or a project opened on another
+        # OS, destroyed the face work for every photo outside the project.
+        # They now mark the row instead. Guarded on the column, not the version.
+        cols = [r[1] for r in conn.execute(text("PRAGMA table_info(images)"))]
+        if "missing_since" not in cols:
+            conn.execute(text("ALTER TABLE images ADD COLUMN missing_since DATETIME"))
+            conn.commit()
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 20:
+            conn.execute(text("UPDATE schema_version SET version = 20"))
             conn.commit()
 
 
