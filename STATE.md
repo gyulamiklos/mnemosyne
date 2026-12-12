@@ -16,7 +16,9 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 - (none)
 
 ## Next step
-1. Once per clone: `git config core.hooksPath .githooks`; once per machine: `cd frontend && npm ci`.
+1. Implement `docs/specs/2026-12-12-library-roots.md` task by task, in a fresh session. Task 1 (stop deleting missing images) first: until it lands, opening a project whose photo folders are not reachable (another OS, an unplugged drive) deletes those images, their faces and emptied named clusters at startup.
+2. Until task 1 lands: on Linux run the app only against a scratchpad copy (`MNEMOSYNE_APP_DIR=…`); import only the app's own ZIP exports with photos.
+3. Linux dev setup: venv at `~/.venvs/mnemosyne` (uv-managed Python 3.12, outside the repo so it does not clash with the Windows `.venv`); `cd frontend && npm ci` once per machine.
 
 ## Friction
 - (none yet; one line each: what was slow or failed repeatedly, how often)
