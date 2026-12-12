@@ -4,6 +4,7 @@ Mnemosyne auto-updater.
 State machine:
   idle → checking → up_to_date
                  → dev_build          (version unknown, cannot compare)
+                 → unsupported        (no release asset for this OS; never downloads)
                  → update_available → downloading → ready → applying
   any → error
 
@@ -22,6 +23,7 @@ import shutil
 import ssl
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import urllib.request
@@ -35,10 +37,14 @@ _API_URL     = f'https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/relea
 IS_FROZEN = getattr(sys, 'frozen', False)
 IS_MAC    = platform.system() == 'Darwin'
 IS_WIN    = platform.system() == 'Windows'
-# Releases ship Windows and macOS bundles only. A Linux build is made locally
-# with build_linux.sh, so it can report the latest version but never replace
-# itself.
-CAN_SELF_UPDATE = IS_MAC or IS_WIN
+IS_LINUX  = platform.system() == 'Linux'
+# Releases ship one asset per OS. Anything else can report the latest version
+# but never replaces itself.
+ASSET_NAME = ('Mnemosyne-mac.zip' if IS_MAC
+              else 'Mnemosyne-windows.zip' if IS_WIN
+              else 'Mnemosyne-linux.tar.gz' if IS_LINUX
+              else None)
+CAN_SELF_UPDATE = ASSET_NAME is not None
 
 # ── State ──────────────────────────────────────────────────────────────────────
 
@@ -140,9 +146,8 @@ def _do_check() -> None:
 
         latest   = data['tag_name']
         current  = get_current_version()
-        asset_nm = 'Mnemosyne-mac.zip' if IS_MAC else 'Mnemosyne-windows.zip'
         dl_url   = next(
-            (a['browser_download_url'] for a in data.get('assets', []) if a['name'] == asset_nm),
+            (a['browser_download_url'] for a in data.get('assets', []) if a['name'] == ASSET_NAME),
             None,
         )
         # An unstamped build cannot be compared — say so instead of claiming
@@ -180,8 +185,7 @@ def trigger_check() -> None:
 # ── Download ───────────────────────────────────────────────────────────────────
 
 def _do_download(url: str) -> None:
-    asset_nm = 'Mnemosyne-mac.zip' if IS_MAC else 'Mnemosyne-windows.zip'
-    zip_path  = _tmp_dir() / asset_nm
+    zip_path  = _tmp_dir() / ASSET_NAME
     try:
         ctx = ssl.create_default_context()
         req = urllib.request.Request(url, headers={'User-Agent': 'Mnemosyne-Updater/1.0'})
@@ -343,10 +347,23 @@ def apply_update() -> None:
         # not turn the next attempt into a 500 with the UI stuck on 'applying'.
         extract_dir.mkdir(parents=True, exist_ok=True)
 
-        with zipfile.ZipFile(zip_path, 'r') as z:
-            z.extractall(extract_dir)
-
         app_dir = _app_dir()
+        if IS_LINUX:
+            # Checked before anything is unpacked: an install the user cannot
+            # write to (a system folder) would otherwise exit the app, fail the
+            # swap and come back on the old version.
+            if not os.access(app_dir, os.W_OK):
+                raise RuntimeError(f'Nincs írási jog a telepítési mappára: {app_dir}')
+            # tar keeps the executable bit, which zipfile.extractall drops.
+            with tarfile.open(zip_path, 'r:gz') as t:
+                if hasattr(tarfile, 'data_filter'):
+                    t.extractall(extract_dir, filter='data')
+                else:
+                    t.extractall(extract_dir)
+        else:
+            with zipfile.ZipFile(zip_path, 'r') as z:
+                z.extractall(extract_dir)
+
         try:
             _result_path().unlink(missing_ok=True)
         except OSError:
@@ -359,6 +376,12 @@ def apply_update() -> None:
                 raise RuntimeError('Nem található .app a kicsomagolt archívumban.')
             old_bundle = app_dir.parent.parent  # Contents/MacOS → Contents → .app
             _launch_mac_updater(old_bundle, new_bundle)
+        elif IS_LINUX:
+            # The archive holds one Mnemosyne/ folder (tar -C dist Mnemosyne)
+            new_dir = extract_dir / 'Mnemosyne'
+            if not (new_dir / 'Mnemosyne').is_file() or not (new_dir / '_internal').is_dir():
+                raise RuntimeError('A kicsomagolt archívum nem Mnemosyne-build.')
+            _launch_linux_updater(app_dir, new_dir)
         else:
             # Windows: Compress-Archive used `dist\Mnemosyne\*`, so files are at zip root
             _launch_win_updater(app_dir, extract_dir)
@@ -498,6 +521,75 @@ start "" "%APP%\\Mnemosyne.exe"
 echo === Kesz === >> "%LOG%"
 endlocal
 '''
+
+
+_LINUX_SCRIPT = '''\
+#!/bin/bash
+APP="$1"
+NEW="$2"
+APPPID="$3"
+RESULT="$4"
+LOG="$5"
+
+echo "=== Mnemosyne frissites $(date) ===" > "$LOG"
+echo "APP=$APP" >> "$LOG"
+echo "NEW=$NEW" >> "$LOG"
+
+echo "Varakozas az alkalmazas bezarasara..." >> "$LOG"
+WAITED=0
+while kill -0 "$APPPID" 2>/dev/null && [ "$WAITED" -lt 60 ]; do
+    sleep 1
+    WAITED=$((WAITED + 1))
+done
+sleep 1
+
+# Only the program is replaced: _internal/ and the Mnemosyne binary. projects/,
+# config.json, models/ and anything else in the folder are never touched.
+# The new build is copied into the install folder first (the temp dir is often
+# another filesystem), so the swap itself is renames and can be undone.
+STAGE="$APP/.update_new"
+OLD="$APP/.update_old"
+rm -rf "$STAGE" "$OLD"
+STATUS=fail
+if cp -a "$NEW" "$STAGE" 2>>"$LOG" && mkdir "$OLD" 2>>"$LOG"; then
+    if mv "$APP/_internal" "$OLD/_internal" 2>>"$LOG" \\
+       && mv "$APP/Mnemosyne" "$OLD/Mnemosyne" 2>>"$LOG" \\
+       && mv "$STAGE/_internal" "$APP/_internal" 2>>"$LOG" \\
+       && mv "$STAGE/Mnemosyne" "$APP/Mnemosyne" 2>>"$LOG"; then
+        STATUS=ok
+        echo "  Csere sikeres." >> "$LOG"
+    else
+        echo "  HIBA: a csere nem sikerult - a regi verzio visszaallitasa." >> "$LOG"
+        for item in _internal Mnemosyne; do
+            if [ -e "$OLD/$item" ]; then
+                rm -rf "$APP/$item"
+                mv "$OLD/$item" "$APP/$item" 2>>"$LOG"
+            fi
+        done
+    fi
+else
+    echo "  HIBA: az uj verzio masolasa nem sikerult - a regi verzio marad." >> "$LOG"
+fi
+echo "replace=$STATUS" > "$RESULT"
+rm -rf "$STAGE" "$OLD" "$NEW"
+
+echo "Alkalmazas inditasa..." >> "$LOG"
+cd "$APP" && setsid "$APP/Mnemosyne" >/dev/null 2>&1 < /dev/null &
+echo "=== Kesz ===" >> "$LOG"
+'''
+
+
+def _launch_linux_updater(app_dir: Path, new_dir: Path) -> None:
+    script_path = _tmp_dir() / 'mnemosyne_updater.sh'
+    script_path.write_text(_LINUX_SCRIPT, encoding='utf-8')
+    script_path.chmod(0o755)
+    subprocess.Popen(
+        ['bash', str(script_path), str(app_dir), str(new_dir),
+         str(os.getpid()), str(_result_path()), str(_log_path())],
+        start_new_session=True,
+        close_fds=True,
+    )
+    threading.Timer(1.0, _exit_app).start()
 
 
 def _launch_mac_updater(old_bundle: Path, new_bundle: Path) -> None:

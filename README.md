@@ -51,7 +51,7 @@ No Python, no Node.js, no technical setup needed — just download and run.
 3. Unzip the downloaded file
 4. **Windows**: open the unzipped folder and double-click `Mnemosyne.exe`
    **Mac**: open the unzipped folder, double-click `Mnemosyne.app`
-   **Linux**: `tar -xzf Mnemosyne-linux.tar.gz`, then run `Mnemosyne/Mnemosyne`. Your projects are stored in that folder, so keep it. To update, extract a newer archive to the same place: it replaces the program and leaves `projects/` and `config.json` alone. If you installed with `build_linux.sh`, add `--strip-components=1 -C ~/.local/share/mnemosyne`
+   **Linux**: `tar -xzf Mnemosyne-linux.tar.gz`, then run `Mnemosyne/Mnemosyne`. Your projects are stored in that folder, so keep it. Later versions install themselves from the update icon, like on Windows and Mac
 
 > **Mac note:** On first launch macOS may say the app "cannot be opened because the developer cannot be verified." If that happens, right-click (or Control-click) the app and choose **Open** — then click Open again in the dialog that appears. You only need to do this once.
 
@@ -1223,7 +1223,7 @@ The updater module lives in `backend/updater.py`. It runs as a state machine:
 ```
 idle → checking → up_to_date
                 → dev_build          (version unknown, cannot compare)
-                → unsupported        (Linux: reports the latest version, never downloads)
+                → unsupported        (no release asset for this OS: reports the latest version, never downloads)
                 → update_available → downloading → ready → applying
 any  → error
 ```
@@ -1264,7 +1264,7 @@ The app exits via `os._exit(0)` (not `sys.exit`) one second after launching the 
 
 **Unversioned builds**: when `current_version == 'dev'` the tag cannot be compared, so `_do_check()` reports status `dev_build` rather than `up_to_date` — claiming "up to date" here hides real updates. The UI surfaces it as its own state with a link to the release page. `apply_update()` still raises `RuntimeError` when `IS_FROZEN` is false.
 
-**Linux builds do not update themselves.** CI publishes `Mnemosyne-linux.tar.gz` (built on `ubuntu-24.04`, so it needs a glibc at least that new; tar rather than zip because Python's `zipfile` drops the executable bit), but the updater has no Linux replace script, so `CAN_SELF_UPDATE` is false on Linux: `_do_check()` reports `unsupported` with the latest version and its release page, and `start_download()` and `apply_update()` refuse. Updating means extracting the newer archive over the install folder, or running `build_linux.sh` again. The archive holds a `Mnemosyne/` folder without `projects/` or `config.json`, which is what makes extracting over an install safe.
+**Linux updates itself by swapping two entries.** CI publishes `Mnemosyne-linux.tar.gz`, built on `ubuntu-24.04`, so it needs a glibc at least that new. It is tar rather than zip because `zipfile.extractall` drops the executable bit. The archive holds a single `Mnemosyne/` folder. `apply_update()` first checks that the install folder is writable, so a system-wide install is refused before the app exits rather than after. It then extracts with `tarfile` (`filter='data'`) and starts `_LINUX_SCRIPT`. The script waits for the pid, then copies the new build into `<install>/.update_new` (the temp dir is often another filesystem). Next it renames `_internal/` and `Mnemosyne` aside into `.update_old` and moves the new ones in, putting the old ones back if any rename fails. It writes `replace=ok|fail` and relaunches with `setsid`. Nothing else in the folder is touched: `projects/`, `config.json` and `models/` never move, which is why the swap names the two program entries instead of replacing the folder. `unsupported` remains for an OS with no release asset (`ASSET_NAME` is `None`). A `build_linux.sh` install lays out the same two entries, so it updates the same way.
 
 **`build_linux.sh` never rebuilds in place.** The packaged app keeps `projects/` and `config.json` next to the executable (`APP_DIR`), and PyInstaller deletes its output folder on every build. So the script builds into `dist/linux/` (leaving a Windows build in `dist/` alone) and then replaces only `_internal/` and the `Mnemosyne` binary in the install folder (default `~/.local/share/mnemosyne`, or its first argument), and writes a menu entry to `~/.local/share/applications/mnemosyne.desktop`. Its Python environment is `~/.venvs/mnemosyne` (override with `MNEMOSYNE_VENV`), outside the repo, because on a drive shared with Windows the repo's `.venv` is a Windows one. `mnemosyne.spec` builds the `.app` `BUNDLE` only on macOS.
 
