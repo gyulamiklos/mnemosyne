@@ -203,6 +203,19 @@ def location(kind: str, stable_id: str, last_known_path: str | None,
     return roots_cfg.get(stable_id) or last_known_path
 
 
+def original_path(last_known_path: str, rel_path: str) -> str:
+    """A root's old folder plus a relative path, in that folder's own style."""
+    head, parts = split_path(last_known_path)
+    return join_path(head, parts + [p for p in rel_path.split("/") if p])
+
+
+def same_file(a: str, b: str) -> bool:
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return False
+
+
 def is_reachable(loc: str | None) -> bool:
     return bool(loc) and Path(loc).is_dir()
 
@@ -309,6 +322,107 @@ def root_for_folder(conn, folder: str, project_dir: Path, roots_cfg: dict) -> tu
         "INSERT INTO library_roots (stable_id, name, kind, last_known_path) VALUES (:s, :n, :k, :p)"),
         {"s": str(uuid.uuid4()), "n": Path(folder).name or folder, "k": EXTERNAL_KIND, "p": str(folder)})
     return res.lastrowid, str(folder)
+
+
+# ── Finding a local copy of an incoming photo (imports) ───────────────────────
+
+def local_roots_index(projects_dir: Path, exclude_id: str, cfg: dict) -> list[dict]:
+    """External roots of the *other* projects on this machine, with where each
+    is here: `{stable_id, last_known_path, location}`. Read-only; a project
+    from before library roots simply contributes nothing."""
+    import sqlite3
+    out: list[dict] = []
+    try:
+        dirs = [d for d in projects_dir.iterdir() if d.is_dir() and d.name != exclude_id]
+    except OSError:
+        return out
+    for proj_dir in dirs:
+        db_path = proj_dir / "photo_organizer.db"
+        if not db_path.exists():
+            continue
+        try:
+            conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+            try:
+                rows = conn.execute(
+                    "SELECT stable_id, kind, last_known_path FROM library_roots WHERE kind = ?",
+                    (EXTERNAL_KIND,)).fetchall()
+            finally:
+                conn.close()
+        except Exception:
+            continue
+        rcfg = roots_config(cfg, proj_dir.name)
+        for sid, kind, lkp in rows:
+            out.append({"stable_id": sid, "last_known_path": lkp,
+                        "location": location(kind, sid, lkp, proj_dir, rcfg)})
+    return out
+
+
+def _translate(original: str, local_roots: list[dict]) -> str | None:
+    """`original` as it would be on this machine, through a local root whose
+    `last_known_path` contains it (the deepest such root that is reachable)."""
+    head, parts = split_path(original)
+    win = _is_windows(head)
+    best = None
+    for r in local_roots:
+        lkp, loc = r["last_known_path"], r["location"]
+        if not lkp or not is_reachable(loc):
+            continue
+        h2, p2 = split_path(lkp)
+        if _same(h2, head, win) and _starts_with(parts, p2, win):
+            if best is None or len(p2) > best[0]:
+                best = (len(p2), loc, parts[len(p2):])
+    return resolve(best[1], "/".join(best[2])) if best else None
+
+
+def guess_root_location(stable_id: str | None, last_known_path: str | None,
+                        local_roots: list[dict], cfg: dict) -> str | None:
+    """Where an incoming root probably is on this machine: a location configured
+    for the same root under any project; the location of a local root with the
+    same stable id; its own old path, if that exists here; or its old path
+    translated through a local root that contains it. A guess — callers accept
+    a photo through it only when the content hash agrees."""
+    if stable_id:
+        for per_project in (cfg.get("library_roots") or {}).values():
+            loc = (per_project or {}).get(stable_id)
+            if is_reachable(loc):
+                return loc
+        for r in local_roots:
+            if r["stable_id"] == stable_id and is_reachable(r["location"]):
+                return r["location"]
+    if last_known_path:
+        if is_reachable(last_known_path):
+            return last_known_path
+        loc = _translate(last_known_path, local_roots)
+        if is_reachable(loc):
+            return loc
+    return None
+
+
+def find_local_copy(content_hash: str | None, root_location: str | None, rel_path: str | None,
+                    source_path: str | None, local_roots: list[dict], sha256) -> tuple[str, bool] | None:
+    """A file on this machine with exactly this content, or None.
+    Returns `(path, via_root)`; `via_root` is True when it was found under
+    `root_location`, i.e. the incoming image can keep its root.
+    Without a content hash nothing is ever accepted."""
+    if not content_hash:
+        return None
+    candidates: list[tuple[str, bool]] = []
+    if root_location and rel_path:
+        candidates.append((resolve(root_location, rel_path), True))
+    if source_path:
+        moved = _translate(source_path, local_roots)
+        if moved:
+            candidates.append((moved, False))
+        candidates.append((source_path, False))
+    seen = set()
+    for path, via_root in candidates:
+        if path in seen:
+            continue
+        seen.add(path)
+        p = Path(path)
+        if p.is_file() and sha256(p) == content_hash:
+            return path, via_root
+    return None
 
 
 def active_context() -> tuple[str, Path, dict]:
