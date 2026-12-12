@@ -39,3 +39,8 @@ desktop.ini
 *.sln
 *.sw?
 *.zip
+
+# ── Claude Code (personal / per machine) ─────────────────────────────────────
+CLAUDE.local.md
+.claude/scheduled_tasks.lock
+.claude/settings.local.json

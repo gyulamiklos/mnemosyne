@@ -1,0 +1,8 @@
+# Normalise line endings in the repository; working copies keep the platform's own.
+# Without this, a checkout edited on Windows shows every touched file as fully rewritten.
+* text=auto
+
+# cmd.exe reads batch files with CRLF; shells and hooks need LF.
+*.bat text eol=crlf
+*.sh  text eol=lf
+.githooks/* text eol=lf
