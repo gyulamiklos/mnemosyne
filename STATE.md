@@ -26,9 +26,9 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
    - the "folder not available" banner and Locate;
    - the Missing filter in the gallery, Recheck and Remove;
    - the Photo folders panel on the Scan tab;
-   - the Linux update modal (`unsupported`).
+   - the update modal on Linux, once a release with `Mnemosyne-linux.tar.gz` exists.
 2. Install the Linux build for real: `./build_linux.sh` (default `~/.local/share/mnemosyne`). Then import the newest ZIP, and Locate the photo folders under the media folder.
-3. Push only when the user decides; it publishes a Windows/macOS/Linux release. The CI Linux job (`ubuntu-24.04`, `Mnemosyne-linux.tar.gz`) has never run: watch the first run after the push.
+3. Push only when the user decides; it publishes a Windows/macOS/Linux release. The CI Linux job (`ubuntu-24.04`, `Mnemosyne-linux.tar.gz`) has never run: watch the first run after the push. Linux self-update (`_LINUX_SCRIPT`) is verified locally against a fake release; a build made before it (an install from `build_linux.sh` at commit 8243f8f) reports `unsupported` and has to be rebuilt once.
 4. `mnemosyne.spec` hidden imports list `httpx`/`httpcore`/`distro`, which the build no longer finds (the SDKs moved to `httpx2`). It is harmless, but tidy it with a Windows build at hand.
 
 ## Linux dev setup

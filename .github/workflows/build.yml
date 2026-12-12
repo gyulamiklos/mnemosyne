@@ -109,6 +109,6 @@ jobs:
           |----------|------|
           | Windows | \`Mnemosyne-windows.zip\` → kicsomagol, duplakattint \`Mnemosyne.exe\` |
           | Mac | \`Mnemosyne-mac.zip\` → kicsomagol, \`Mnemosyne.app\` az Applications mappába |
-          | Linux | \`Mnemosyne-linux.tar.gz\` → \`tar -xzf Mnemosyne-linux.tar.gz\`, majd \`Mnemosyne/Mnemosyne\`. Frissítés: ugyanígy kicsomagolni ugyanoda, a projektek megmaradnak |
+          | Linux | \`Mnemosyne-linux.tar.gz\` → \`tar -xzf Mnemosyne-linux.tar.gz\`, majd \`Mnemosyne/Mnemosyne\`. A projektek ebben a mappában vannak; a további frissítések az alkalmazásból települnek |
 
           > **Első indításkor** az insightface modell (~300 MB) automatikusan letöltődik — ehhez internet szükséges."
