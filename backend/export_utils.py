@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Iterable
 
 from .database import STABLE_ID_TABLES
+from . import library_roots
 
 
 def ensure_stable_ids(db_path: Path) -> int:
@@ -1223,19 +1224,37 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
 
     images_reused = 0
     images_new = 0
-
+    scans_restored = 0
+    images_waiting = 0   # not in the archive, kept in a photo folder not found here
+    root_locations: dict[str, str] = {}   # sender root stable id → folder on this machine
     if dest_db.exists():
         # Ensure identity columns exist even in legacy imported DBs
         _ensure_identity_columns(dest_db)
 
         # Build index of every image already on this machine (excluding the new project)
         local_index = _build_local_image_index(projects_dir, exclude_id=new_id)
-
+        cfg_path = projects_dir.parent / "config.json"
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
+        except Exception:
+            cfg = {}
+        local_roots = library_roots.local_roots_index(projects_dir, new_id, cfg)
         conn = sqlite3.connect(str(dest_db))
         conn.row_factory = sqlite3.Row
         try:
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(images)")]
+            has_roots = "root_id" in cols
+            # The sender's library roots, and where each probably is here.
+            archive_roots: dict[int, tuple[str, str | None, str | None]] = {}
+            if has_roots:
+                for r in conn.execute(
+                        "SELECT id, stable_id, last_known_path FROM library_roots WHERE kind = ?",
+                        (library_roots.EXTERNAL_KIND,)):
+                    archive_roots[r[0]] = (r[1], library_roots.guess_root_location(r[1], r[2], local_roots, cfg), r[2])
+            keep_root = set()
             rows = conn.execute(
-                "SELECT id, path, stable_id, content_hash, source_path FROM images"
+                "SELECT id, path, stable_id, content_hash, source_path"
+                + (", root_id, rel_path" if has_roots else "") + " FROM images"
             ).fetchall()
             for row in rows:
                 img_id   = row['id']
@@ -1245,6 +1264,9 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
                 source_path  = row['source_path']
 
                 local_path: str | None = None
+                root_sid, root_loc, root_lkp = (
+                    archive_roots.get(row['root_id'], (None, None, None)) if has_roots else (None, None, None))
+                root_rel = row['rel_path'] if has_roots else None
 
                 # Step 1 — stable_id match (same logical image)
                 if stable_id:
@@ -1254,11 +1276,24 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
                 if not local_path and content_hash:
                     local_path = local_index.get(f"hash:{content_hash}")
 
-                # Step 3 — source_path hint: file still lives at original path AND hash matches
-                if not local_path and source_path and content_hash:
-                    sp = Path(source_path)
-                    if sp.is_file() and _sha256_file(sp) == content_hash:
-                        local_path = source_path
+                # Step 3 — the same photo in one of this machine's photo folders:
+                # under the sender's root where it is here, or at its original
+                # path (as is, or translated through a local root). Only a file
+                # with the same content hash counts.
+                if not local_path:
+                    found = library_roots.find_local_copy(
+                        content_hash, root_loc, root_rel, source_path, local_roots, _sha256_file)
+                    if found:
+                        local_path, via_root = found
+                        if via_root:
+                            keep_root.add(img_id)
+                            root_locations[root_sid] = root_loc
+                # Found by steps 1-2 at exactly the place its own root points to
+                # here: keep the root too, so the photo folder keeps its identity.
+                elif root_loc and root_rel and library_roots.same_file(
+                        local_path, library_roots.resolve(root_loc, root_rel)):
+                    keep_root.add(img_id)
+                    root_locations[root_sid] = root_loc
 
                 if local_path:
                     conn.execute(
@@ -1272,6 +1307,16 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
                         except Exception:
                             pass
                     images_reused += 1
+                elif root_lkp and root_rel and not (project_dir / rel_path).is_file():
+                    # Not in the archive — the sender did not have the file at
+                    # hand either — and not found here. Keep it in its photo
+                    # folder at its old path, so it shows as "folder not
+                    # available" and Locate can bring it back later.
+                    keep_root.add(img_id)
+                    conn.execute(
+                        "UPDATE images SET path=? WHERE id=?",
+                        (library_roots.original_path(root_lkp, root_rel), img_id))
+                    images_waiting += 1
                 else:
                     abs_path = str(project_dir / rel_path)
                     conn.execute(
@@ -1279,13 +1324,18 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
                     )
                     images_new += 1
 
-            # Every path above is a path on this machine now; the sender's root
-            # assignment describes the sender's folders. Clear it so activation
-            # derives roots from the local paths (library_roots.assign_unrooted).
-            # An archive from before library roots has no such columns.
-            cols = [r[1] for r in conn.execute("PRAGMA table_info(images)")]
-            if "root_id" in cols:
-                conn.execute("UPDATE images SET root_id = NULL, rel_path = NULL")
+            # Every path above is a path on this machine now. An image found
+            # under its sender's root keeps that root (its location is saved
+            # for this project by the caller, from `root_locations`); for every
+            # other one the sender's assignment describes the sender's folders,
+            # so it is cleared and activation derives a root from the local
+            # path (library_roots.assign_unrooted). An archive from before
+            # library roots has no such columns.
+            if has_roots:
+                conn.execute(
+                    "UPDATE images SET root_id = NULL, rel_path = NULL WHERE id NOT IN (%s)"
+                    % ",".join(str(i) for i in keep_root) if keep_root else
+                    "UPDATE images SET root_id = NULL, rel_path = NULL")
             conn.commit()
         finally:
             conn.close()
@@ -1297,6 +1347,8 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
     project_info["images_reused"] = images_reused
     project_info["images_new"] = images_new
     project_info["scans_restored"] = scans_restored
+    project_info["root_locations"] = root_locations
+    project_info["images_waiting"] = images_waiting
     return project_info
 
 

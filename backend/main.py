@@ -592,6 +592,9 @@ async def import_project(file: UploadFile = File(...)):
         info = export_utils.import_project_zip(data, PROJECTS_DIR)
     except (ValueError, KeyError, Exception) as e:
         raise HTTPException(400, f"Import failed: {e}")
+    # Photo folders the archive's photos were found in on this machine.
+    for root_sid, folder in (info.get("root_locations") or {}).items():
+        project_manager.set_root_location(info["id"], root_sid, folder)
 
     try:
         project = project_manager.switch_project(info["id"])
