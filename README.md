@@ -56,7 +56,7 @@ No Python, no Node.js, no technical setup needed — just download and run.
 
 > **Mac note:** On first launch macOS may say the app "cannot be opened because the developer cannot be verified." If that happens, right-click (or Control-click) the app and choose **Open** — then click Open again in the dialog that appears. You only need to do this once.
 
-The app opens in your browser automatically (on a free local port it picks at startup). The browser tab is the user interface — don't close the terminal/icon that launched it.
+The app opens in your browser automatically (on a free local port it picks at startup). The browser tab is the user interface — don't close the terminal/icon that launched it. Starting Mnemosyne again while it runs just opens another tab on the running app.
 
 ---
 
@@ -261,7 +261,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Frontend | React 19 + TypeScript + Vite, Tailwind v4, react-query; one large component per tab in `frontend/src/components/` |
 | Data | one project directory per family archive: `projects/<id>/` with its own DB, documents and `project.json` |
 | Schema | version stamped in the DB, idempotent migrations at startup (currently v21) |
-| Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the browser |
+| Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the browser. It records that port in `.mnemosyne-instance.json` in the app folder, and a second launch that finds it answering (`/api/update/status`) opens the browser there and exits before importing `backend`. On Linux it also restores the system `LD_LIBRARY_PATH` before starting the browser, which otherwise loads the bundle's GLib and dies |
 | CI | `.github/workflows/build.yml` — a push to `main` builds and publishes the Windows, macOS and Linux bundles |
 | Tests | none; changes are verified by exercising the real endpoint or screen |
 | Working rules | [`CLAUDE.md`](CLAUDE.md) — commits, verification, conventions, data-handling rules |
