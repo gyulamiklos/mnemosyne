@@ -287,7 +287,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Place names, autocomplete, the place hierarchy | [Places](#places) | `backend/places.py`, `components/PlaceInput.tsx`, `frontend/src/placeKey.ts` |
 | A field that should offer what was typed before | [Suggesting what the project already uses](#suggesting-what-the-project-already-uses) | `backend/field_values.py`, `components/SuggestInput.tsx`, `components/VocabInput.tsx` |
 | Global search, or the relationship finder | [Global Search](#global-search), [Relationship Path Finder](#relationship-path-finder) | `SearchPalette.tsx`, `RelationPathModal.tsx` |
-| Updating, packaging, bundled files | [Auto-update](#auto-update-implementation-detail) | `updater.py`, `launcher.py`, `mnemosyne.spec`, `main.py` (`/api/update/*` + the startup `check_install_result()`), `UpdateBanner.tsx`, `types.ts` (`UpdateStatus`) |
+| Updating, packaging, bundled files | [Auto-update](#auto-update-implementation-detail) | `updater.py`, `launcher.py`, `mnemosyne.spec`, `build_linux.sh`, `main.py` (`/api/update/*` + the startup `check_install_result()`), `UpdateBanner.tsx`, `types.ts` (`UpdateStatus`) |
 | A user-visible string, a date, a language issue | [Keeping this document up to date](#keeping-this-document-up-to-date) | `i18n/translations.ts`, `SettingsContext.tsx` |
 | What a feature is *supposed* to do for the user | [What you can do](#what-you-can-do) | — |
 | Where a file lives at all | [Project structure](#project-structure) | — |
@@ -1221,6 +1221,7 @@ The updater module lives in `backend/updater.py`. It runs as a state machine:
 ```
 idle → checking → up_to_date
                 → dev_build          (version unknown, cannot compare)
+                → unsupported        (Linux: reports the latest version, never downloads)
                 → update_available → downloading → ready → applying
 any  → error
 ```
@@ -1260,6 +1261,10 @@ State is held in a module-level dict (`_state`) protected by a `threading.Lock`.
 The app exits via `os._exit(0)` (not `sys.exit`) one second after launching the updater script, to guarantee the process terminates even if FastAPI shutdown hooks are slow.
 
 **Unversioned builds**: when `current_version == 'dev'` the tag cannot be compared, so `_do_check()` reports status `dev_build` rather than `up_to_date` — claiming "up to date" here hides real updates. The UI surfaces it as its own state with a link to the release page. `apply_update()` still raises `RuntimeError` when `IS_FROZEN` is false.
+
+**Linux builds do not update themselves.** Releases ship Windows and macOS bundles only, so `CAN_SELF_UPDATE` is false on Linux: `_do_check()` reports `unsupported` (with the latest version and its release page), and `start_download()` and `apply_update()` refuse. The Linux build is made locally with `build_linux.sh`, and updating means running it again.
+
+**`build_linux.sh` never rebuilds in place.** The packaged app keeps `projects/` and `config.json` next to the executable (`APP_DIR`), and PyInstaller deletes its output folder on every build. So the script builds into `dist/linux/` (leaving a Windows build in `dist/` alone) and then replaces only `_internal/` and the `Mnemosyne` binary in the install folder (default `~/.local/share/mnemosyne`, or its first argument), and writes a menu entry to `~/.local/share/applications/mnemosyne.desktop`. Its Python environment is `~/.venvs/mnemosyne` (override with `MNEMOSYNE_VENV`), outside the repo, because on a drive shared with Windows the repo's `.venv` is a Windows one. `mnemosyne.spec` builds the `.app` `BUNDLE` only on macOS.
 
 ### Verifying that the update landed
 
@@ -1410,6 +1415,7 @@ Image-Organizer/
 │           └── NameEditor.tsx
 ├── version.txt              # Written by CI before build; "dev" in local checkouts
 ├── mnemosyne.spec           # PyInstaller build spec
+├── build_win.bat / build_mac.sh / build_linux.sh  # local builds; Linux installs into its own folder
 ├── requirements.txt
 ├── config.json              # ← gitignored (active project name)
 └── projects/                # ← gitignored (databases, user data)

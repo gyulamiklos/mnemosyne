@@ -86,6 +86,7 @@ function Modal({
               {status.status === 'idle'             && t('update.idle')}
               {status.status === 'up_to_date'       && t('update.upToDate')}
               {status.status === 'dev_build'        && t('update.devBuild')}
+              {status.status === 'unsupported'      && t('update.unsupported')}
               {status.status === 'checking'         && t('update.checking')}
               {status.status === 'update_available' && t('update.available')}
               {status.status === 'downloading'      && t('update.downloading')}
@@ -177,6 +178,11 @@ function Modal({
             </div>
           )}
 
+          {/* Linux build — made locally, cannot replace itself */}
+          {status.status === 'unsupported' && (
+            <p className="text-sm text-zinc-400">{t('update.unsupportedBody')}</p>
+          )}
+
           {/* Update available */}
           {status.status === 'update_available' && (
             <div className="space-y-3">
@@ -247,9 +253,9 @@ function Modal({
         <div className="flex items-center justify-end gap-2 px-6 py-4 bg-zinc-950/50 border-t border-zinc-800">
 
           {(status.status === 'idle' || status.status === 'up_to_date' ||
-            status.status === 'dev_build' || status.status === 'error') && (
+            status.status === 'dev_build' || status.status === 'unsupported' || status.status === 'error') && (
             <>
-              {status.status === 'dev_build' && status.release_url && (
+              {(status.status === 'dev_build' || status.status === 'unsupported') && status.release_url && (
                 <a
                   href={status.release_url}
                   target="_blank"

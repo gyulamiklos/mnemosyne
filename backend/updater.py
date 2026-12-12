@@ -35,6 +35,10 @@ _API_URL     = f'https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/relea
 IS_FROZEN = getattr(sys, 'frozen', False)
 IS_MAC    = platform.system() == 'Darwin'
 IS_WIN    = platform.system() == 'Windows'
+# Releases ship Windows and macOS bundles only. A Linux build is made locally
+# with build_linux.sh, so it can report the latest version but never replace
+# itself.
+CAN_SELF_UPDATE = IS_MAC or IS_WIN
 
 # ── State ──────────────────────────────────────────────────────────────────────
 
@@ -150,7 +154,8 @@ def _do_check() -> None:
             and _parse_version(latest) > _parse_version(current)
         )
         _set(
-            status          = ('update_available' if has_update
+            status          = ('unsupported' if not CAN_SELF_UPDATE
+                               else 'update_available' if has_update
                                else 'dev_build' if is_dev
                                else 'up_to_date'),
             current_version = current,
@@ -200,6 +205,9 @@ def _do_download(url: str) -> None:
 def start_download() -> None:
     """Start the ZIP download in a background thread."""
     url = _state.get('download_url')
+    if not CAN_SELF_UPDATE:
+        _set(status='error', error='Ezen a rendszeren az automatikus frissítés nem érhető el.')
+        return
     if not url:
         _set(status='error', error='Nincs letöltési URL.')
         return
@@ -317,6 +325,8 @@ def apply_update() -> None:
     """
     if not IS_FROZEN:
         raise RuntimeError('Frissítés csak csomagolt alkalmazásban érhető el.')
+    if not CAN_SELF_UPDATE:
+        raise RuntimeError('Ezen a rendszeren az automatikus frissítés nem érhető el.')
 
     zip_path = Path(_state.get('zip_path') or '')
     if not zip_path.exists():
