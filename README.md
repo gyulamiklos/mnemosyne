@@ -257,7 +257,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Backend | FastAPI, ~160 REST endpoints in one module (`backend/main.py`), SQLAlchemy over SQLite |
 | Frontend | React 19 + TypeScript + Vite, Tailwind v4, react-query; one large component per tab in `frontend/src/components/` |
 | Data | one project directory per family archive: `projects/<id>/` with its own DB, documents and `project.json` |
-| Schema | version stamped in the DB, idempotent migrations at startup (currently v20) |
+| Schema | version stamped in the DB, idempotent migrations at startup (currently v21) |
 | Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the browser |
 | CI | `.github/workflows/build.yml` — a push to `main` builds and publishes the Windows and macOS bundles |
 | Tests | none; changes are verified by exercising the real endpoint or screen |
@@ -269,6 +269,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 |---|---|---|
 | Scanning photos, face detection, clustering | [Scan](#scan), [Clusters](#clusters), [Sub-cluster centroid matching](#sub-cluster-centroid-matching) | `backend/scanner.py`, `backend/clusterer.py`, `ScanTab.tsx`, `ClustersTab.tsx` |
 | Photos deleted outside the app, gallery going stale | [Gallery maintenance](#gallery-maintenance) | `backend/maintenance.py`, `main.py` (`activate_project`, startup event), `ProjectSwitcher.tsx` |
+| Where photos live, opening a project on another machine | [Library roots](#library-roots) | `backend/library_roots.py`, `project_manager.py` (`_activate`), `scanner.py` |
 | The family tree — layout, controls, PNG export | [Genealogy](#genealogy) | `frontend/src/treeGeometry.ts`, `TreeView.tsx`, `FamilyTreeTab.tsx`, `TreeExportModal.tsx` |
 | Person profile, relations, notes, sources | [Genealogy](#genealogy) | `PersonPanel.tsx`, `NoteEditor.tsx`, `_person_dict` / `_note_dict` in `main.py` |
 | Documents, in-app text documents, citations | [Documents and text documents](#documents-and-text-documents) | `DocumentsTab.tsx`, `TextDocumentEditor.tsx`, `DocumentViewer.tsx`, `_doc_dict` in `main.py` |
@@ -320,6 +321,15 @@ It runs once per project activation, as a background daemon thread (`GET /api/ma
 `activate_project` also blocks switching while either a scan or a maintenance pass is running, for the same reason project switching already blocks on a running scan: switching disposes the SQLAlchemy engine so Windows releases the file handle, and a background write racing that disposal is the failure mode to avoid.
 
 The status reports `missing_images` (in total after the pass), `newly_missing` and `recovered`. When something became missing, `ProjectSwitcher.tsx` shows a notice whose *Show* button opens the gallery on its **Missing** filter (`GET /api/images?filter=missing`; the tab appears only while it has something in it). There the user can **Recheck** (`POST /api/maintenance/run`) or **Remove all missing** (`GET /api/images/missing` for the ids, then the ordinary `bulk_delete_images`, so cluster cleanup stays in one place); a missing image's card shows a marker instead of a broken thumbnail. Every image payload carries `missing` and `missing_since` from `_image_dict` in `main.py`, the one serializer for gallery images. New photos are not detected this way — that still needs an explicit scan.
+
+### Library roots
+Photos are referenced, not copied: a scanned folder stays where it is and the project points into it. Each image is a **root** plus a `/`-separated **`rel_path`** inside it (`images.root_id`, `images.rel_path`). A root is either the project's own folder (kind `project`: `images/`, `imported/`) or an external folder (kind `external`), and the database stores only its identity — `stable_id`, `name`, and `last_known_path`, the path it had when it was created. **Where a root is on this machine** comes from `config.json` → `library_roots[<project id>][<root stable_id>]`, falling back to `last_known_path`; the project root is always the project's folder. That split is what lets one project open on Windows and on Linux, or after a drive letter changed: only the root's location differs between machines, never the 600 relative paths under it.
+
+`images.path` stays as a **derived cache** of `location(root) / rel_path`, so the many readers of it keep working. Only `backend/library_roots.py` writes it for existing rows (`refresh_paths`, on every activation); the scanner and the importers write it when they create a row. An unreachable root keeps its images' cached paths.
+
+On every activation `project_manager._activate` runs `assign_unrooted` (guarded on the data: images with `root_id IS NULL`) and then `refresh_paths`. `assign_unrooted` is also the migration of pre-v21 projects, and the catch-all for rows an import added without a root. Its rules (`plan_roots`, pure and runnable from a script on invented paths): a path inside this project's folder (`…/projects/<id>/…`, either separator) goes to the project root; inside another project's folder, to a root at that folder; under a known external root, to the deepest one; everything else is grouped by volume plus its first two folders (POSIX mount points such as `/mnt/<drive>` count as the volume, so `/mnt/data/photos/x` groups like `D:\photos\x`), each group becoming one root at the deepest folder its images share, and a group root inside another is folded into it so roots never nest.
+
+A scan attaches new images to the deepest reachable root containing the scanned folder (`root_for_folder`), or creates a new external root at that folder.
 
 ### Clusters
 - Rename, merge, and delete clusters
@@ -1341,7 +1351,8 @@ Image-Organizer/
 ├── backend/
 │   ├── main.py              # FastAPI app, all REST API endpoints
 │   ├── scanner.py           # Background, resumable file scanner
-│   ├── maintenance.py       # Background prune of images whose files vanished from disk
+│   ├── maintenance.py       # Background check that marks images whose files are not on disk
+│   ├── library_roots.py     # Photo folders per machine; image = root + rel_path
 │   ├── clusterer.py         # DBSCAN + centroid-based clustering
 │   ├── database.py          # SQLite schema, SQLAlchemy models, startup migrations
 │   ├── schemas.py           # Pydantic request/response models
@@ -1433,6 +1444,7 @@ Each project has its own directory (`projects/<id>/`) with its own SQLite databa
 | v17→v18 | `event_description_citations` — `[n]` references inside an event's `description`, the event-side twin of `document_description_citations` |
 | v18→v19 | `stable_id` on `persons`, `relations`, `documents`, `events`, `sources`, `person_notes` (`images` already had it), plus the `share_profiles` table. The backfill is guarded on the *data* rather than the version, so it runs every startup and costs one indexed count per table once everything is filled in — see [Cross-database identity](#cross-database-identity) |
 | v19→v20 | `images.missing_since` — maintenance and the scanner mark an image whose file is absent instead of deleting it; see [Gallery maintenance](#gallery-maintenance). Guarded on the column |
+| v20→v21 | `library_roots` table; `images.root_id`, `images.rel_path`. The columns are guarded on themselves; *filling* them happens on activation (`library_roots.assign_unrooted`), guarded on `root_id IS NULL` — see [Library roots](#library-roots) |
 
 `Base.metadata.create_all()` runs before the migration block, so new *tables* appear on their own; a new *column* on an existing table still needs an explicit `ALTER TABLE` in the version block.
 
@@ -1756,6 +1768,7 @@ Produces a ZIP with `family.ged` (GEDCOM 5.5.1, UTF-8, CRLF) and a `media/` fold
 
 Each entry below is **trigger → the files that must change together**. They exist because these changes have parts in several places at once, and a change that edits only one part compiles, runs, and is wrong. Read the entries matching your change before you start, and again before you call it done.
 
+- **Anything that sets `images.path` on an existing row** → do it through `library_roots.py` (`refresh_paths`), and give a new row a `root_id` and `rel_path` (or leave both NULL for `assign_unrooted` to fill in on the next activation). `path` is a cache of root location + `rel_path`; a second writer makes the two disagree, and the next activation silently overwrites it — see *Library roots*
 - **New content toggle (ZIP)** → add row to *ZIP export* content table; update `build_export_db` in `export_utils.py`, endpoint in `main.py`, `api.ts`, `ExportModal.tsx`, and all three callers
 - **New content toggle (GEDCOM)** → update *GEDCOM export*; update `build_gedcom_zip` in `gedcom_export.py` and endpoint in `main.py`
 - **New note syntax** → update *Note serialisation* table; add entry to `_MD_PATTERNS` in `gedcom_export.py`

@@ -28,8 +28,19 @@ def _new_stable_id() -> str:
 # export copy is taken — an id invented in the copy would differ on every send.
 STABLE_ID_TABLES = (
     "persons", "relations", "documents", "events", "sources", "person_notes",
-    "images",
+    "images", "library_roots",
 )
+
+
+class LibraryRoot(Base):
+    """A folder a project's photos live in — see backend/library_roots.py.
+    Where it is on this machine is in config.json, not here."""
+    __tablename__ = "library_roots"
+    id = Column(Integer, primary_key=True, index=True)
+    stable_id = Column(String, nullable=True, index=True, default=_new_stable_id)  # see STABLE_ID_TABLES
+    name = Column(String, nullable=False)
+    kind = Column(String, nullable=False, default="external")  # project / external
+    last_known_path = Column(String, nullable=True)            # where it was when created
 
 
 class Image(Base):
@@ -51,6 +62,10 @@ class Image(Base):
     # Set when the file was not found on disk, cleared when it is back. A missing
     # image is never deleted automatically: the user removes it (maintenance.py).
     missing_since = Column(DateTime, nullable=True)
+    # Canonical location: a root plus a "/"-separated path inside it. `path`
+    # above is derived from these by library_roots.refresh_paths.
+    root_id  = Column(Integer, ForeignKey("library_roots.id"), nullable=True, index=True)
+    rel_path = Column(String, nullable=True)
     faces = relationship("Face", back_populates="image", cascade="all, delete-orphan")
 
 
@@ -1309,6 +1324,23 @@ def init_db_schema(engine):
         current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
         if current_version < 20:
             conn.execute(text("UPDATE schema_version SET version = 20"))
+            conn.commit()
+
+        # v20 -> v21: library roots. The table comes from `create_all`; the two
+        # image columns are added here, guarded on the columns. *Filling* them
+        # needs the project id and this machine's config, so it happens on
+        # activation (project_manager._activate → library_roots.assign_unrooted),
+        # guarded on the data (`root_id IS NULL`) rather than on this version.
+        cols = [r[1] for r in conn.execute(text("PRAGMA table_info(images)"))]
+        if "root_id" not in cols:
+            conn.execute(text("ALTER TABLE images ADD COLUMN root_id INTEGER REFERENCES library_roots(id)"))
+        if "rel_path" not in cols:
+            conn.execute(text("ALTER TABLE images ADD COLUMN rel_path TEXT"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_images_root_id ON images (root_id)"))
+        conn.commit()
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 21:
+            conn.execute(text("UPDATE schema_version SET version = 21"))
             conn.commit()
 
 

@@ -119,6 +119,13 @@ def _run(root_path: str, session_factory, det_size: int, skip_duplicates: bool =
             if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
         )
 
+        # The library root new images attach to: the reachable root that holds
+        # this folder, or a new root at the folder itself.
+        from . import library_roots
+        _pid, _pdir, _roots_cfg = library_roots.active_context()
+        scan_root_id, scan_root_loc = library_roots.root_for_folder(db, str(root), _pdir, _roots_cfg)
+        db.commit()
+
         # Build a map of content_hash → id for already-completed images (exact dup detection)
         done_hashes: dict[str, int] = {
             row.content_hash: row.id
@@ -141,6 +148,8 @@ def _run(root_path: str, session_factory, det_size: int, skip_duplicates: bool =
                     continue  # don't even record it
                 db.add(DBImage(
                     path=str(p), mtime=mtime,
+                    root_id=scan_root_id,
+                    rel_path=library_roots.relative_to(str(p), scan_root_loc),
                     scan_status="exact_duplicate" if orig_id else "pending",
                     stable_id=str(uuid.uuid4()),
                     content_hash=chash,

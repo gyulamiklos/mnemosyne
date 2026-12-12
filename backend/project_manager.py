@@ -12,6 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from .database import configure_engine, configure_readonly_engine, init_db_schema
+from . import library_roots
 
 ROOT_DIR = Path(os.environ.get('MNEMOSYNE_APP_DIR') or str(Path(__file__).parent.parent))
 PROJECTS_DIR = ROOT_DIR / "projects"
@@ -99,6 +100,13 @@ class ProjectManager:
         )
         configure_engine(engine)
         init_db_schema(engine)
+        # Photos live in library roots; give any image without one a root and
+        # point the cached `images.path` at this machine's root locations.
+        with engine.begin() as conn:
+            library_roots.assign_unrooted(conn, project_id)
+            library_roots.refresh_paths(
+                conn, PROJECTS_DIR / project_id,
+                library_roots.roots_config(self._read_config(), project_id))
         self._engine = engine
         self._SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
