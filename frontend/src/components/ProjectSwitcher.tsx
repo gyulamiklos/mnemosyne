@@ -9,9 +9,11 @@ import ShareModal from './ShareModal'
 export default function ProjectSwitcher({
   onExportStart,
   onExportEnd,
+  onShowMissingImages,
 }: {
   onExportStart?: (cancelFn: () => void) => void
   onExportEnd?: (error?: string) => void
+  onShowMissingImages?: () => void
 }) {
   const t = useT()
   const qc = useQueryClient()
@@ -59,8 +61,10 @@ export default function ProjectSwitcher({
   // A quiet background pass prunes images whose files vanished from disk —
   // it starts on backend startup (loading the last-active project) and again
   // on every explicit switch below. Watch briefly and refresh once it's
-  // done, but only if it actually removed something.
+  // done, but only if it actually changed something. Newly missing photos get
+  // a notice: they are kept, and the user decides what happens to them.
   const [watchingMaintenance, setWatchingMaintenance] = useState(true)
+  const [newlyMissing, setNewlyMissing] = useState(0)
   const { data: maintenanceStatus } = useQuery({
     queryKey: ['maintenance-status'],
     queryFn: api.scan.maintenanceStatus,
@@ -71,6 +75,7 @@ export default function ProjectSwitcher({
     if (watchingMaintenance && maintenanceStatus && !maintenanceStatus.running) {
       setWatchingMaintenance(false)
       if (maintenanceStatus.newly_missing > 0 || maintenanceStatus.recovered > 0) qc.invalidateQueries()
+      if (maintenanceStatus.newly_missing > 0) setNewlyMissing(maintenanceStatus.newly_missing)
     }
   }, [watchingMaintenance, maintenanceStatus, qc])
 
@@ -178,6 +183,29 @@ export default function ProjectSwitcher({
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
         </svg>
       </button>
+
+      {/* Missing photos notice — after the background check found new ones */}
+      {newlyMissing > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[500] flex items-center gap-3 px-4 py-3 rounded-xl bg-zinc-800 border border-zinc-700 shadow-2xl text-sm text-zinc-200 animate-fade-in">
+          <svg className="w-4 h-4 text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+          </svg>
+          <span>{t('maintenance.newlyMissing', { n: newlyMissing.toLocaleString() })}</span>
+          {onShowMissingImages && (
+            <button
+              onClick={() => { setNewlyMissing(0); onShowMissingImages() }}
+              className="px-2.5 py-1 rounded-lg bg-zinc-700 hover:bg-zinc-600 text-zinc-100 text-xs font-medium transition-colors"
+            >
+              {t('maintenance.show')}
+            </button>
+          )}
+          <button onClick={() => setNewlyMissing(0)} aria-label={t('maintenance.dismiss')} className="ml-1 text-zinc-400 hover:text-zinc-200 transition-colors">
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      )}
 
       {/* Image dedup toast — shown after successful project import */}
       {importDedup && (
