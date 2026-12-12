@@ -1279,6 +1279,13 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
                     )
                     images_new += 1
 
+            # Every path above is a path on this machine now; the sender's root
+            # assignment describes the sender's folders. Clear it so activation
+            # derives roots from the local paths (library_roots.assign_unrooted).
+            # An archive from before library roots has no such columns.
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(images)")]
+            if "root_id" in cols:
+                conn.execute("UPDATE images SET root_id = NULL, rel_path = NULL")
             conn.commit()
         finally:
             conn.close()

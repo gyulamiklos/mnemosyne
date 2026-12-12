@@ -25,7 +25,7 @@ Skills (agentic-code): `quality-gate` and `match-the-codebase` before a code cha
 |---|---|---|
 | REST API | `backend/main.py` (~160 endpoints, one flat module) | Endpoints are grouped by resource in file order. New ones go next to their siblings — no new routers |
 | Serialisation | `_person_dict`, `_doc_dict`, `_event_dict`, … in `main.py` | Every response funnels through one of these. Add a field there, never ad-hoc inside an endpoint |
-| Schema | `backend/database.py` | SQLAlchemy models + `schema_version` + idempotent startup migrations (currently v20) |
+| Schema | `backend/database.py` | SQLAlchemy models + `schema_version` + idempotent startup migrations (currently v21) |
 | Projects | `backend/project_manager.py` | One SQLite DB per project; `get_db()` read-write, `get_readonly_db()` for the assistant |
 | Long jobs | `backend/scanner.py`, `backend/updater.py`, `backend/maintenance.py` | Daemon threads + a module-level state dict behind a lock, polled over HTTP |
 | Pipelines | `export_utils.py`, `merge_import.py`, `gedcom_*.py` | Copy-then-filter; the filters are hand-maintained and forgetting one leaks data |
