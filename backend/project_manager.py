@@ -138,6 +138,13 @@ class ProjectManager:
                 pass
         return {}
 
+    def set_root_location(self, project_id: str, root_stable_id: str, path: str):
+        """Remember where a library root is on this machine (config.json →
+        library_roots[project][root]). Merges, like _write_config."""
+        cfg = self._read_config()
+        cfg.setdefault("library_roots", {}).setdefault(project_id, {})[root_stable_id] = path
+        CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
     def _write_config(self, active_id: str):
         # Merge rather than replace: config.json also carries the `ai` block
         # (assistant provider + API key), and a project switch must not wipe it.

@@ -23,11 +23,12 @@ from sqlalchemy.orm import Session, object_session
 from starlette.responses import Response, FileResponse, StreamingResponse
 
 from .project_manager import project_manager, PROJECTS_DIR, _read_project_json
-from .database import Image as DBImage, Face as DBFace, Cluster as DBCluster, Person as DBPerson, Relation as DBRelation, Document as DBDocument, DocumentPerson as DBDocumentPerson, DocumentType as DBDocumentType, DocumentCitation as DBDocumentCitation, DocumentDescriptionCitation as DBDocumentDescriptionCitation, DocumentImage as DBDocumentImage, DocumentFile as DBDocumentFile, Source as DBSource, Citation as DBCitation, PersonNote as DBPersonNote, NoteCitation as DBNoteCitation, DocumentNote as DBDocumentNote, DocumentNoteCitation as DBDocumentNoteCitation, Event as DBEvent, EventPerson as DBEventPerson, EventImage as DBEventImage, EventDescriptionCitation as DBEventDescriptionCitation, ChatThread as DBChatThread, ChatMessage as DBChatMessage, ChatToolCall as DBChatToolCall, TranscriptBatch as DBTranscriptBatch, TranscriptPage as DBTranscriptPage, TranscriptQuestion as DBTranscriptQuestion, ShareProfile as DBShareProfile
+from .database import Image as DBImage, Face as DBFace, Cluster as DBCluster, Person as DBPerson, Relation as DBRelation, Document as DBDocument, DocumentPerson as DBDocumentPerson, DocumentType as DBDocumentType, DocumentCitation as DBDocumentCitation, DocumentDescriptionCitation as DBDocumentDescriptionCitation, DocumentImage as DBDocumentImage, DocumentFile as DBDocumentFile, Source as DBSource, Citation as DBCitation, PersonNote as DBPersonNote, NoteCitation as DBNoteCitation, DocumentNote as DBDocumentNote, DocumentNoteCitation as DBDocumentNoteCitation, Event as DBEvent, EventPerson as DBEventPerson, EventImage as DBEventImage, EventDescriptionCitation as DBEventDescriptionCitation, ChatThread as DBChatThread, ChatMessage as DBChatMessage, ChatToolCall as DBChatToolCall, TranscriptBatch as DBTranscriptBatch, TranscriptPage as DBTranscriptPage, TranscriptQuestion as DBTranscriptQuestion, ShareProfile as DBShareProfile, LibraryRoot as DBLibraryRoot
 from . import scanner as scanner_mod
 from . import clusterer
 from .clusterer import recompute_person_subclusters
 from . import maintenance
+from . import library_roots
 from . import export_utils
 from . import share_filter
 from . import field_values as field_values_mod
@@ -965,6 +966,71 @@ def maintenance_run():
     return {"started": maintenance.start(project_manager.session_factory)}
 
 
+def _root_dict(root: dict, image_count: int, missing_count: int) -> dict:
+    return {
+        "id": root["id"], "stable_id": root["stable_id"], "name": root["name"],
+        "kind": root["kind"], "location": root["location"],
+        "last_known_path": root["last_known_path"], "reachable": root["reachable"],
+        "image_count": image_count, "missing_count": missing_count,
+    }
+
+
+@app.get("/api/library-roots")
+def list_library_roots(db: Session = Depends(get_db)):
+    """The project's photo folders, with where each is on this machine."""
+    _pid, pdir, rcfg = library_roots.active_context()
+    roots = library_roots.roots_with_locations(db, pdir, rcfg)
+    counts = dict(db.query(DBImage.root_id, func.count(DBImage.id)).group_by(DBImage.root_id).all())
+    missing = dict(db.query(DBImage.root_id, func.count(DBImage.id))
+                   .filter(DBImage.missing_since.isnot(None)).group_by(DBImage.root_id).all())
+    return [_root_dict(r, counts.get(r["id"], 0), missing.get(r["id"], 0)) for r in roots]
+
+
+@app.patch("/api/library-roots/{root_id}")
+def rename_library_root(root_id: int, body: dict, db: Session = Depends(get_db)):
+    root = db.get(DBLibraryRoot, root_id)
+    if not root:
+        raise HTTPException(404, "Library root not found")
+    name = str(body.get("name") or "").strip()
+    if not name:
+        raise HTTPException(400, "Name must not be empty")
+    root.name = name
+    db.commit()
+    return {"ok": True}
+
+
+LOCATE_SAMPLE = 20
+
+
+@app.post("/api/library-roots/{root_id}/locate")
+def locate_library_root(root_id: int, body: dict, db: Session = Depends(get_db)):
+    """Tell the app where a root's folder is on this machine. Checked first: of
+    up to LOCATE_SAMPLE of the root's photos, at least one must exist under the
+    given folder, so a wrong pick is refused instead of saved. On success the
+    location goes to config.json, cached paths are refreshed and the missing
+    check re-runs."""
+    root = db.get(DBLibraryRoot, root_id)
+    if not root:
+        raise HTTPException(404, "Library root not found")
+    if root.kind == library_roots.PROJECT_KIND:
+        raise HTTPException(400, "The project folder is always the project's own folder")
+    folder = str(body.get("path") or "").strip()
+    if not folder or not Path(folder).is_dir():
+        raise HTTPException(400, f"Directory not found: {folder}")
+    rels = [r[0] for r in db.query(DBImage.rel_path)
+            .filter(DBImage.root_id == root_id, DBImage.rel_path.isnot(None))
+            .order_by(DBImage.id).limit(LOCATE_SAMPLE).all()]
+    matched = sum(1 for rel in rels if Path(library_roots.resolve(folder, rel)).exists())
+    if rels and matched == 0:
+        return {"ok": False, "matched": 0, "sampled": len(rels)}
+    pid, pdir, _ = library_roots.active_context()
+    project_manager.set_root_location(pid, root.stable_id, folder)
+    library_roots.refresh_paths(db, pdir, library_roots.active_context()[2])
+    db.commit()
+    maintenance.start(project_manager.session_factory)
+    return {"ok": True, "matched": matched, "sampled": len(rels)}
+
+
 @app.get("/api/images/missing")
 def list_missing_images(db: Session = Depends(get_db)):
     """Every image currently marked missing — ids for "Remove all missing"."""
@@ -1050,8 +1116,16 @@ def stats(db: Session = Depends(get_db)):
 
 # ── Images ────────────────────────────────────────────────────────────────────
 
-def _image_dict(img: DBImage, face_count: int, first_face_id: int | None) -> dict:
-    """One gallery image, as the list and the detail endpoint return it."""
+def _unavailable_root_ids(db: Session) -> set[int]:
+    """Library roots whose folder is not on this machine right now."""
+    _pid, pdir, rcfg = library_roots.active_context()
+    return {r["id"] for r in library_roots.roots_with_locations(db, pdir, rcfg) if not r["reachable"]}
+
+
+def _image_dict(img: DBImage, face_count: int, first_face_id: int | None,
+                unavailable_roots: set[int]) -> dict:
+    """One gallery image, as the list and the detail endpoint return it.
+    `unavailable`: its library root's folder is not reachable here."""
     return {
         "id": img.id,
         "path": img.path,
@@ -1067,6 +1141,7 @@ def _image_dict(img: DBImage, face_count: int, first_face_id: int | None) -> dic
         "is_private": bool(img.is_private),
         "missing": img.missing_since is not None,
         "missing_since": img.missing_since.isoformat() if img.missing_since else None,
+        "unavailable": img.root_id in unavailable_roots,
     }
 
 
@@ -1154,6 +1229,7 @@ def list_images(
         q = q.order_by(DBImage.id.desc())
     items = q.offset((page - 1) * page_size).limit(page_size).all()
 
+    unavailable = _unavailable_root_ids(db)
     image_ids = [img.id for img in items]
     if image_ids:
         face_counts = dict(
@@ -1185,7 +1261,7 @@ def list_images(
         "private_count": private_count,
         "missing_count": missing_count,
         "items": [
-            _image_dict(img, face_counts.get(img.id, 0), first_face_ids.get(img.id))
+            _image_dict(img, face_counts.get(img.id, 0), first_face_ids.get(img.id), unavailable)
             for img in items
         ],
     }
@@ -1312,7 +1388,7 @@ def get_image(image_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Image not found")
     face_count = db.query(func.count(DBFace.id)).filter(DBFace.image_id == image_id).scalar() or 0
     first_face = db.query(DBFace.id).filter(DBFace.image_id == image_id).order_by(DBFace.id).first()
-    return _image_dict(img, face_count, first_face[0] if first_face else None)
+    return _image_dict(img, face_count, first_face[0] if first_face else None, _unavailable_root_ids(db))
 
 
 @app.delete("/api/images/{image_id}")

@@ -13,6 +13,7 @@ import DocumentViewer from './components/DocumentViewer'
 import UpdateBanner from './components/UpdateBanner'
 import AssistantPanel from './components/AssistantPanel'
 import { api } from './api'
+import { RootsBanner } from './components/LibraryRoots'
 import type { PersonDocument, AiSettings } from './types'
 import { SettingsProvider, useSettings, useT, displayPersonName } from './SettingsContext'
 
@@ -346,6 +347,8 @@ function AppInner() {
             </div>
           </div>
         </header>
+
+        <RootsBanner />
 
         {/* The assistant sits beside the main area rather than over it, so the
             tree stays visible while it answers. */}

@@ -838,15 +838,16 @@ export default function ImagesTab({
 
 // ── ImageCard (grid view) ─────────────────────────────────────────────────────
 
-/** Stands in for the thumbnail of a photo whose file is not on disk right now. */
-function MissingThumb({ compact = false }: { compact?: boolean }) {
+/** Stands in for the thumbnail of a photo whose file is not on disk right now,
+ *  or whose whole folder is not available on this computer. */
+function MissingThumb({ compact = false, unavailable = false }: { compact?: boolean; unavailable?: boolean }) {
   const t = useT()
   return (
     <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-amber-300/90">
       <svg className={compact ? 'w-4 h-4' : 'w-6 h-6'} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3 3l18 18" />
       </svg>
-      {!compact && <span className="text-xs font-medium">{t('images.missing')}</span>}
+      {!compact && <span className="text-xs font-medium">{unavailable ? t('images.unavailable') : t('images.missing')}</span>}
     </div>
   )
 }
@@ -889,7 +890,7 @@ function ImageCard({
         onClick={onPreview}
         className="block w-full aspect-[4/3] bg-zinc-800 overflow-hidden focus:outline-none"
       >
-        {img.missing ? <MissingThumb /> : (
+        {img.missing || img.unavailable ? <MissingThumb unavailable={img.unavailable} /> : (
           <img
             src={api.imageViewUrl(img.id, 400)}
             alt=""
@@ -1025,7 +1026,7 @@ function ImageRow({
         className="w-24 h-16 rounded-lg overflow-hidden bg-zinc-800 shrink-0 hover:ring-2 hover:ring-brand-400 transition-all focus:outline-none focus:ring-2 focus:ring-brand-400"
         title={t('images.clickToPreview')}
       >
-        {img.missing ? <MissingThumb compact /> : (
+        {img.missing || img.unavailable ? <MissingThumb compact unavailable={img.unavailable} /> : (
           <img
             src={api.imageViewUrl(img.id, 160)}
             alt=""
