@@ -316,6 +316,8 @@ Photos can disappear from disk without the app knowing — moved, deleted in the
 
 A rescan also treats a changed **mtime** with an unchanged **content hash** as the same photo: copying a folder to another drive or machine rarely preserves timestamps, and resetting such an image to `pending` would delete its faces and re-detect them from scratch.
 
+The same pass releases **orphaned duplicates**: an image still marked `exact_duplicate`/`near_duplicate` whose `duplicate_of` is empty or names a row that no longer exists goes back to `pending`, the state the duplicate review's *keep* action sets. Such a row is never face-scanned, the scan tab's duplicate banner counts it, and the review list, which groups by original, cannot show it, so the user saw a duplicate that was not there and had no way to clear it. Deleting an original used to leave these behind, and an archive exported from such a project carries them in.
+
 It runs once per project activation, as a background daemon thread (`GET /api/maintenance/status` is polled briefly by `ProjectSwitcher.tsx`), from two call sites:
 - `main.py`'s `startup` event, when `project_manager` loads the project that was active at last shutdown — this is the "app just opened" case, and it never goes through `activate_project` because `ProjectManager.__init__` activates that project directly.
 - `activate_project`, on every explicit project switch.

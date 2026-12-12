@@ -55,6 +55,23 @@ def mark_missing(db, images) -> tuple[int, int, int]:
     return missing, newly, recovered
 
 
+def _release_orphan_duplicates(db, images) -> None:
+    """A photo marked as a skipped duplicate whose original no longer exists
+    is an ordinary photo that nobody will ever scan: the duplicate banner counts
+    it and the review list, which groups by original, cannot show it. Deleting
+    an original used to leave these behind, and an archive can carry them in.
+    Set them back to `pending`, as the review's *keep* action does."""
+    ids = {img.id for img in images}
+    changed = False
+    for img in images:
+        if img.scan_status in ("exact_duplicate", "near_duplicate") and img.duplicate_of not in ids:
+            img.scan_status = "pending"
+            img.duplicate_of = None
+            changed = True
+    if changed:
+        db.commit()
+
+
 def _run(session_factory) -> None:
     """Images of a library root whose folder is not reachable here are not
     checked at all — the whole folder being absent says nothing about any one
@@ -72,8 +89,10 @@ def _run(session_factory) -> None:
         roots = library_roots.roots_with_locations(db, pdir, rcfg)
         reachable = {r["id"] for r in roots if r["reachable"]}
         unreachable = len(roots) - len(reachable)
+        images = db.query(DBImage).all()
+        _release_orphan_duplicates(db, images)
         check, parked = [], []
-        for img in db.query(DBImage).all():
+        for img in images:
             (check if img.root_id is None or img.root_id in reachable else parked).append(img)
         for img in parked:
             img.missing_since = None
