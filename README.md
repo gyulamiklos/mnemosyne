@@ -47,9 +47,11 @@ No Python, no Node.js, no technical setup needed — just download and run.
 2. Download the file for your computer:
    - **Windows** → `Mnemosyne-windows.zip`
    - **Mac** → `Mnemosyne-mac.zip`
+   - **Linux** → `Mnemosyne-linux.tar.gz`
 3. Unzip the downloaded file
 4. **Windows**: open the unzipped folder and double-click `Mnemosyne.exe`
    **Mac**: open the unzipped folder, double-click `Mnemosyne.app`
+   **Linux**: `tar -xzf Mnemosyne-linux.tar.gz`, then run `Mnemosyne/Mnemosyne`. Your projects are stored in that folder, so keep it. To update, extract a newer archive to the same place: it replaces the program and leaves `projects/` and `config.json` alone. If you installed with `build_linux.sh`, add `--strip-components=1 -C ~/.local/share/mnemosyne`
 
 > **Mac note:** On first launch macOS may say the app "cannot be opened because the developer cannot be verified." If that happens, right-click (or Control-click) the app and choose **Open** — then click Open again in the dialog that appears. You only need to do this once.
 
@@ -259,7 +261,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Data | one project directory per family archive: `projects/<id>/` with its own DB, documents and `project.json` |
 | Schema | version stamped in the DB, idempotent migrations at startup (currently v21) |
 | Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the browser |
-| CI | `.github/workflows/build.yml` — a push to `main` builds and publishes the Windows and macOS bundles |
+| CI | `.github/workflows/build.yml` — a push to `main` builds and publishes the Windows, macOS and Linux bundles |
 | Tests | none; changes are verified by exercising the real endpoint or screen |
 | Working rules | [`CLAUDE.md`](CLAUDE.md) — commits, verification, conventions, data-handling rules |
 
@@ -1262,7 +1264,7 @@ The app exits via `os._exit(0)` (not `sys.exit`) one second after launching the 
 
 **Unversioned builds**: when `current_version == 'dev'` the tag cannot be compared, so `_do_check()` reports status `dev_build` rather than `up_to_date` — claiming "up to date" here hides real updates. The UI surfaces it as its own state with a link to the release page. `apply_update()` still raises `RuntimeError` when `IS_FROZEN` is false.
 
-**Linux builds do not update themselves.** Releases ship Windows and macOS bundles only, so `CAN_SELF_UPDATE` is false on Linux: `_do_check()` reports `unsupported` (with the latest version and its release page), and `start_download()` and `apply_update()` refuse. The Linux build is made locally with `build_linux.sh`, and updating means running it again.
+**Linux builds do not update themselves.** CI publishes `Mnemosyne-linux.tar.gz` (built on `ubuntu-24.04`, so it needs a glibc at least that new; tar rather than zip because Python's `zipfile` drops the executable bit), but the updater has no Linux replace script, so `CAN_SELF_UPDATE` is false on Linux: `_do_check()` reports `unsupported` with the latest version and its release page, and `start_download()` and `apply_update()` refuse. Updating means extracting the newer archive over the install folder, or running `build_linux.sh` again. The archive holds a `Mnemosyne/` folder without `projects/` or `config.json`, which is what makes extracting over an install safe.
 
 **`build_linux.sh` never rebuilds in place.** The packaged app keeps `projects/` and `config.json` next to the executable (`APP_DIR`), and PyInstaller deletes its output folder on every build. So the script builds into `dist/linux/` (leaving a Windows build in `dist/` alone) and then replaces only `_internal/` and the `Mnemosyne` binary in the install folder (default `~/.local/share/mnemosyne`, or its first argument), and writes a menu entry to `~/.local/share/applications/mnemosyne.desktop`. Its Python environment is `~/.venvs/mnemosyne` (override with `MNEMOSYNE_VENV`), outside the repo, because on a drive shared with Windows the repo's `.venv` is a Windows one. `mnemosyne.spec` builds the `.app` `BUNDLE` only on macOS.
 
