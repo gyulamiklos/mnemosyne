@@ -262,7 +262,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Data | one project directory per family archive: `projects/<id>/` with its own DB, documents and `project.json` |
 | Schema | version stamped in the DB, idempotent migrations at startup (currently v21) |
 | Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the browser. It records that port in `.mnemosyne-instance.json` in the app folder, and a second launch that finds it answering (`/api/update/status`) opens the browser there and exits before importing `backend`. On Linux it also restores the system `LD_LIBRARY_PATH` before starting the browser, which otherwise loads the bundle's GLib and dies |
-| CI | `.github/workflows/build.yml` — a push to `main` builds and publishes the Windows, macOS and Linux bundles |
+| CI | `.github/workflows/build.yml` — every pull request is built for Windows, macOS and Linux, with the bundles kept as artifacts on its run for testing; a push to `main` (a merged PR) builds again and publishes them as a release |
 | Tests | none; changes are verified by exercising the real endpoint or screen |
 | Working rules | [`CLAUDE.md`](CLAUDE.md) — commits, verification, conventions, data-handling rules |
 
