@@ -102,11 +102,10 @@ class ProjectManager:
         init_db_schema(engine)
         # Photos live in library roots; give any image without one a root and
         # point the cached `images.path` at this machine's root locations.
+        roots_cfg = library_roots.roots_config(self._read_config(), project_id)
         with engine.begin() as conn:
-            library_roots.assign_unrooted(conn, project_id)
-            library_roots.refresh_paths(
-                conn, PROJECTS_DIR / project_id,
-                library_roots.roots_config(self._read_config(), project_id))
+            library_roots.assign_unrooted(conn, project_id, PROJECTS_DIR / project_id, roots_cfg)
+            library_roots.refresh_paths(conn, PROJECTS_DIR / project_id, roots_cfg)
         self._engine = engine
         self._SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

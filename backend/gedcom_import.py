@@ -945,8 +945,12 @@ def execute_rollback(db_path: Path, docs_dir: Path) -> Optional[dict]:
     for img_info in data.get('added_image_ids', []):
         conn.execute("DELETE FROM faces WHERE image_id = ?", (img_info['id'],))
         cur = conn.execute("DELETE FROM images WHERE id = ?", (img_info['id'],))
+        # A merge may *reference* a photo that was already on this machine
+        # (`owns_file: False`); deleting it would delete the user's original.
+        # Records from before the flag were all copies, hence the default.
         if cur.rowcount:
-            _try_delete_file(Path(img_info['path']))
+            if img_info.get('owns_file', True):
+                _try_delete_file(Path(img_info['path']))
             deleted['images'] += 1
     conn.commit()
 

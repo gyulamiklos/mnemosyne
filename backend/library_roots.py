@@ -101,10 +101,12 @@ def _project_split(parts: list[str]) -> int | None:
 # ── Deciding roots for images that have none (pure) ──────────────────────────
 
 def plan_roots(images: list[tuple[int, str]], project_id: str,
-               known: list[tuple[int, str, str | None]]):
+               known: list[tuple[int, str, list[str]]]):
     """Decide a root and a relative path for each `(image id, path)`.
 
-    `known` are the roots already in the database: `(id, kind, last_known_path)`.
+    `known` are the roots already in the database: `(id, kind, paths)`, where
+    `paths` are the folders the root is known by — its `last_known_path` and,
+    when the caller knows it, its location on this machine.
     Returns `(new_roots, assign)`: `new_roots` is a list of dicts
     `{key, kind, name, last_known_path}`, `assign` maps image id to
     `(root key, rel_path)`, where a root key is an existing root's id or a new
@@ -125,10 +127,12 @@ def plan_roots(images: list[tuple[int, str]], project_id: str,
         new_roots.append({"key": project_root, "kind": PROJECT_KIND, "name": "Project", "last_known_path": None})
 
     externals = []
-    for rid, kind, lkp in known:
-        if kind == EXTERNAL_KIND and lkp:
-            h, p = split_path(lkp)
-            externals.append((rid, h, p))
+    for rid, kind, paths in known:
+        if kind == EXTERNAL_KIND:
+            for known_path in paths:
+                if known_path:
+                    h, p = split_path(known_path)
+                    externals.append((rid, h, p))
     other_projects: dict[str, str] = {}
     groups: dict[tuple, list] = {}
 
@@ -236,40 +240,63 @@ def relative_to(path: str, loc: str) -> str | None:
 # `conn` is anything with `.execute(text(...))`: a SQLAlchemy Connection or Session.
 # Callers commit.
 
-def _text(sql):
+def _exec(conn, sql: str, params: dict | None = None):
+    """Run `sql` (named `:params`) on a SQLAlchemy Connection/Session or on a
+    plain sqlite3 connection — the merge importer uses the latter."""
+    import sqlite3
+    if isinstance(conn, sqlite3.Connection):
+        return conn.execute(sql, params or {})
     from sqlalchemy import text
-    return text(sql)
+    return conn.execute(text(sql), params or {})
+
+
+def read_config(projects_dir: Path) -> dict:
+    """config.json next to the projects folder, or {} — for code that runs
+    outside the active ProjectManager (the importers)."""
+    import json
+    path = projects_dir.parent / "config.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except Exception:
+        return {}
 
 
 def roots_config(cfg: dict, project_id: str) -> dict:
     return (cfg.get("library_roots") or {}).get(project_id) or {}
 
 
-def assign_unrooted(conn, project_id: str) -> int:
+def assign_unrooted(conn, project_id: str, project_dir: Path | None = None,
+                    roots_cfg: dict | None = None) -> int:
     """Give every image without a root one (see `plan_roots`). Idempotent:
     it only looks at `root_id IS NULL`, so it runs on every activation and also
-    catches rows an import or an older code path inserted without a root."""
-    rows = conn.execute(_text("SELECT id, path FROM images WHERE root_id IS NULL")).fetchall()
+    catches rows an import or an older code path inserted without a root.
+    With `project_dir` and `roots_cfg`, a path under a root's location *here*
+    joins that root, not only one under its `last_known_path`."""
+    rows = _exec(conn, "SELECT id, path FROM images WHERE root_id IS NULL").fetchall()
     if not rows:
         return 0
-    known = conn.execute(_text("SELECT id, kind, last_known_path FROM library_roots")).fetchall()
-    new_roots, assign = plan_roots([(r[0], r[1]) for r in rows], project_id,
-                                   [(r[0], r[1], r[2]) for r in known])
+    known = []
+    for rid, sid, kind, lkp in _exec(conn, "SELECT id, stable_id, kind, last_known_path FROM library_roots").fetchall():
+        paths = [lkp]
+        if project_dir is not None and kind == EXTERNAL_KIND:
+            paths.append(location(kind, sid, lkp, project_dir, roots_cfg or {}))
+        known.append((rid, kind, paths))
+    new_roots, assign = plan_roots([(r[0], r[1]) for r in rows], project_id, known)
     ids = {}
     for r in new_roots:
-        res = conn.execute(_text(
-            "INSERT INTO library_roots (stable_id, name, kind, last_known_path) VALUES (:s, :n, :k, :p)"),
+        res = _exec(conn,
+            "INSERT INTO library_roots (stable_id, name, kind, last_known_path) VALUES (:s, :n, :k, :p)",
             {"s": str(uuid.uuid4()), "n": r["name"], "k": r["kind"], "p": r["last_known_path"]})
         ids[r["key"]] = res.lastrowid
     for img_id, (key, rel) in assign.items():
-        conn.execute(_text("UPDATE images SET root_id = :r, rel_path = :p WHERE id = :i"),
-                     {"r": ids.get(key, key), "p": rel, "i": img_id})
+        _exec(conn, "UPDATE images SET root_id = :r, rel_path = :p WHERE id = :i",
+              {"r": ids.get(key, key), "p": rel, "i": img_id})
     return len(assign)
 
 
 def roots_with_locations(conn, project_dir: Path, roots_cfg: dict) -> list[dict]:
-    rows = conn.execute(_text(
-        "SELECT id, stable_id, name, kind, last_known_path FROM library_roots ORDER BY kind DESC, name")).fetchall()
+    rows = _exec(conn,
+        "SELECT id, stable_id, name, kind, last_known_path FROM library_roots ORDER BY kind DESC, name").fetchall()
     out = []
     for rid, sid, name, kind, lkp in rows:
         loc = location(kind, sid, lkp, project_dir, roots_cfg)
@@ -283,19 +310,19 @@ def refresh_paths(conn, project_dir: Path, roots_cfg: dict) -> int:
     reachable root. Returns how many rows changed. A path another image already
     holds is left alone (the column is unique), which only happens when two roots
     point at the same folder."""
-    taken = {p: i for i, p in conn.execute(_text("SELECT id, path FROM images")).fetchall()}
+    taken = {p: i for i, p in _exec(conn, "SELECT id, path FROM images").fetchall()}
     changed = 0
     for root in roots_with_locations(conn, project_dir, roots_cfg):
         if not root["reachable"]:
             continue
-        rows = conn.execute(_text(
-            "SELECT id, path, rel_path FROM images WHERE root_id = :r AND rel_path IS NOT NULL"),
+        rows = _exec(conn,
+            "SELECT id, path, rel_path FROM images WHERE root_id = :r AND rel_path IS NOT NULL",
             {"r": root["id"]}).fetchall()
         for img_id, old, rel in rows:
             new = resolve(root["location"], rel)
             if new == old or taken.get(new, img_id) != img_id:
                 continue
-            conn.execute(_text("UPDATE images SET path = :p WHERE id = :i"), {"p": new, "i": img_id})
+            _exec(conn, "UPDATE images SET path = :p WHERE id = :i", {"p": new, "i": img_id})
             taken.pop(old, None)
             taken[new] = img_id
             changed += 1
@@ -318,8 +345,8 @@ def root_for_folder(conn, folder: str, project_dir: Path, roots_cfg: dict) -> tu
             best = (root["id"], root["location"])
     if best:
         return best
-    res = conn.execute(_text(
-        "INSERT INTO library_roots (stable_id, name, kind, last_known_path) VALUES (:s, :n, :k, :p)"),
+    res = _exec(conn,
+        "INSERT INTO library_roots (stable_id, name, kind, last_known_path) VALUES (:s, :n, :k, :p)",
         {"s": str(uuid.uuid4()), "n": Path(folder).name or folder, "k": EXTERNAL_KIND, "p": str(folder)})
     return res.lastrowid, str(folder)
 
