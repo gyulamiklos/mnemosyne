@@ -13,38 +13,38 @@ For: the single user, who keeps one family archive across a Windows and a Linux 
 ## Behaviour (acceptance criteria)
 
 ### Missing files
-- [ ] No code path deletes an image row because its file is absent. Startup maintenance, activation maintenance and the scanner's Phase 1 prune all set `images.missing_since` instead (and clear it when the file is back).
-- [ ] A missing image keeps its faces, cluster, person link, event links and duplicate links.
-- [ ] The gallery shows a missing image with a visible "missing" marker (icon + text, not colour alone) instead of a broken thumbnail.
-- [ ] A "Missing photos" view (reached from the maintenance notice in `ProjectSwitcher.tsx` and from the gallery) lists them with their root and relative path, offers **Recheck** and **Remove from project** (selected / all). Removal goes through the existing `bulk_delete_images` path, so cluster cleanup stays in one place.
-- [ ] The maintenance notice says how many images became missing, not how many were removed.
+- [x] No code path deletes an image row because its file is absent. Startup maintenance, activation maintenance and the scanner's Phase 1 prune all set `images.missing_since` instead (and clear it when the file is back).
+- [x] A missing image keeps its faces, cluster, person link, event links and duplicate links.
+- [ ] The gallery shows a missing image with a visible "missing" marker (icon + text, not colour alone) instead of a broken thumbnail. *(Implemented; not click-tested in a browser yet.)*
+- [ ] A "Missing photos" view (reached from the maintenance notice in `ProjectSwitcher.tsx` and from the gallery) lists them with their root and relative path, offers **Recheck** and **Remove from project** (selected / all). Removal goes through the existing `bulk_delete_images` path, so cluster cleanup stays in one place. *(Implemented; not click-tested in a browser yet.)*
+- [x] The maintenance notice says how many images became missing, not how many were removed.
 
 ### Library roots
-- [ ] Every image belongs to exactly one root. Two kinds: the built-in **project root** (the project's own folder: `images/`, `imported/`) and **external roots** (folders the user scanned).
-- [ ] A root's identity (stable id, display name) lives in the project database; its location on *this* machine lives in `config.json` under `library_roots[<project_id>][<root stable_id>]`. With no config entry, the root's `last_known_path` from the database is tried.
-- [ ] A root is **reachable** when its location is an existing directory. Images of an unreachable root are neither marked missing nor deleted by anything.
-- [ ] Scanning a folder inside a reachable root's location attaches new images to that root. Scanning any other folder creates a new root at that folder, named after it (renamable).
-- [ ] An unreachable root shows a banner: "Folder *Gallery* is not available on this computer. [Locate…]". Locate takes a folder path (same input as the scan screen's folder field), checks it on the server — at least one of a sample of up to 20 of the root's relative paths must exist under it, and the response says how many matched — then saves it to `config.json`, refreshes paths and re-runs maintenance. A location matching nothing is refused with that count, not saved.
-- [ ] Roots can be renamed. Removing a root is out of scope.
+- [x] Every image belongs to exactly one root. Two kinds: the built-in **project root** (the project's own folder: `images/`, `imported/`) and **external roots** (folders the user scanned).
+- [x] A root's identity (stable id, display name) lives in the project database; its location on *this* machine lives in `config.json` under `library_roots[<project_id>][<root stable_id>]`. With no config entry, the root's `last_known_path` from the database is tried.
+- [x] A root is **reachable** when its location is an existing directory. Images of an unreachable root are neither marked missing nor deleted by anything.
+- [x] Scanning a folder inside a reachable root's location attaches new images to that root. Scanning any other folder creates a new root at that folder, named after it (renamable).
+- [x] An unreachable root shows a banner: "Folder *Gallery* is not available on this computer. [Locate…]". Locate takes a folder path (same input as the scan screen's folder field), checks it on the server — at least one of a sample of up to 20 of the root's relative paths must exist under it, and the response says how many matched — then saves it to `config.json`, refreshes paths and re-runs maintenance. A location matching nothing is refused with that count, not saved.
+- [x] Roots can be renamed. Removing a root is out of scope.
 
 ### Migration of existing projects
-- [ ] On upgrade, every image is assigned a root and a relative path, with no user action:
+- [x] On upgrade, every image is assigned a root and a relative path, with no user action:
   - a path inside the project's own folder (recognised by the `projects/<project id>/` segment in either separator style) → project root;
   - otherwise images are grouped by their first three path components (drive or `/` + two folders), and each group becomes one external root at the deepest directory common to the group, named after that directory's last component, `last_known_path` = that directory as written in the stored path.
-- [ ] Windows and POSIX separators are both recognised, regardless of the OS running the migration.
-- [ ] The migration is idempotent and guarded on the columns (the v16→v17 pattern): a re-run changes nothing.
-- [ ] After migration on the machine that wrote the paths, nothing changes visibly. On another machine the roots show as unreachable until located.
+- [x] Windows and POSIX separators are both recognised, regardless of the OS running the migration.
+- [x] The migration is idempotent and guarded on the columns (the v16→v17 pattern): a re-run changes nothing.
+- [x] After migration on the machine that wrote the paths, nothing changes visibly. On another machine the roots show as unreachable until located.
 
 ### Import and export
-- [ ] The ZIP export carries `library_roots` and each image's `root` stable id and `rel_path`, in addition to what it carries today. Images still travel as files (current behaviour, unchanged).
-- [ ] ZIP import (`import_project_zip`), before extracting an image, looks for a local copy, in this order: stable_id in a local project (as today) → content hash in a local project (as today) → **a local root with the same root stable id, at `rel_path`** → **a local root whose `last_known_path` is a prefix of the image's `source_path`, at the remainder** (both separator styles). A candidate counts only if its SHA-256 equals the image's `content_hash`. On a match the imported image references that root and the extracted copy is deleted; otherwise it lands in the project root as today.
-- [ ] Merge import uses the same lookup (one shared function, not a copy) before writing a file into `imported/`.
-- [ ] **A rollback deletes only files the import created.** `added_image_ids` entries carry `owns_file: true|false`; `gedcom_import.py`'s rollback deletes the file only when `owns_file` is true. A referenced photo in an external root is never deleted by a rollback.
+- [x] The ZIP export carries `library_roots` and each image's `root` stable id and `rel_path`, in addition to what it carries today. Images still travel as files (current behaviour, unchanged).
+- [x] ZIP import (`import_project_zip`), before extracting an image, looks for a local copy, in this order: stable_id in a local project (as today) → content hash in a local project (as today) → **a local root with the same root stable id, at `rel_path`** → **a local root whose `last_known_path` is a prefix of the image's `source_path`, at the remainder** (both separator styles). A candidate counts only if its SHA-256 equals the image's `content_hash`. On a match the imported image references that root and the extracted copy is deleted; otherwise it lands in the project root as today.
+- [x] Merge import uses the same lookup (one shared function, not a copy) before writing a file into `imported/`.
+- [x] **A rollback deletes only files the import created.** `added_image_ids` entries carry `owns_file: true|false`; `gedcom_import.py`'s rollback deletes the file only when `owns_file` is true. A referenced photo in an external root is never deleted by a rollback.
 
 ### Linux build (last task)
-- [ ] `build_linux.sh` produces a runnable `dist/Mnemosyne/Mnemosyne` on Linux from `mnemosyne.spec`; the macOS `BUNDLE` step runs only on macOS.
-- [ ] The updater does not offer or install a Windows/macOS asset on Linux: on Linux it reports "updates are not available for this platform" and never downloads.
-- [ ] The packaged Linux app starts, opens the browser and serves a project from its own `projects/` next to the executable.
+- [x] `build_linux.sh` produces a runnable `dist/linux/Mnemosyne/Mnemosyne` (installed into its own folder, see the README) on Linux from `mnemosyne.spec`; the macOS `BUNDLE` step runs only on macOS.
+- [x] The updater does not offer or install a Windows/macOS asset on Linux: on Linux it reports "updates are not available for this platform" and never downloads.
+- [x] The packaged Linux app starts, opens the browser and serves a project from its own `projects/` next to the executable. *(Browser opening suppressed in the test run; serving and import verified.)*
 
 ## Out of scope
 - Removing or merging roots; moving images between roots.
