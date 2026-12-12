@@ -39,7 +39,7 @@ const TAB_KEYS: Record<Tab, string> = {
 
 function AppInner() {
   const [tab, setTab] = useState<Tab>('scan')
-  const [imageNavFilter, setImageNavFilter] = useState<{ personIds: number[]; key: number } | null>(null)
+  const [imageNavFilter, setImageNavFilter] = useState<{ personIds: number[]; status?: 'missing'; key: number } | null>(null)
   const [imageOpenTarget, setImageOpenTarget] = useState<{ imageId: number; personIds: number[]; key: number } | null>(null)
   const [clusterNavTarget, setClusterNavTarget] = useState<{ clusterId: number; key: number } | null>(null)
   const [genealogyNavTarget, setGenealogyNavTarget] = useState<{ personId: number; key: number } | null>(null)
@@ -120,6 +120,11 @@ function AppInner() {
   function navToImages(personIds: number[]) {
     setTab('images')
     setImageNavFilter({ personIds, key: Date.now() })
+  }
+
+  function navToMissingImages() {
+    setTab('images')
+    setImageNavFilter({ personIds: [], status: 'missing', key: Date.now() })
   }
 
   function navToImage(imageId: number, personIds: number[]) {
@@ -337,7 +342,7 @@ function AppInner() {
                 )}
               </div>
 
-              <ProjectSwitcher onExportStart={onExportStart} onExportEnd={onExportEnd} />
+              <ProjectSwitcher onExportStart={onExportStart} onExportEnd={onExportEnd} onShowMissingImages={navToMissingImages} />
             </div>
           </div>
         </header>

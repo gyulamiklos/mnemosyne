@@ -319,7 +319,7 @@ It runs once per project activation, as a background daemon thread (`GET /api/ma
 
 `activate_project` also blocks switching while either a scan or a maintenance pass is running, for the same reason project switching already blocks on a running scan: switching disposes the SQLAlchemy engine so Windows releases the file handle, and a background write racing that disposal is the failure mode to avoid.
 
-The status reports `missing_images` (in total after the pass), `newly_missing` and `recovered`. New photos are not detected this way — that still needs an explicit scan.
+The status reports `missing_images` (in total after the pass), `newly_missing` and `recovered`. When something became missing, `ProjectSwitcher.tsx` shows a notice whose *Show* button opens the gallery on its **Missing** filter (`GET /api/images?filter=missing`; the tab appears only while it has something in it). There the user can **Recheck** (`POST /api/maintenance/run`) or **Remove all missing** (`GET /api/images/missing` for the ids, then the ordinary `bulk_delete_images`, so cluster cleanup stays in one place); a missing image's card shows a marker instead of a broken thumbnail. Every image payload carries `missing` and `missing_since` from `_image_dict` in `main.py`, the one serializer for gallery images. New photos are not detected this way — that still needs an explicit scan.
 
 ### Clusters
 - Rename, merge, and delete clusters

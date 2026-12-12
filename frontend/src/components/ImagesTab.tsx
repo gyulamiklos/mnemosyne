@@ -9,7 +9,7 @@ import { ImagePreviewModal } from './ImagePreviewModal'
 import { useBackdropClose } from '../modalBackdrop'
 import { plainMentions } from '../markdown'
 
-type FilterType = 'all' | 'done' | 'no_face' | 'error' | 'pending' | 'private'
+type FilterType = 'all' | 'done' | 'no_face' | 'error' | 'pending' | 'private' | 'missing'
 type SortOrder = 'id_desc' | 'exif_date_desc' | 'exif_date_asc' | 'filename_asc'
 type ViewMode = 'list' | 'grid'
 
@@ -45,7 +45,7 @@ export default function ImagesTab({
   onExportStart,
   onExportEnd,
 }: {
-  navFilter?: { personIds: number[]; key: number } | null
+  navFilter?: { personIds: number[]; status?: 'missing'; key: number } | null
   openImageTarget?: { imageId: number; personIds: number[]; key: number } | null
   onImageTargetConsumed?: () => void
   onNavToCluster?: (clusterId: number) => void
@@ -77,8 +77,8 @@ export default function ImagesTab({
     setIncludePersonIds(new Set(navFilter.personIds))
     setExcludePersonIds(new Set())
     setIncludeMode('and')
-    setShowPersonFilter(true)
-    setFilter('all')
+    setShowPersonFilter(navFilter.personIds.length > 0)
+    setFilter(navFilter.status ?? 'all')
     setPage(1)
     setSelected(new Set())
   }, [navFilter])
@@ -159,6 +159,49 @@ export default function ImagesTab({
     qc.invalidateQueries({ queryKey: ['images'] })
     qc.invalidateQueries({ queryKey: ['clusters'] })
     qc.invalidateQueries({ queryKey: ['connections'] })
+  }
+
+  // "Recheck": run the background missing-files check now and refresh once
+  // it reports done. Shares the status key with ProjectSwitcher's watcher.
+  const [rechecking, setRechecking] = useState(false)
+  const { data: recheckStatus } = useQuery({
+    queryKey: ['maintenance-status'],
+    queryFn: api.scan.maintenanceStatus,
+    enabled: rechecking,
+    refetchInterval: 800,
+  })
+  useEffect(() => {
+    if (rechecking && recheckStatus && !recheckStatus.running) {
+      setRechecking(false)
+      invalidate()
+    }
+  }, [rechecking, recheckStatus]) // eslint-disable-line
+
+  async function recheckMissing() {
+    if (rechecking) return
+    const { started } = await api.scan.runMaintenance()
+    if (started) {
+      await qc.invalidateQueries({ queryKey: ['maintenance-status'] })
+      setRechecking(true)
+    }
+  }
+
+  const [removingMissing, setRemovingMissing] = useState(false)
+  async function removeAllMissing() {
+    if (removingMissing) return
+    const rows = await api.scan.missingImages()
+    if (!rows.length) return
+    if (!confirm(t('images.removeMissingConfirm', { n: rows.length }))) return
+    setRemovingMissing(true)
+    try {
+      await api.images.bulkDelete(rows.map(r => r.id))
+      setSelected(new Set())
+      invalidate()
+    } catch (e) {
+      alert(t('images.deleteFailed', { e: String(e) }))
+    } finally {
+      setRemovingMissing(false)
+    }
   }
 
   async function deleteSingle(id: number) {
@@ -352,6 +395,10 @@ export default function ImagesTab({
     { key: 'error',   label: t('images.filterError'),    count: counts?.error },
     { key: 'pending', label: t('images.filterPending'),  count: counts?.pending },
     { key: 'private', label: t('images.filterPrivate'),  count: data?.private_count, amber: true },
+    // Only offered while there is something in it (or it is the open filter).
+    ...((data?.missing_count ?? 0) > 0 || filter === 'missing'
+      ? [{ key: 'missing' as FilterType, label: t('images.filterMissing'), count: data?.missing_count, amber: true }]
+      : []),
   ]
 
   return (
@@ -584,6 +631,32 @@ export default function ImagesTab({
         </div>
       )}
 
+      {/* Missing photos: what it means and what to do */}
+      {filter === 'missing' && (
+        <div className="flex items-start gap-3 px-4 py-3 rounded-xl bg-zinc-900 border border-amber-900/60 text-sm text-zinc-300">
+          <svg className="w-4 h-4 mt-0.5 text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+          </svg>
+          <p className="flex-1">{t('images.missingHint')}</p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={recheckMissing}
+              disabled={rechecking}
+              className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition-colors disabled:opacity-50"
+            >
+              {rechecking ? t('images.rechecking') : t('images.recheck')}
+            </button>
+            <button
+              onClick={removeAllMissing}
+              disabled={removingMissing || !data?.missing_count}
+              className="px-3 py-1.5 rounded-lg bg-red-900/40 hover:bg-red-900/70 text-red-300 text-xs font-medium transition-colors disabled:opacity-50"
+            >
+              {t('images.removeAllMissing', { n: (data?.missing_count ?? 0).toLocaleString() })}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Content */}
       {viewMode === 'list' ? (
         <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
@@ -765,6 +838,19 @@ export default function ImagesTab({
 
 // ── ImageCard (grid view) ─────────────────────────────────────────────────────
 
+/** Stands in for the thumbnail of a photo whose file is not on disk right now. */
+function MissingThumb({ compact = false }: { compact?: boolean }) {
+  const t = useT()
+  return (
+    <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-amber-300/90">
+      <svg className={compact ? 'w-4 h-4' : 'w-6 h-6'} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3 3l18 18" />
+      </svg>
+      {!compact && <span className="text-xs font-medium">{t('images.missing')}</span>}
+    </div>
+  )
+}
+
 function ImageCard({
   img,
   selected,
@@ -803,12 +889,14 @@ function ImageCard({
         onClick={onPreview}
         className="block w-full aspect-[4/3] bg-zinc-800 overflow-hidden focus:outline-none"
       >
-        <img
-          src={api.imageViewUrl(img.id, 400)}
-          alt=""
-          loading="lazy"
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-        />
+        {img.missing ? <MissingThumb /> : (
+          <img
+            src={api.imageViewUrl(img.id, 400)}
+            alt=""
+            loading="lazy"
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          />
+        )}
       </button>
 
       {/* Hover overlay */}
@@ -937,12 +1025,14 @@ function ImageRow({
         className="w-24 h-16 rounded-lg overflow-hidden bg-zinc-800 shrink-0 hover:ring-2 hover:ring-brand-400 transition-all focus:outline-none focus:ring-2 focus:ring-brand-400"
         title={t('images.clickToPreview')}
       >
-        <img
-          src={api.imageViewUrl(img.id, 160)}
-          alt=""
-          loading="lazy"
-          className="w-full h-full object-cover"
-        />
+        {img.missing ? <MissingThumb compact /> : (
+          <img
+            src={api.imageViewUrl(img.id, 160)}
+            alt=""
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
+        )}
       </button>
 
       {/* Filename + folder + date */}

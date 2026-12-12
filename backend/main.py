@@ -953,9 +953,24 @@ def scan_status():
 
 @app.get("/api/maintenance/status")
 def maintenance_status():
-    """Background prune-missing-images pass, started automatically on project
+    """Background missing-images check, started automatically on project
     activation. Polled briefly by the frontend so it can refresh once done."""
     return maintenance.get_status()
+
+
+@app.post("/api/maintenance/run")
+def maintenance_run():
+    """Re-check every image against the disk now (the "Recheck" button).
+    Returns started=false when a check or a scan is already running."""
+    return {"started": maintenance.start(project_manager.session_factory)}
+
+
+@app.get("/api/images/missing")
+def list_missing_images(db: Session = Depends(get_db)):
+    """Every image currently marked missing — ids for "Remove all missing"."""
+    rows = db.query(DBImage).filter(DBImage.missing_since.isnot(None)).order_by(DBImage.id).all()
+    return [{"id": r.id, "path": r.path,
+             "missing_since": r.missing_since.isoformat()} for r in rows]
 
 
 @app.get("/api/scan/pending")
@@ -1035,11 +1050,31 @@ def stats(db: Session = Depends(get_db)):
 
 # ── Images ────────────────────────────────────────────────────────────────────
 
+def _image_dict(img: DBImage, face_count: int, first_face_id: int | None) -> dict:
+    """One gallery image, as the list and the detail endpoint return it."""
+    return {
+        "id": img.id,
+        "path": img.path,
+        "filename": Path(img.path).name,
+        "folder": str(Path(img.path).parent),
+        "scan_status": img.scan_status,
+        "error_msg": img.error_msg,
+        "scanned_at": img.scanned_at.isoformat() if img.scanned_at else None,
+        "exif_date": img.exif_date.isoformat() if img.exif_date else None,
+        "meta_json": img.meta_json,
+        "face_count": face_count,
+        "first_face_id": first_face_id,
+        "is_private": bool(img.is_private),
+        "missing": img.missing_since is not None,
+        "missing_since": img.missing_since.isoformat() if img.missing_since else None,
+    }
+
+
 @app.get("/api/images")
 def list_images(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
-    filter: str = Query(default="all"),  # all / done / no_face / error / pending
+    filter: str = Query(default="all"),  # all / done / no_face / error / pending / private / missing
     search: str = Query(default=""),
     sort: str = Query(default="id_desc"),  # id_desc / exif_date_desc / exif_date_asc / filename_asc
     include_person_ids: str = Query(default=""),  # comma-separated — show only images with these persons
@@ -1097,11 +1132,14 @@ def list_images(
         .all()
     )
     private_count = q_base.filter(DBImage.is_private == True).count()  # noqa: E712
+    missing_count = q_base.filter(DBImage.missing_since.isnot(None)).count()
 
     # Add status filter for the paginated results.
     q = q_base
     if filter == "private":
         q = q.filter(DBImage.is_private == True)  # noqa: E712
+    elif filter == "missing":
+        q = q.filter(DBImage.missing_since.isnot(None))
     elif filter != "all":
         q = q.filter(DBImage.scan_status == filter)
 
@@ -1145,21 +1183,9 @@ def list_images(
             "pending": status_counts.get("pending", 0),
         },
         "private_count": private_count,
+        "missing_count": missing_count,
         "items": [
-            {
-                "id": img.id,
-                "path": img.path,
-                "filename": Path(img.path).name,
-                "folder": str(Path(img.path).parent),
-                "scan_status": img.scan_status,
-                "error_msg": img.error_msg,
-                "scanned_at": img.scanned_at.isoformat() if img.scanned_at else None,
-                "exif_date": img.exif_date.isoformat() if img.exif_date else None,
-                "meta_json": img.meta_json,
-                "face_count": face_counts.get(img.id, 0),
-                "first_face_id": first_face_ids.get(img.id),
-                "is_private": bool(img.is_private),
-            }
+            _image_dict(img, face_counts.get(img.id, 0), first_face_ids.get(img.id))
             for img in items
         ],
     }
@@ -1286,19 +1312,7 @@ def get_image(image_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Image not found")
     face_count = db.query(func.count(DBFace.id)).filter(DBFace.image_id == image_id).scalar() or 0
     first_face = db.query(DBFace.id).filter(DBFace.image_id == image_id).order_by(DBFace.id).first()
-    return {
-        "id": img.id,
-        "path": img.path,
-        "filename": Path(img.path).name,
-        "folder": str(Path(img.path).parent),
-        "scan_status": img.scan_status,
-        "error_msg": img.error_msg,
-        "scanned_at": img.scanned_at.isoformat() if img.scanned_at else None,
-        "exif_date": img.exif_date.isoformat() if img.exif_date else None,
-        "meta_json": img.meta_json,
-        "face_count": face_count,
-        "first_face_id": first_face[0] if first_face else None,
-    }
+    return _image_dict(img, face_count, first_face[0] if first_face else None)
 
 
 @app.delete("/api/images/{image_id}")
