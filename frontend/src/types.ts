@@ -12,6 +12,7 @@ export interface MaintenanceStatus {
   missing_images: number
   newly_missing: number
   recovered: number
+  released_duplicates: number
 }
 
 export interface DuplicateImageInfo {

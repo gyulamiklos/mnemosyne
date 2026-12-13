@@ -16,6 +16,7 @@ dist/
 
 # ── Project state (machine-specific, generated at runtime) ───────────────────
 config.json
+.mnemosyne-instance.json
 projects/
 
 # ── Frontend ──────────────────────────────────────────────────────────────────

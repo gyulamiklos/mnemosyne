@@ -134,9 +134,9 @@ Commit only when asked. Never push, force-push, amend, or skip hooks unless aske
 
 **Check what is staged before committing.** This is a working tree with a single developer's half-finished passes in it; `git status` regularly holds work that has nothing to do with the current task. Read the staged diff, and when it spans unrelated strands either split it or say plainly in the body that the commit carries both — never let a subject about one change quietly ship another.
 
-**Solo project — work on `main`.** Only one person develops this right now, so commit straight to `main`; no feature branches unless asked for one.
+**Every change goes through a pull request; the user merges.** Branch from an up-to-date `origin/main` (`fix/…`, `feat/…`, `docs/…`), commit there, push the branch and open a PR with `gh pr create`. Never commit to `main`, never merge a PR, never push `main`: the user merges after testing. The PR description says what changed, how it was verified, and how to test it, with no assistant attribution.
 
-A push to `main` triggers `.github/workflows/build.yml`, which builds and publishes the Windows, macOS and Linux bundles — so a commit here is a release, not a checkpoint.
+`.github/workflows/build.yml` builds every PR for Windows, macOS and Linux and keeps the bundles as artifacts on the PR's run, which is what the user tests. Merging to `main` builds again and publishes a release, so a merge is a release, not a checkpoint.
 
 ---
 

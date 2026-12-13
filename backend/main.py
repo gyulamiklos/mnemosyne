@@ -620,6 +620,9 @@ async def import_project(file: UploadFile = File(...)):
         project = project_manager.switch_project(info["id"])
     except FileNotFoundError:
         raise HTTPException(500, "Import succeeded but could not activate project")
+    # Same pass as every other activation: an archive can carry photos that are
+    # not on this machine and duplicate marks whose original stayed behind.
+    maintenance.start(project_manager.session_factory)
 
     return {
         **project,
@@ -4399,6 +4402,34 @@ def update_apply():
         _updater.apply_update()   # writes script + schedules os._exit(0)
     except RuntimeError as exc:
         raise HTTPException(500, str(exc))
+    return {'ok': True}
+
+
+@app.post('/api/app/quit')
+def app_quit():
+    """Stop the app from its own UI.
+
+    The packaged app has no window of its own and closing the browser tab does
+    not stop it, so without this the only way out was killing the process. The
+    stop is scheduled after the response so the UI learns it worked. SIGINT
+    goes through uvicorn's own shutdown, which lets launcher.py's exit hook
+    remove the single-instance file; the timer is the backstop if anything
+    holds that shutdown up (a request that does not finish, a platform without
+    the signal)."""
+    import signal
+
+    def _stop() -> None:
+        try:
+            signal.raise_signal(signal.SIGINT)
+        except Exception:
+            os._exit(0)
+
+    threading.Timer(0.5, _stop).start()
+    # Daemon, or the interpreter would wait for it on a clean exit and its
+    # os._exit would cut the exit hooks short.
+    backstop = threading.Timer(8.0, lambda: os._exit(0))
+    backstop.daemon = True
+    backstop.start()
     return {'ok': True}
 
 

@@ -56,7 +56,7 @@ No Python, no Node.js, no technical setup needed — just download and run.
 
 > **Mac note:** On first launch macOS may say the app "cannot be opened because the developer cannot be verified." If that happens, right-click (or Control-click) the app and choose **Open** — then click Open again in the dialog that appears. You only need to do this once.
 
-The app opens in your browser automatically (on a free local port it picks at startup). The browser tab is the user interface — don't close the terminal/icon that launched it.
+The app opens in your browser automatically (on a free local port it picks at startup). The browser tab is the user interface. Closing the tab does not stop the app: use the **power button** at the right end of the header to quit. Starting Mnemosyne again while it runs just opens another tab on the running app.
 
 ---
 
@@ -261,8 +261,8 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Frontend | React 19 + TypeScript + Vite, Tailwind v4, react-query; one large component per tab in `frontend/src/components/` |
 | Data | one project directory per family archive: `projects/<id>/` with its own DB, documents and `project.json` |
 | Schema | version stamped in the DB, idempotent migrations at startup (currently v21) |
-| Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the browser |
-| CI | `.github/workflows/build.yml` — a push to `main` builds and publishes the Windows, macOS and Linux bundles |
+| Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the browser. It records that port in `.mnemosyne-instance.json` in the app folder, and a second launch that finds it answering (`/api/update/status`) opens the browser there and exits before importing `backend`. On Linux it also restores the system `LD_LIBRARY_PATH` before starting the browser, which otherwise loads the bundle's GLib and dies. The header's power button calls `POST /api/app/quit`, which raises SIGINT so uvicorn shuts down normally and the instance file is removed, with a daemon `os._exit` timer as the backstop |
+| CI | `.github/workflows/build.yml` — every pull request is built for Windows, macOS and Linux, with the bundles kept as artifacts on its run for testing; a push to `main` (a merged PR) builds again and publishes them as a release |
 | Tests | none; changes are verified by exercising the real endpoint or screen |
 | Working rules | [`CLAUDE.md`](CLAUDE.md) — commits, verification, conventions, data-handling rules |
 
@@ -319,13 +319,14 @@ A rescan also treats a changed **mtime** with an unchanged **content hash** as t
 
 The same pass releases **orphaned duplicates**: an image still marked `exact_duplicate`/`near_duplicate` whose `duplicate_of` is empty or names a row that no longer exists goes back to `pending`, the state the duplicate review's *keep* action sets. Such a row is never face-scanned, the scan tab's duplicate banner counts it, and the review list, which groups by original, cannot show it, so the user saw a duplicate that was not there and had no way to clear it. Deleting an original used to leave these behind, and an archive exported from such a project carries them in.
 
-It runs once per project activation, as a background daemon thread (`GET /api/maintenance/status` is polled briefly by `ProjectSwitcher.tsx`), from two call sites:
+It runs once per project activation, as a background daemon thread (`GET /api/maintenance/status` is polled briefly by `ProjectSwitcher.tsx`), from three call sites:
 - `main.py`'s `startup` event, when `project_manager` loads the project that was active at last shutdown — this is the "app just opened" case, and it never goes through `activate_project` because `ProjectManager.__init__` activates that project directly.
 - `activate_project`, on every explicit project switch.
+- `import_project`, after a project ZIP is imported and activated. Without it an imported project kept the duplicate marks and missing photos it arrived with until the next start; `ProjectSwitcher.tsx` watches this pass too.
 
 `activate_project` also blocks switching while either a scan or a maintenance pass is running, for the same reason project switching already blocks on a running scan: switching disposes the SQLAlchemy engine so Windows releases the file handle, and a background write racing that disposal is the failure mode to avoid.
 
-The status reports `missing_images` (in total after the pass), `newly_missing` and `recovered`. When something became missing, `ProjectSwitcher.tsx` shows a notice whose *Show* button opens the gallery on its **Missing** filter (`GET /api/images?filter=missing`; the tab appears only while it has something in it). There the user can **Recheck** (`POST /api/maintenance/run`) or **Remove all missing** (`GET /api/images/missing` for the ids, then the ordinary `bulk_delete_images`, so cluster cleanup stays in one place); a missing image's card shows a marker instead of a broken thumbnail. Every image payload carries `missing` and `missing_since` from `_image_dict` in `main.py`, the one serializer for gallery images. New photos are not detected this way — that still needs an explicit scan.
+The status reports `missing_images` (in total after the pass), `newly_missing`, `recovered` and `released_duplicates`; the UI refetches when any of the last three is non-zero. When something became missing, `ProjectSwitcher.tsx` shows a notice whose *Show* button opens the gallery on its **Missing** filter (`GET /api/images?filter=missing`; the tab appears only while it has something in it). There the user can **Recheck** (`POST /api/maintenance/run`) or **Remove all missing** (`GET /api/images/missing` for the ids, then the ordinary `bulk_delete_images`, so cluster cleanup stays in one place); a missing image's card shows a marker instead of a broken thumbnail. Every image payload carries `missing` and `missing_since` from `_image_dict` in `main.py`, the one serializer for gallery images. New photos are not detected this way — that still needs an explicit scan.
 
 ### Library roots
 Photos are referenced, not copied: a scanned folder stays where it is and the project points into it. Each image is a **root** plus a `/`-separated **`rel_path`** inside it (`images.root_id`, `images.rel_path`). A root is either the project's own folder (kind `project`: `images/`, `imported/`) or an external folder (kind `external`), and the database stores only its identity — `stable_id`, `name`, and `last_known_path`, the path it had when it was created. **Where a root is on this machine** comes from `config.json` → `library_roots[<project id>][<root stable_id>]`, falling back to `last_known_path`; the project root is always the project's folder. That split is what lets one project open on Windows and on Linux, or after a drive letter changed: only the root's location differs between machines, never the relative paths under it.
