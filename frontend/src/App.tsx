@@ -54,6 +54,7 @@ function AppInner() {
   const [personPanelOpen, setPersonPanelOpen] = useState(false)
   const [viewingDoc, setViewingDoc] = useState<PersonDocument | null>(null)
   const [aboutOpen,    setAboutOpen]    = useState(false)
+  const [stopped,      setStopped]      = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const aboutRef    = useRef<HTMLDivElement>(null)
   const settingsRef = useRef<HTMLDivElement>(null)
@@ -163,6 +164,31 @@ function AppInner() {
     setExportBusy(false)
     setExportCancel(null)
     if (err) setExportError(err)
+  }
+
+  // The packaged app has no window of its own and closing the tab does not stop
+  // it, so it stops from here. A running scan is the one thing worth a warning.
+  async function quitApp() {
+    let scanning = false
+    try { scanning = (await api.scan.status()).running } catch { /* asking is best effort */ }
+    if (!confirm(scanning ? t('app.quitConfirmScan') : t('app.quitConfirm'))) return
+    try {
+      await api.app.quit()
+      setStopped(true)
+    } catch (e) {
+      alert(t('app.quitFailed', { e: String(e) }))
+    }
+  }
+
+  if (stopped) {
+    return (
+      <div className="h-screen flex items-center justify-center text-zinc-100" style={{ background: '#09090b' }}>
+        <div className="text-center max-w-sm px-6">
+          <p className="text-lg font-semibold mb-2">{t('app.stoppedTitle')}</p>
+          <p className="text-sm text-zinc-400">{t('app.stoppedBody')}</p>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -344,6 +370,19 @@ function AppInner() {
               </div>
 
               <ProjectSwitcher onExportStart={onExportStart} onExportEnd={onExportEnd} onShowMissingImages={navToMissingImages} />
+
+              {/* Quit */}
+              <button
+                onClick={quitApp}
+                title={t('app.quit')}
+                aria-label={t('app.quit')}
+                className="w-8 h-8 rounded-md flex items-center justify-center text-zinc-500 hover:text-red-300 hover:bg-zinc-800 transition-colors"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" d="M12 3v8" />
+                  <path strokeLinecap="round" d="M6.3 7.3a8 8 0 1011.4 0" />
+                </svg>
+              </button>
             </div>
           </div>
         </header>
