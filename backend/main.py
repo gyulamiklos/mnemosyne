@@ -620,6 +620,9 @@ async def import_project(file: UploadFile = File(...)):
         project = project_manager.switch_project(info["id"])
     except FileNotFoundError:
         raise HTTPException(500, "Import succeeded but could not activate project")
+    # Same pass as every other activation: an archive can carry photos that are
+    # not on this machine and duplicate marks whose original stayed behind.
+    maintenance.start(project_manager.session_factory)
 
     return {
         **project,
