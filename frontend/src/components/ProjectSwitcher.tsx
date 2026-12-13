@@ -74,7 +74,7 @@ export default function ProjectSwitcher({
   useEffect(() => {
     if (watchingMaintenance && maintenanceStatus && !maintenanceStatus.running) {
       setWatchingMaintenance(false)
-      if (maintenanceStatus.newly_missing > 0 || maintenanceStatus.recovered > 0) qc.invalidateQueries()
+      if (maintenanceStatus.newly_missing > 0 || maintenanceStatus.recovered > 0 || maintenanceStatus.released_duplicates > 0) qc.invalidateQueries()
       if (maintenanceStatus.newly_missing > 0) setNewlyMissing(maintenanceStatus.newly_missing)
     }
   }, [watchingMaintenance, maintenanceStatus, qc])
@@ -140,6 +140,7 @@ export default function ProjectSwitcher({
       const result = await api.project.importZip(file)
       setOpen(false)
       qc.invalidateQueries()
+      setWatchingMaintenance(true)
       if (result.images_reused > 0 || result.images_new > 0) {
         setImportDedup({ reused: result.images_reused, added: result.images_new })
       }
