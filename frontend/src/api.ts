@@ -620,6 +620,10 @@ export const api = {
     `${BASE}/faces/${id}/thumbnail?size=${size}`,
   imageViewUrl: (id: number, maxSize = 1200) =>
     `${BASE}/images/${id}/view?max_size=${maxSize}`,
+  /** Stops the app process; the UI then shows a closing screen. */
+  app: {
+    quit: () => post<{ ok: boolean }>(`${BASE}/app/quit`),
+  },
   update: {
     getStatus: () => fetchJson<UpdateStatus>(`${BASE}/update/status`),
     check:     () => post<{ ok: boolean }>(`${BASE}/update/check`),

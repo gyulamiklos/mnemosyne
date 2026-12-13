@@ -4405,6 +4405,34 @@ def update_apply():
     return {'ok': True}
 
 
+@app.post('/api/app/quit')
+def app_quit():
+    """Stop the app from its own UI.
+
+    The packaged app has no window of its own and closing the browser tab does
+    not stop it, so without this the only way out was killing the process. The
+    stop is scheduled after the response so the UI learns it worked. SIGINT
+    goes through uvicorn's own shutdown, which lets launcher.py's exit hook
+    remove the single-instance file; the timer is the backstop if anything
+    holds that shutdown up (a request that does not finish, a platform without
+    the signal)."""
+    import signal
+
+    def _stop() -> None:
+        try:
+            signal.raise_signal(signal.SIGINT)
+        except Exception:
+            os._exit(0)
+
+    threading.Timer(0.5, _stop).start()
+    # Daemon, or the interpreter would wait for it on a clean exit and its
+    # os._exit would cut the exit hooks short.
+    backstop = threading.Timer(8.0, lambda: os._exit(0))
+    backstop.daemon = True
+    backstop.start()
+    return {'ok': True}
+
+
 # ── AI assistant ──────────────────────────────────────────────────────────────
 
 def _chat_thread_dict(t: DBChatThread) -> dict:
