@@ -26,6 +26,7 @@ _state: dict = {
     "newly_missing": 0,    # became missing during this pass
     "recovered": 0,        # were missing, file found again
     "unreachable_roots": 0,  # library roots whose folder is not on this machine
+    "released_duplicates": 0,  # orphaned duplicate marks turned back into photos
 }
 _lock = threading.Lock()
 
@@ -55,21 +56,22 @@ def mark_missing(db, images) -> tuple[int, int, int]:
     return missing, newly, recovered
 
 
-def _release_orphan_duplicates(db, images) -> None:
+def _release_orphan_duplicates(db, images) -> int:
     """A photo marked as a skipped duplicate whose original no longer exists
     is an ordinary photo that nobody will ever scan: the duplicate banner counts
     it and the review list, which groups by original, cannot show it. Deleting
     an original used to leave these behind, and an archive can carry them in.
     Set them back to `pending`, as the review's *keep* action does."""
     ids = {img.id for img in images}
-    changed = False
+    released = 0
     for img in images:
         if img.scan_status in ("exact_duplicate", "near_duplicate") and img.duplicate_of not in ids:
             img.scan_status = "pending"
             img.duplicate_of = None
-            changed = True
-    if changed:
+            released += 1
+    if released:
         db.commit()
+    return released
 
 
 def _run(session_factory) -> None:
@@ -83,6 +85,7 @@ def _run(session_factory) -> None:
 
     result = (0, 0, 0)
     unreachable = 0
+    released = 0
     db = session_factory()
     try:
         _pid, pdir, rcfg = library_roots.active_context()
@@ -90,7 +93,7 @@ def _run(session_factory) -> None:
         reachable = {r["id"] for r in roots if r["reachable"]}
         unreachable = len(roots) - len(reachable)
         images = db.query(DBImage).all()
-        _release_orphan_duplicates(db, images)
+        released = _release_orphan_duplicates(db, images)
         check, parked = [], []
         for img in images:
             (check if img.root_id is None or img.root_id in reachable else parked).append(img)
@@ -103,6 +106,7 @@ def _run(session_factory) -> None:
             _state["running"] = False
             _state["missing_images"], _state["newly_missing"], _state["recovered"] = result
             _state["unreachable_roots"] = unreachable
+            _state["released_duplicates"] = released
 
 
 def start(session_factory) -> bool:
