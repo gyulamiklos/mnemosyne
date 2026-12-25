@@ -1,6 +1,7 @@
 ﻿import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
+import { Icon } from '../ui'
 import type { FsItem } from '../types'
 import { useT } from '../SettingsContext'
 import { useBackdropClose } from '../modalBackdrop'
@@ -29,7 +30,7 @@ export default function FolderPicker({ value, onChange }: Props) {
           className="px-3 py-2.5 bg-zinc-800 border border-zinc-700 hover:border-zinc-500 rounded-lg text-zinc-400 hover:text-zinc-200 transition-colors text-base"
           title={t('folder.browse')}
         >
-          📁
+          <Icon name="folder" />
         </button>
       </div>
 
@@ -121,8 +122,8 @@ function FsBrowserModal({
               onClick={() => navigate(item)}
               className="w-full text-left flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-zinc-800 transition-colors group"
             >
-              <span className="text-base flex-shrink-0">{item.is_drive ? '💾' : '📁'}</span>
-              <span className="text-sm text-zinc-200 group-hover:text-white font-mono truncate">
+              <Icon name="folder" className="w-4 h-4 text-soft" />
+              <span className="text-sm text-zinc-200 group-hover:text-ink-strong font-mono truncate">
                 {item.name}
               </span>
             </button>
@@ -137,7 +138,7 @@ function FsBrowserModal({
           <button
             onClick={() => path && onSelect(path)}
             disabled={!path}
-            className="flex-shrink-0 px-4 py-1.5 bg-brand-500 hover:bg-brand-400 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-sm font-medium transition-colors"
+            className="flex-shrink-0 px-4 py-1.5 bg-brand-500 hover:bg-brand-400 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-on-fill text-sm font-medium transition-colors"
           >
             {t('folder.select')}
           </button>

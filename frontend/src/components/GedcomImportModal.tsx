@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import { api } from '../api'
+import { Icon } from '../ui'
 import { useSettings, displayPersonName, useT } from '../SettingsContext'
 import { useBackdropClose } from '../modalBackdrop'
 import type {
@@ -152,7 +153,7 @@ function PersonCombobox({ action, mergeWithId, existingPersons, parentsOf, spous
 
       {open && (
         <div className="absolute z-50 top-full left-0 right-0 mt-1 bg-zinc-850 border border-zinc-700 rounded-xl shadow-2xl flex flex-col"
-          style={{ maxHeight: 320, minWidth: 280, background: '#1c1c1e' }}>
+          style={{ maxHeight: 320, minWidth: 280, background: 'var(--color-popover)' }}>
           {/* Search */}
           <div className="px-2.5 pt-2.5 pb-1.5 border-b border-zinc-800">
             <input
@@ -508,7 +509,7 @@ export default function GedcomImportModal({ existingPersons, relations, onDone, 
               className={`border-2 border-dashed rounded-xl p-10 text-center cursor-pointer transition-colors
                 ${dragging ? 'border-brand-400 bg-brand-400/5' : 'border-zinc-700 hover:border-zinc-500'}`}
             >
-              <div className="text-3xl mb-3">📂</div>
+              <Icon name="folder" className="w-8 h-8 mx-auto mb-3 text-soft" />
               <p className="text-sm text-zinc-300">{t('gedcom.dropZone')}</p>
               <p className="text-xs text-zinc-600 mt-1">{t('gedcom.fileTypes')}</p>
               <input ref={inputRef} type="file" accept=".ged,.zip" className="hidden" onChange={onInputChange} />

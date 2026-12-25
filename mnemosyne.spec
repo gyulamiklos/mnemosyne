@@ -99,6 +99,7 @@ a = Analysis(
         'backend.database',
         'backend.scanner',
         'backend.clusterer',
+        'backend.project_files',
         'backend.project_manager',
         'backend.schemas',
         'backend.image_utils',

@@ -454,7 +454,10 @@ def find_local_copy(content_hash: str | None, root_location: str | None, rel_pat
 
 def active_context() -> tuple[str, Path, dict]:
     """(project id, project folder, this project's root locations) for the
-    active project. Imports project_manager lazily — see the module docstring."""
+    active project, or for the one the hub is answering from. Imports project_manager lazily — see the module docstring."""
+    from . import open_project
+    if project := open_project.current():
+        return project.id, project.folder, {}
     from .project_manager import project_manager, PROJECTS_DIR
     pid = project_manager.active_id
     return pid, PROJECTS_DIR / pid, roots_config(project_manager._read_config(), pid)

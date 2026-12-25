@@ -1,20 +1,22 @@
 import { useState, useRef, useEffect, useMemo, forwardRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Button, Checkbox, Dialog, EmptyState, Icon, IconButton, Input, PageHeader, SearchField, Select, SelectionBar, SkeletonList, Tag, Toolbar } from '../ui'
 import { api } from '../api'
 import type { PersonDocument, PersonFull, DocumentType, DocumentPersonRef, NoteCitation } from '../types'
 import DocumentViewer from './DocumentViewer'
 import TextDocumentEditor from './TextDocumentEditor'
 import { PersonMultiSelect, PersonFilterCombobox, usePersonDirectory } from './PersonSelect'
 import { DatePartPicker } from './EventTimeline'
+import { useAbilities } from '../abilities'
 import { useT, useSettings, displayPersonName } from '../SettingsContext'
 import { type useFamilyContext } from '../familyContext'
 import { docTypeLabel } from '../docTypes'
+import { copyOf } from '../fileCopy'
 import { MentionInput } from '../mentions'
 import { plainMentions, plainMarkdown, renderTitleMentions } from '../markdown'
 import { DescriptionField, persistDescriptionCitations } from './DescriptionField'
 import ScanReadModal from './ScanReadModal'
 import DocumentReadButton, { appendReading } from './DocumentReadButton'
-import { useBackdropClose } from '../modalBackdrop'
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -91,65 +93,34 @@ function CreateChooserModal({ onPick, onClose }: {
   onClose: () => void
 }) {
   const t = useT()
-  const backdrop = useBackdropClose(onClose)
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
-  }, [onClose])
-
   const options = [
     {
       mode: 'text' as const,
       title: t('docs.chooseWriteTitle'),
       desc: t('docs.chooseWriteDesc'),
-      icon: (
-        <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
-      ),
+      icon: 'edit' as const,
     },
     {
       mode: 'upload' as const,
       title: t('docs.chooseUploadTitle'),
       desc: t('docs.chooseUploadDesc'),
-      icon: (
-        <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 7.5 7.5 12M12 7.5v12" />
-      ),
+      icon: 'upload' as const,
     },
   ]
 
   return (
-    <div className="fixed inset-0 z-[500] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" {...backdrop}>
-      <div className="bg-zinc-900 border border-zinc-700/80 rounded-2xl shadow-2xl overflow-hidden w-[520px] max-w-[92vw]"
-        onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-zinc-800">
-          <div>
-            <p className="text-xs text-zinc-500 uppercase tracking-widest font-semibold mb-0.5">{t('docs.heading')}</p>
-            <h2 className="text-sm font-semibold text-zinc-100">{t('docs.chooseTitle')}</h2>
-          </div>
-          <button onClick={onClose}
-            className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors">
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-              <path strokeLinecap="round" d="M6 6l12 12M6 18L18 6" />
-            </svg>
-          </button>
-        </div>
-        <div className="p-4 grid grid-cols-2 gap-3">
+    <Dialog title={t('docs.chooseTitle')} size="md" onClose={onClose}>
+        <div className="grid grid-cols-2 gap-3">
           {options.map(o => (
             <button key={o.mode} onClick={() => onPick(o.mode)}
-              className="group flex flex-col items-start gap-2 p-4 rounded-xl bg-zinc-800/50 border border-zinc-700/70 hover:border-brand-500 hover:bg-zinc-800 transition-colors text-left">
-              <span className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-700 group-hover:border-brand-500/60 flex items-center justify-center transition-colors">
-                <svg className="w-5 h-5 text-zinc-400 group-hover:text-brand-400 transition-colors"
-                  fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                  {o.icon}
-                </svg>
-              </span>
+              className="flex flex-col items-start gap-2 p-4 rounded-xl bg-raised border border-line hover:border-edge transition-colors text-left">
+              <Icon name={o.icon} className="w-6 h-6 text-link" />
               <span className="text-sm font-semibold text-zinc-100">{o.title}</span>
-              <span className="text-xs text-zinc-500 leading-relaxed">{o.desc}</span>
+              <span className="text-xs text-soft leading-relaxed">{o.desc}</span>
             </button>
           ))}
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -159,7 +130,6 @@ function TypeManagerModal({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient()
   const { data: types = [] } = useQuery<DocumentType[]>({ queryKey: ['doc-types'], queryFn: api.documentTypes.list })
   const t = useT()
-  const backdrop = useBackdropClose(onClose)
   const [newKey, setNewKey] = useState('')
   const [newLabel, setNewLabel] = useState('')
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -184,27 +154,12 @@ function TypeManagerModal({ onClose }: { onClose: () => void }) {
   })
 
   return (
-    <div className="fixed inset-0 z-[500] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" {...backdrop}>
-      {/* 560px, not 420: the add-type row packs two inputs and a button on one
-          line, and at 420 the longer localised placeholders were clipped. */}
-      <div className="bg-zinc-900 border border-zinc-700/80 rounded-2xl shadow-2xl overflow-hidden w-[560px] max-w-[92vw] max-h-[85vh] flex flex-col"
-        onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-zinc-800 shrink-0">
-          <div>
-            <p className="text-xs text-zinc-500 uppercase tracking-widest font-semibold mb-0.5">{t('docs.heading')}</p>
-            <h2 className="text-sm font-semibold text-zinc-100">{t('docs.manageTypesTitle')}</h2>
-          </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors">
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" d="M6 6l12 12M6 18L18 6"/></svg>
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto">
+    <Dialog title={t('docs.manageTypesTitle')} size="md" onClose={onClose}>
           {/* Existing types */}
-          <ul className="divide-y divide-zinc-800">
+          <ul className="-mx-5 mb-5 divide-y divide-line">
             {types.map(dt => (
               <li key={dt.id} className="flex items-center gap-3 px-5 py-2.5 group">
-                <code className="text-xs text-zinc-600 font-mono min-w-[100px] shrink-0">{dt.key}</code>
+                <code className="text-xs text-soft font-mono min-w-[100px] shrink-0">{dt.key}</code>
                 {editingId === dt.id ? (
                   <input
                     autoFocus
@@ -212,31 +167,23 @@ function TypeManagerModal({ onClose }: { onClose: () => void }) {
                     onChange={e => setEditLabel(e.target.value)}
                     onKeyDown={e => {
                       if (e.key === 'Enter') updateMut.mutate({ id: dt.id, label: editLabel })
-                      if (e.key === 'Escape') setEditingId(null)
+                      if (e.key === 'Escape') { e.stopPropagation(); setEditingId(null) }
                     }}
                     className="flex-1 bg-zinc-700 border border-zinc-500 rounded px-2 py-1 text-xs text-zinc-100 outline-none focus:border-brand-400"
                   />
                 ) : (
                   <span className="flex-1 text-xs text-zinc-200">{docTypeLabel(t, dt.key, dt.label)}</span>
                 )}
-                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                   {editingId === dt.id ? (
                     <>
-                      <button onClick={() => updateMut.mutate({ id: dt.id, label: editLabel })}
-                        className="text-xs px-2 py-0.5 bg-brand-600 hover:bg-brand-500 text-white rounded transition-colors">{t('docs.save')}</button>
-                      <button onClick={() => setEditingId(null)}
-                        className="text-xs px-2 py-0.5 bg-zinc-700 text-zinc-400 hover:text-zinc-200 rounded transition-colors">{t('docs.cancel')}</button>
+                      <Button variant="primary" onClick={() => updateMut.mutate({ id: dt.id, label: editLabel })}>{t('docs.save')}</Button>
+                      <Button onClick={() => setEditingId(null)}>{t('docs.cancel')}</Button>
                     </>
                   ) : (
                     <>
-                      <button onClick={() => { setEditingId(dt.id); setEditLabel(dt.label) }}
-                        className="w-6 h-6 rounded flex items-center justify-center text-zinc-600 hover:text-zinc-300 hover:bg-zinc-700 transition-colors">
-                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2.25 2.25 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H9v-2.414a2 2 0 01.586-1.414z"/></svg>
-                      </button>
-                      <button onClick={() => { if (confirm(t('docs.deleteTypeConfirm', { label: dt.label }))) deleteMut.mutate(dt.id) }}
-                        className="w-6 h-6 rounded flex items-center justify-center text-zinc-600 hover:text-red-400 hover:bg-zinc-700 transition-colors">
-                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                      </button>
+                      <IconButton icon="edit" label={t('docs.edit')} onClick={() => { setEditingId(dt.id); setEditLabel(dt.label) }} />
+                      <IconButton icon="trash" label={t('docs.delete')} onClick={() => { if (confirm(t('docs.deleteTypeConfirm', { label: dt.label }))) deleteMut.mutate(dt.id) }} />
                     </>
                   )}
                 </div>
@@ -245,35 +192,19 @@ function TypeManagerModal({ onClose }: { onClose: () => void }) {
           </ul>
 
           {/* Add new type */}
-          <div className="px-5 py-4 border-t border-zinc-800">
-            <p className="text-xs text-zinc-500 uppercase tracking-wider font-semibold mb-2.5">{t('docs.addNewType')}</p>
+          <div>
+            <p className="text-xs font-semibold text-soft mb-2">{t('docs.addNewType')}</p>
             <div className="flex gap-2">
-              <input
-                value={newKey}
-                onChange={e => setNewKey(e.target.value)}
-                placeholder={t('docs.typeKeyPh')}
-                className="flex-1 min-w-0 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400 font-mono"
-              />
-              <input
-                value={newLabel}
-                onChange={e => setNewLabel(e.target.value)}
-                placeholder={t('docs.typeLabelPh')}
-                className="flex-[1.3] min-w-0 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400"
-                onKeyDown={e => { if (e.key === 'Enter' && newKey && newLabel) createMut.mutate() }}
-              />
-              <button
-                onClick={() => createMut.mutate()}
-                disabled={!newKey.trim() || !newLabel.trim() || createMut.isPending}
-                className="px-3 py-1.5 bg-brand-600 hover:bg-brand-500 disabled:opacity-40 text-white text-xs font-medium rounded-lg transition-colors shrink-0"
-              >{t('docs.addTypeBtn')}</button>
+              <Input value={newKey} onChange={e => setNewKey(e.target.value)} placeholder={t('docs.typeKeyPh')} aria-label={t('docs.typeKeyPh')} className="flex-1" />
+              <Input value={newLabel} onChange={e => setNewLabel(e.target.value)} placeholder={t('docs.typeLabelPh')} aria-label={t('docs.typeLabelPh')} className="flex-[1.3]"
+                onKeyDown={e => { if (e.key === 'Enter' && newKey && newLabel) createMut.mutate() }} />
+              <Button size="md" variant="primary" onClick={() => createMut.mutate()} busy={createMut.isPending} disabled={!newKey.trim() || !newLabel.trim()}>{t('docs.addTypeBtn')}</Button>
             </div>
             {createMut.isError && (
               <p className="text-xs text-red-400 mt-1.5">{String(createMut.error)}</p>
             )}
           </div>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -322,7 +253,6 @@ function UploadModal({ persons, familyMap, types, onClose, onDone }: {
   const t = useT()
   const qc = useQueryClient()
   const { nameOrder } = useSettings()
-  const backdrop = useBackdropClose(onClose)
   const fileRef = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<File[]>([])
   const [title, setTitle] = useState('')
@@ -339,8 +269,11 @@ function UploadModal({ persons, familyMap, types, onClose, onDone }: {
     setSelectedPersonIds(ids => ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id])
   const selectedPersonIdSet = useMemo(() => new Set(selectedPersonIds), [selectedPersonIds])
 
-  function addFiles(list: FileList | File[]) {
-    const incoming = Array.from(list)
+  // Copied at once: a file that changes while the form is filled in can no longer be read.
+  async function addFiles(list: FileList | File[]) {
+    const chosen = Array.from(list), copies = await Promise.all(chosen.map(copyOf))
+    const incoming = copies.filter(f => f !== null), lost = chosen.filter((_, i) => !copies[i])
+    setErr(lost.length ? t('docs.unreadable', { name: lost.map(f => f.name).join(', ') }) : null)
     setFiles(prev => [...prev, ...incoming.filter(f => !prev.some(p => p.name === f.name && p.size === f.size))])
   }
   function removeFile(idx: number) {
@@ -373,21 +306,11 @@ function UploadModal({ persons, familyMap, types, onClose, onDone }: {
   }
 
   return (
-    <div className="fixed inset-0 z-[500] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" {...backdrop}>
-      <div className="bg-zinc-900 border border-zinc-700/80 rounded-2xl shadow-2xl overflow-hidden w-[480px] max-w-[92vw] max-h-[90vh] flex flex-col"
-        onClick={e => e.stopPropagation()}>
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-zinc-800 shrink-0">
-          <div>
-            <p className="text-xs text-zinc-500 uppercase tracking-widest font-semibold mb-0.5">{t('docs.heading')}</p>
-            <h2 className="text-sm font-semibold text-zinc-100">{t('docs.uploadTitle')}</h2>
-          </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors">
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" d="M6 6l12 12M6 18L18 6"/></svg>
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+    <Dialog title={t('docs.uploadTitle')} size="md" onClose={onClose} footer={<>
+      <Button size="md" onClick={onClose}>{t('docs.cancel')}</Button>
+      <Button size="md" variant="primary" icon="upload" onClick={submit} busy={uploading} disabled={files.length === 0}>{uploading ? t('docs.uploading') : t('docs.upload')}</Button>
+    </>}>
+        <div className="space-y-4">
           {/* Drop zone */}
           <div
             onDragOver={e => { e.preventDefault(); setDragOver(true) }}
@@ -425,11 +348,10 @@ function UploadModal({ persons, familyMap, types, onClose, onDone }: {
             onMentionPerson={p => setSelectedPersonIds(ids => ids.includes(p.id) ? ids : [...ids, p.id])} />
 
           <div className="flex flex-wrap gap-2 items-center">
-            <select value={docType} onChange={e => setDocType(e.target.value)}
-              className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 outline-none focus:border-brand-400">
+            <Select size="md" value={docType} onChange={e => setDocType(e.target.value)} aria-label={t('docs.colType')} className="flex-1">
               {types.map(dt => <option key={dt.key} value={dt.key}>{docTypeLabel(t, dt.key, dt.label)}</option>)}
               {types.length === 0 && <option value="other">{t('person.docFallback')}</option>}
-            </select>
+            </Select>
             <DatePartPicker value={date} onChange={setDate} />
           </div>
 
@@ -443,7 +365,7 @@ function UploadModal({ persons, familyMap, types, onClose, onDone }: {
 
           {/* Person selection */}
           <div>
-            <p className="text-xs text-zinc-500 uppercase tracking-wider font-semibold mb-2">{t('docs.linkedPersons')}</p>
+            <p className="text-xs font-semibold text-soft mb-2">{t('docs.linkedPersons')}</p>
             <PersonMultiSelect
               persons={persons}
               familyMap={familyMap}
@@ -459,17 +381,7 @@ function UploadModal({ persons, familyMap, types, onClose, onDone }: {
           {err && <p className="text-xs text-red-400 bg-red-950/50 border border-red-900/50 rounded-lg px-3 py-2">{err}</p>}
         </div>
 
-        <div className="shrink-0 px-5 py-4 border-t border-zinc-800 flex gap-2">
-          <button onClick={submit} disabled={files.length === 0 || uploading}
-            className="flex-1 h-9 rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-40 text-white text-sm font-medium transition-colors flex items-center justify-center gap-2">
-            {uploading ? (
-              <><svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>{t('docs.uploading')}</>
-            ) : t('docs.upload')}
-          </button>
-          <button onClick={onClose} className="px-4 h-9 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm transition-colors">{t('docs.cancel')}</button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -485,7 +397,6 @@ function EditDocModal({ doc, types, persons, familyMap, onClose }: {
   const t = useT()
   const qc = useQueryClient()
   const { nameOrder } = useSettings()
-  const backdrop = useBackdropClose(onClose)
   const [title, setTitle]           = useState(doc.title ?? '')
   const [docType, setDocType]       = useState(doc.doc_type ?? 'other')
   const [date, setDate]             = useState(doc.date ?? (doc.year ? String(doc.year) : ''))
@@ -503,11 +414,6 @@ function EditDocModal({ doc, types, persons, familyMap, onClose }: {
   // baseline here: `togglePerson` already persists each one as it happens.
   const initialCitations = useRef(doc.description_citations ?? []).current
 
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
-  }, [onClose])
 
   async function removeExtraFile(fileId: number) {
     const updated = await api.documents.removeFile(doc.id, fileId)
@@ -561,29 +467,19 @@ function EditDocModal({ doc, types, persons, familyMap, onClose }: {
   }
 
   return (
-    <div className="fixed inset-0 z-[650] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" {...backdrop}>
-      <div className="bg-zinc-900 border border-zinc-700/80 rounded-2xl shadow-2xl w-[480px] max-w-[92vw] max-h-[85vh] flex flex-col overflow-hidden"
-        onClick={e => e.stopPropagation()}>
-        <div className="flex items-start justify-between px-5 pt-5 pb-4 border-b border-zinc-800 shrink-0">
-          <div className="min-w-0 flex-1 pr-3">
-            <h2 className="text-sm font-semibold text-zinc-100">{t('docs.editDocTitle')}</h2>
-            <p className="text-xs text-zinc-500 mt-0.5 truncate">{plainMentions(doc.title || doc.filename)}</p>
-          </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors shrink-0">
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" d="M6 6l12 12M6 18L18 6"/></svg>
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+    <Dialog title={t('docs.editDocTitle')} description={plainMentions(doc.title || doc.filename)} size="md" onClose={onClose} footer={<>
+      <Button size="md" onClick={onClose}>{t('docs.cancel')}</Button>
+      <Button size="md" variant="primary" onClick={save} busy={saving}>{saving ? t('docs.saving') : t('docs.save')}</Button>
+    </>}>
+        <div className="space-y-4">
           <TitleField value={title} onChange={setTitle}
             onMentionPerson={p => { if (!linkedIds.has(p.id)) togglePerson(p.id) }} />
 
           <div className="flex flex-wrap gap-2 items-center">
-            <select value={docType} onChange={e => setDocType(e.target.value)}
-              className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 outline-none focus:border-brand-400">
+            <Select size="md" value={docType} onChange={e => setDocType(e.target.value)} aria-label={t('docs.colType')} className="flex-1">
               {types.map(dt => <option key={dt.key} value={dt.key}>{docTypeLabel(t, dt.key, dt.label)}</option>)}
               {types.length === 0 && <option value="other">{t('person.docFallback')}</option>}
-            </select>
+            </Select>
             <DatePartPicker value={date} onChange={setDate} />
           </div>
 
@@ -610,7 +506,7 @@ function EditDocModal({ doc, types, persons, familyMap, onClose }: {
           />
 
           <div>
-            <p className="text-xs text-zinc-500 uppercase tracking-wider font-semibold mb-2">{t('docs.attachedFiles')}</p>
+            <p className="text-xs font-semibold text-soft mb-2">{t('docs.attachedFiles')}</p>
             <ul className="space-y-1">
               <li className="flex items-center gap-2 bg-zinc-800/60 border border-zinc-700/60 rounded-lg px-2.5 py-1.5">
                 {fileIcon(primaryFile.mime_type)}
@@ -636,7 +532,7 @@ function EditDocModal({ doc, types, persons, familyMap, onClose }: {
           </div>
 
           <div>
-            <p className="text-xs text-zinc-500 uppercase tracking-wider font-semibold mb-2">{t('docs.linkedPersons')}</p>
+            <p className="text-xs font-semibold text-soft mb-2">{t('docs.linkedPersons')}</p>
             <PersonMultiSelect
               persons={persons}
               familyMap={familyMap}
@@ -647,17 +543,7 @@ function EditDocModal({ doc, types, persons, familyMap, onClose }: {
           </div>
         </div>
 
-        <div className="shrink-0 px-5 py-3 border-t border-zinc-800 flex gap-2">
-          <button onClick={save} disabled={saving}
-            className="flex-1 h-9 rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-40 text-white text-sm font-medium transition-colors">
-            {saving ? t('docs.saving') : t('docs.save')}
-          </button>
-          <button onClick={onClose} className="px-4 h-9 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm transition-colors">
-            {t('docs.cancel')}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -669,17 +555,19 @@ const DocRow = forwardRef<HTMLTableRowElement, {
   persons: PersonFull[]
   onNavToGenealogy: (id: number) => void
   onEdit: () => void
+  /** Where the caller keeps which document is open. */
+  onOpen?: () => void
   highlighted?: boolean
   selected?: boolean
   onToggleSelect?: () => void
-}>(function DocRow({ doc, typeMap, persons: _persons, onNavToGenealogy, onEdit, highlighted, selected, onToggleSelect }, ref) {
-  const t = useT()
+}>(function DocRow({ doc, typeMap, persons: _persons, onNavToGenealogy, onEdit, onOpen, highlighted, selected, onToggleSelect }, ref) {
+  const t = useT(), can = useAbilities()
   const qc = useQueryClient()
   const [previewing, setPreviewing] = useState(false)
   const displayName = doc.title || doc.filename
   const typeLabel = docTypeLabel(t, doc.doc_type, typeMap.get(doc.doc_type ?? ''))
   // Text documents open in the viewer too — it renders their Markdown body.
-  const canPreview = doc.is_text || isImage(doc.mime_type) || isPdf(doc.mime_type) || isAudio(doc.mime_type) || isVideo(doc.mime_type) || doc.files.length > 0
+  const canPreview = !can.files || doc.is_text || isImage(doc.mime_type) || isPdf(doc.mime_type) || isAudio(doc.mime_type) || isVideo(doc.mime_type) || doc.files.length > 0
 
   const deleteMut = useMutation({
     mutationFn: () => api.documents.delete(doc.id),
@@ -696,34 +584,22 @@ const DocRow = forwardRef<HTMLTableRowElement, {
           doc={doc}
           onClose={() => setPreviewing(false)}
           onNavToPerson={id => { setPreviewing(false); onNavToGenealogy(id) }}
-          onNavToDocument={() => { setPreviewing(false); onEdit() }}
+          onNavToDocument={can.edit ? () => { setPreviewing(false); onEdit() } : undefined}
         />
       )}
       <tr
         ref={ref}
-        className={`group transition-colors cursor-pointer ${highlighted ? 'ring-2 ring-inset ring-brand-400/50' : ''} ${selected ? 'bg-brand-900/20' : ''}`}
-        style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}
-        onMouseEnter={e => { if (!selected) (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.03)' }}
-        onMouseLeave={e => { if (!selected) (e.currentTarget as HTMLElement).style.background = '' }}
-        onClick={() => canPreview ? setPreviewing(true) : undefined}
+        className={`group transition-colors cursor-pointer border-b border-veil/5 ${highlighted ? 'ring-2 ring-inset ring-brand-400/50' : ''} ${selected ? 'bg-brand-900/20' : 'hover:bg-veil/3'}`}
+        onClick={() => onOpen ? onOpen() : canPreview ? setPreviewing(true) : undefined}
       >
         {/* Checkbox */}
-        <td className="pl-4 pr-1 py-2.5 w-10 shrink-0" onClick={e => { e.stopPropagation(); onToggleSelect?.() }}>
-          <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors cursor-pointer
-            ${selected
-              ? 'bg-brand-500 border-brand-400'
-              : 'border-zinc-600 opacity-0 group-hover:opacity-100'}`}>
-            {selected && (
-              <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 12 10" stroke="currentColor" strokeWidth={2}>
-                <path d="M1 5l3 3 7-7"/>
-              </svg>
-            )}
-          </div>
+        <td className="pl-4 pr-1 py-2.5 w-10 shrink-0" onClick={e => e.stopPropagation()}>
+          {can.edit && <Checkbox hideLabel label={t('ui.select')} checked={!!selected} onChange={() => onToggleSelect?.()} />}
         </td>
         {/* Icon / thumbnail */}
         <td className="pl-1 pr-2 py-2.5 w-11 shrink-0">
           <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700/60 flex items-center justify-center overflow-hidden">
-            {isImage(doc.mime_type) && !doc.is_text
+            {can.shows(doc.mime_type) && isImage(doc.mime_type) && !doc.is_text
               ? <img src={api.documents.fileUrl(doc.id)} alt="" className="w-full h-full object-cover" />
               : fileIcon(doc.mime_type, doc.is_text)}
           </div>
@@ -732,7 +608,7 @@ const DocRow = forwardRef<HTMLTableRowElement, {
         <td className="py-2.5 pr-4">
           {/* Mentioned people are links here too; the row itself opens the
               document, so a click on a name must not also do that. */}
-          <p className="text-xs font-medium text-zinc-100 truncate max-w-[260px]"
+          <p className="text-sm font-medium text-ink truncate max-w-[22rem]"
             onClick={e => {
               const anchor = (e.target as Element).closest('a.note-person-ref')
               if (!anchor) return
@@ -742,12 +618,12 @@ const DocRow = forwardRef<HTMLTableRowElement, {
             }}
             dangerouslySetInnerHTML={{ __html: renderTitleMentions(doc.title || doc.filename) }} />
           {doc.description && (
-            <p className="text-xs text-zinc-600 truncate max-w-[260px]">{plainMarkdown(doc.description)}</p>
+            <p className="text-xs text-soft truncate max-w-[22rem]">{plainMarkdown(doc.description)}</p>
           )}
         </td>
         {/* Type */}
         <td className="py-2.5 pr-4 whitespace-nowrap">
-          <span className="text-xs px-1.5 py-0.5 rounded-md bg-zinc-800 text-zinc-400 font-medium">{typeLabel}</span>
+          <Tag>{typeLabel}</Tag>
         </td>
         {/* Year */}
         <td className="py-2.5 pr-4 text-xs text-zinc-500 tabular-nums whitespace-nowrap w-14">
@@ -766,19 +642,13 @@ const DocRow = forwardRef<HTMLTableRowElement, {
         </td>
         {/* Actions */}
         <td className="py-2.5 pr-4 w-24" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity justify-end">
-            <button onClick={onEdit} title={t('docs.edit')}
-              className="w-7 h-7 rounded flex items-center justify-center text-zinc-600 hover:text-zinc-300 hover:bg-zinc-700 transition-colors">
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2.25 2.25 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H9v-2.414a2 2 0 01.586-1.414z"/></svg>
-            </button>
+          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity justify-end">
+            {can.edit && <IconButton icon="edit" label={t('docs.edit')} onClick={onEdit} />}
             <a href={api.documents.fileUrl(doc.id, true)} title={t('docs.download')} onClick={e => e.stopPropagation()}
               className="w-7 h-7 rounded flex items-center justify-center text-zinc-600 hover:text-zinc-300 hover:bg-zinc-700 transition-colors">
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              <Icon name="download" />
             </a>
-            <button onClick={() => { if (confirm(t('docs.deleteConfirm'))) deleteMut.mutate() }} title={t('docs.delete')}
-              className="w-7 h-7 rounded flex items-center justify-center text-zinc-600 hover:text-red-400 hover:bg-zinc-700 transition-colors">
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>
+            {can.edit && <IconButton icon="trash" label={t('docs.delete')} onClick={() => { if (confirm(t('docs.deleteConfirm'))) deleteMut.mutate() }} />}
           </div>
         </td>
       </tr>
@@ -789,18 +659,23 @@ const DocRow = forwardRef<HTMLTableRowElement, {
 // ── DocumentsTab ──────────────────────────────────────────────────────────────
 
 export default function DocumentsTab({
+  openId,
+  onOpen,
   onNavToGenealogy,
   navTarget,
   onNavConsumed,
 }: {
+  /** The open document, null for none, where the caller keeps it, as the hub does in its address. */
+  openId?: number | null
+  onOpen?: (id: number | null) => void
   onNavToGenealogy: (id: number) => void
   navTarget?: { docId: number; editMode?: boolean; key: number } | null
   onNavConsumed?: () => void
 }) {
-  const t = useT()
+  const t = useT(), can = useAbilities()
   const qc = useQueryClient()
   const { nameOrder } = useSettings()
-  const { data: docs = [] }    = useQuery<PersonDocument[]>({ queryKey: ['docs-all'], queryFn: api.documents.listAll })
+  const { data: docs = [], isLoading, isFetching } = useQuery<PersonDocument[]>({ queryKey: ['docs-all'], queryFn: api.documents.listAll })
   const { data: types = [] }   = useQuery<DocumentType[]>({ queryKey: ['doc-types'], queryFn: api.documentTypes.list })
   const { persons, familyMap } = usePersonDirectory()
 
@@ -864,6 +739,12 @@ export default function DocumentsTab({
     const timer = setTimeout(() => setHighlightedId(null), 2000)
     return () => clearTimeout(timer)
   }, [pendingDocId, docs])
+
+  // A row that is asked for by the address is brought into sight; the document itself is drawn below.
+  useEffect(() => { if (openId != null) { setSearch(''); setFilterType('__all__'); setFilterPerson(null); setPendingDocId(openId) } }, [openId])
+  const openDoc = openId != null ? docs.find(d => d.id === openId) : undefined
+  const isGone = openId != null && !isLoading && !isFetching && !openDoc
+  useEffect(() => { if (isGone) onOpen?.(null) }, [isGone]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const editingDoc = editingDocId != null ? docs.find(d => d.id === editingDocId) ?? null : null
 
@@ -936,7 +817,7 @@ export default function DocumentsTab({
       setSelectedIds(new Set())
       qc.invalidateQueries({ queryKey: ['docs-all'] })
     } catch (e) {
-      alert(t('docs.deleteFailed', { e: String(e) }))
+      can.report(t('docs.deleteFailed', { e: String(e) }))
     } finally {
       setBulkDeleting(false)
     }
@@ -990,6 +871,16 @@ export default function DocumentsTab({
         )
       )}
 
+      {openDoc && (
+        <DocumentViewer
+          key={openDoc.id}
+          doc={openDoc}
+          onClose={() => onOpen?.(null)}
+          onNavToPerson={onNavToGenealogy}
+          onNavToDocument={(id, edit) => { if (edit) { onOpen?.(null); setEditingDocId(id) } else onOpen?.(id) }}
+        />
+      )}
+
       {showScanRead && (
         <ScanReadModal
           onClose={() => setShowScanRead(false)}
@@ -998,113 +889,57 @@ export default function DocumentsTab({
         />
       )}
 
-      {/* Header */}
-      <div className="shrink-0 border-b" style={{ background: '#111117', borderColor: 'rgba(255,255,255,0.06)' }}>
-        <div className="max-w-6xl mx-auto px-6 py-3 flex items-center gap-3">
-          <h1 className="text-sm font-semibold text-zinc-100">{t('docs.heading')}</h1>
-          <span className="text-xs text-zinc-600 tabular-nums">{t('docs.totalCount', { n: docs.length })}</span>
-          <div className="ml-auto flex items-center gap-2">
-            <button onClick={() => setShowScanRead(true)}
-              className="h-7 px-2.5 rounded-lg border border-zinc-700 bg-zinc-800/60 hover:bg-zinc-700 text-xs text-zinc-400 hover:text-zinc-200 transition-colors flex items-center gap-1.5">
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12"/></svg>
-              {t('scanread.open')}
-            </button>
-            <button onClick={() => setShowTypeManager(true)}
-              className="h-7 px-2.5 rounded-lg border border-zinc-700 bg-zinc-800/60 hover:bg-zinc-700 text-xs text-zinc-400 hover:text-zinc-200 transition-colors flex items-center gap-1.5">
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z"/><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-              {t('docs.manageTypes')}
-            </button>
-            <button onClick={() => setShowChooser(true)}
-              className="h-7 px-3 rounded-lg bg-brand-600 hover:bg-brand-500 text-xs font-medium text-white transition-colors flex items-center gap-1.5">
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
-              {t('docs.newDoc')}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter bar */}
-      <div className="shrink-0 border-b" style={{ background: 'rgba(17,17,23,0.7)', backdropFilter: 'blur(8px)', borderColor: 'rgba(255,255,255,0.04)' }}>
-        <div className="max-w-6xl mx-auto px-6 py-2.5 flex items-center gap-3">
-          <div className="relative flex-1 max-w-sm">
-            <svg className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <circle cx="11" cy="11" r="7"/><path strokeLinecap="round" d="M20 20l-3.5-3.5"/>
-            </svg>
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder={t('docs.search')}
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-brand-400"
-            />
-          </div>
-
-          <select value={filterType} onChange={e => setFilterType(e.target.value)}
-            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-300 outline-none focus:border-brand-400 max-w-[160px]">
+      <div className="ui-page w-full shrink-0 pb-3!">
+        <PageHeader title={t('docs.heading')} meta={t('docs.totalCount', { n: docs.length })}
+          actions={can.edit && <>
+            {can.reading && <Button icon="text" onClick={() => setShowScanRead(true)}>{t('scanread.open')}</Button>}
+            <Button icon="settings" onClick={() => setShowTypeManager(true)}>{t('docs.manageTypes')}</Button>
+          </>}
+          primary={can.edit && <Button variant="primary" icon="plus" onClick={() => setShowChooser(true)}>{t('docs.newDoc')}</Button>} />
+        <Toolbar label={t('ui.filters')} end={<span className="text-xs text-soft tabular-nums">{t('docs.resultCount', { n: filtered.length })}</span>}>
+          <SearchField label={t('docs.search')} value={search} onChange={setSearch} className="w-72" />
+          <Select value={filterType} onChange={e => setFilterType(e.target.value)} aria-label={t('docs.colType')} className="max-w-44">
             <option value="__all__">{t('docs.allTypes')}</option>
             {types.map(dt => <option key={dt.key} value={dt.key}>{docTypeLabel(t, dt.key, dt.label)}</option>)}
-          </select>
-
+          </Select>
           <PersonFilterCombobox
             persons={personOptions}
             familyMap={familyMap}
             value={filterPerson}
             onChange={setFilterPerson}
           />
-
-          <select value={sortBy} onChange={e => setSortBy(e.target.value as SortMode)}
-            title={t('docs.sortBy')}
-            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-300 outline-none focus:border-brand-400 max-w-[160px]">
+          <Select value={sortBy} onChange={e => setSortBy(e.target.value as SortMode)} title={t('docs.sortBy')} aria-label={t('docs.sortBy')} className="max-w-48">
             <option value="recent">{t('docs.sortRecent')}</option>
             <option value="title_asc">{t('docs.sortTitleAsc')}</option>
             <option value="title_desc">{t('docs.sortTitleDesc')}</option>
             <option value="date_newest">{t('docs.sortDateNewest')}</option>
             <option value="date_oldest">{t('docs.sortDateOldest')}</option>
-          </select>
-
+          </Select>
           {(search || filterType !== '__all__' || filterPerson != null) && (
-            <button onClick={() => { setSearch(''); setFilterType('__all__'); setFilterPerson(null) }}
-              className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors shrink-0">
-              {t('docs.clear')}
-            </button>
+            <Button variant="quiet" icon="close" onClick={() => { setSearch(''); setFilterType('__all__'); setFilterPerson(null) }}>{t('docs.clear')}</Button>
           )}
-
-          <span className="ml-auto text-xs text-zinc-600 tabular-nums shrink-0">{t('docs.resultCount', { n: filtered.length })}</span>
-        </div>
+        </Toolbar>
       </div>
 
       {/* Table */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-6xl mx-auto px-6 py-5">
-          {filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-48 gap-2 text-zinc-600">
-              <svg className="w-10 h-10 opacity-30" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}><path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>
-              <p className="text-sm">{docs.length === 0 ? t('docs.noDocuments') : t('docs.noResults')}</p>
-            </div>
+        <div className="ui-page pt-0!">
+          {isLoading ? <SkeletonList label={t('common.loading')} shape="rows" /> : filtered.length === 0 ? (
+            <EmptyState icon="document" title={docs.length === 0 ? t('docs.noDocuments') : t('docs.noResults')} />
           ) : (
-            <div className="rounded-xl overflow-hidden" style={{ background: '#111117', border: '1px solid rgba(255,255,255,0.07)' }}>
+            <div className="rounded-xl overflow-hidden bg-sheet border border-veil/7">
               <table className="w-full border-collapse">
                 <thead>
-                  <tr className="border-b text-left" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+                  <tr className="border-b text-left border-veil/6">
                     {/* Select-all checkbox */}
-                    <th className="pl-4 pr-1 py-2.5 w-10" onClick={toggleSelectAll}>
-                      <div className={`w-4 h-4 rounded border flex items-center justify-center cursor-pointer transition-colors
-                        ${allFilteredSelected
-                          ? 'bg-brand-500 border-brand-400'
-                          : someSelected
-                            ? 'bg-brand-500/40 border-brand-400/60'
-                            : 'border-zinc-600 hover:border-zinc-400'}`}>
-                        {allFilteredSelected
-                          ? <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 12 10" stroke="currentColor" strokeWidth={2}><path d="M1 5l3 3 7-7"/></svg>
-                          : someSelected
-                            ? <span className="w-1.5 h-0.5 bg-brand-300 rounded-full block" />
-                            : null}
-                      </div>
+                    <th className="pl-4 pr-1 py-2.5 w-10">
+                      {can.edit && <Checkbox hideLabel label={t('ui.selectAll')} checked={allFilteredSelected} mixed={someSelected && !allFilteredSelected} onChange={toggleSelectAll} />}
                     </th>
                     <th className="pl-1 pr-2 py-2.5 w-11"></th>
-                    <th className="py-2.5 pr-4 text-xs text-zinc-500 font-semibold uppercase tracking-wider">{t('docs.colTitle')}</th>
-                    <th className="py-2.5 pr-4 text-xs text-zinc-500 font-semibold uppercase tracking-wider whitespace-nowrap">{t('docs.colType')}</th>
-                    <th className="py-2.5 pr-4 text-xs text-zinc-500 font-semibold uppercase tracking-wider w-14">{t('docs.colYear')}</th>
-                    <th className="py-2.5 pr-4 text-xs text-zinc-500 font-semibold uppercase tracking-wider">{t('docs.colPersons')}</th>
+                    <th className="py-2.5 pr-4 text-xs text-soft font-medium">{t('docs.colTitle')}</th>
+                    <th className="py-2.5 pr-4 text-xs text-soft font-medium whitespace-nowrap">{t('docs.colType')}</th>
+                    <th className="py-2.5 pr-4 text-xs text-soft font-medium w-14">{t('docs.colYear')}</th>
+                    <th className="py-2.5 pr-4 text-xs text-soft font-medium">{t('docs.colPersons')}</th>
                     <th className="py-2.5 pr-4 w-24"></th>
                   </tr>
                 </thead>
@@ -1118,6 +953,7 @@ export default function DocumentsTab({
                       persons={persons}
                       onNavToGenealogy={id => onNavToGenealogy(id)}
                       onEdit={() => setEditingDocId(d.id)}
+                      onOpen={onOpen && (() => onOpen(d.id))}
                       highlighted={highlightedId === d.id}
                       selected={selectedIds.has(d.id)}
                       onToggleSelect={() => toggleSelect(d.id)}
@@ -1132,44 +968,12 @@ export default function DocumentsTab({
 
       {/* Floating bulk toolbar — matches the Images tab's centered pill for a coherent selection UX */}
       {someSelected && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-6 py-3.5 bg-zinc-900/90 backdrop-blur-xl border border-zinc-700/60 rounded-2xl shadow-2xl">
-          <span className="text-sm text-zinc-200 font-semibold tabular-nums">{t('docs.selectedCount', { n: selectedIds.size })}</span>
-          <div className="w-px h-5 bg-zinc-700 shrink-0" />
-          <label className="flex items-center gap-2 cursor-pointer select-none whitespace-nowrap">
-            <div
-              onClick={() => setIncludeNotes(v => !v)}
-              className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${includeNotes ? 'bg-brand-500 border-brand-400' : 'border-zinc-600 hover:border-zinc-400'}`}
-            >
-              {includeNotes && (
-                <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 12 10" stroke="currentColor" strokeWidth={2}><path d="M1 5l3 3 7-7"/></svg>
-              )}
-            </div>
-            <span className="text-xs text-zinc-400">{t('docs.includeNotes')}</span>
-          </label>
-          <button
-            onClick={handleBulkDownload}
-            disabled={downloading || bulkDeleting}
-            className="flex items-center gap-1.5 px-4 py-1.5 bg-brand-500 hover:bg-brand-400 disabled:opacity-50 disabled:cursor-wait text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
-            </svg>
-            {downloading ? t('docs.buildingZip') : t('docs.downloadZip')}
-          </button>
-          <button
-            onClick={handleBulkDelete}
-            disabled={bulkDeleting || downloading}
-            className="px-4 py-1.5 bg-red-700 hover:bg-red-600 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-          >
-            {bulkDeleting ? t('docs.deleting') : t('docs.deleteN', { n: selectedIds.size })}
-          </button>
-          <button
-            onClick={() => setSelectedIds(new Set())}
-            className="px-3 py-1.5 text-zinc-500 hover:text-zinc-300 text-sm transition-colors whitespace-nowrap"
-          >
-            {t('docs.clear')}
-          </button>
-        </div>
+        <SelectionBar count={t('docs.selectedCount', { n: selectedIds.size })}>
+          {can.transfer && <><Checkbox label={t('docs.includeNotes')} checked={includeNotes} onChange={() => setIncludeNotes(v => !v)} className="mr-1" />
+          <Button variant="primary" icon="download" onClick={handleBulkDownload} busy={downloading} disabled={bulkDeleting}>{downloading ? t('docs.buildingZip') : t('docs.downloadZip')}</Button></>}
+          <Button variant="danger" icon="trash" onClick={handleBulkDelete} busy={bulkDeleting} disabled={downloading}>{bulkDeleting ? t('docs.deleting') : t('docs.deleteN', { n: selectedIds.size })}</Button>
+          <Button variant="quiet" onClick={() => setSelectedIds(new Set())}>{t('docs.clear')}</Button>
+        </SelectionBar>
       )}
 
     </div>

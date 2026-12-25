@@ -237,7 +237,7 @@ export default function StatisticsView({ persons, relations, onSelectPersons, on
   ]
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="tree-stats h-full overflow-y-auto">
       <div className="max-w-4xl mx-auto p-5 space-y-4">
 
         {/* ── Summary cards ── */}
@@ -380,7 +380,7 @@ export default function StatisticsView({ persons, relations, onSelectPersons, on
           <div className="space-y-2">
             {completenessRows.map(({ label, count, missingIds }) => {
               const p = pct(count)
-              const barColor = p >= 80 ? '#22c55e' : p >= 50 ? '#eab308' : '#ef4444'
+              const barColor = p >= 80 ? 'var(--meter-good)' : p >= 50 ? 'var(--meter-fair)' : 'var(--meter-poor)'
               const row = (
                 <>
                   <span className="text-xs text-zinc-400 w-20 shrink-0">{label}</span>

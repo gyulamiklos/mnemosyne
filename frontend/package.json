@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && vite build --mode hub",
+    "build:hub": "vite build --mode hub",
+    "build:mockup": "tsc && vite build --mode mockup",
     "preview": "vite preview"
   },
   "devDependencies": {

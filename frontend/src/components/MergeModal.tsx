@@ -11,7 +11,7 @@ type Step = 'upload' | 'review' | 'options' | 'confirm' | 'done'
 type LocalDecision = { action: MergeAction; merge_with_id: number | null }
 type Decisions = Record<number, LocalDecision>
 
-function getFieldLabels(t: (k: string) => string): Record<string, string> {
+export function getFieldLabels(t: (k: string) => string): Record<string, string> {
   return {
     title: t('merge.fieldTitle'), first_name: t('merge.fieldFirstName'), last_name: t('merge.fieldLastName'),
     middle_name: t('merge.fieldMiddleName'), nickname: t('merge.fieldNickname'), sex: t('merge.fieldSex'),
@@ -19,11 +19,14 @@ function getFieldLabels(t: (k: string) => string): Record<string, string> {
     birth_date: t('merge.fieldBirthDate'), birth_year: t('merge.fieldBirthYear'), birth_place: t('merge.fieldBirthPlace'),
     christening_date: t('merge.fieldChristeningDate'), christening_year: t('merge.fieldChristeningYear'), christening_place: t('merge.fieldChristeningPlace'),
     death_date: t('merge.fieldDeathDate'), death_year: t('merge.fieldDeathYear'), death_place: t('merge.fieldDeathPlace'),
+    religion: t('merge.fieldReligion'), nationality: t('merge.fieldNationality'), education: t('merge.fieldEducation'),
+    cause_of_death: t('merge.fieldCauseOfDeath'), notes: t('merge.fieldNotes'),
     burial_date: t('merge.fieldBurialDate'), burial_year: t('merge.fieldBurialYear'), burial_place: t('merge.fieldBurialPlace'),
   }
 }
 
-function incomingName(p: Pick<MergePersonEntry, 'name' | 'first_name' | 'last_name'>, unnamed = '(unnamed)'): string {
+function incomingName(p: Pick<MergePersonEntry, 'name' | 'first_name' | 'last_name'> & { is_placeholder?: boolean }, unnamed = '(unnamed)'): string {
+  if (p.is_placeholder) return '?'
   if (p.first_name || p.last_name) return [p.first_name, p.last_name].filter(Boolean).join(' ')
   return p.name ?? unnamed
 }
@@ -62,7 +65,7 @@ function Chip({ color, count, label }: { color: 'green' | 'blue' | 'yellow' | 'g
   )
 }
 
-function SectionHeader({ title, color, open, onToggle }: {
+export function SectionHeader({ title, color, open, onToggle }: {
   title: string; color: 'blue' | 'green' | 'yellow'; open: boolean; onToggle: () => void
 }) {
   const dot = { blue: 'bg-blue-400', green: 'bg-emerald-400', yellow: 'bg-amber-400' }[color]
@@ -96,7 +99,7 @@ function ActionPill({ current, hasSuggestion, onChange }: {
       )}
       <button
         onClick={() => onChange('create')}
-        className={`px-2 py-0.5 rounded text-xs font-medium transition-colors ${current === 'create' ? 'bg-zinc-600 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+        className={`px-2 py-0.5 rounded text-xs font-medium transition-colors ${current === 'create' ? 'bg-zinc-600 text-ink-strong' : 'text-zinc-500 hover:text-zinc-300'}`}
       >
         {t('merge.actionNew')}
       </button>
@@ -110,10 +113,13 @@ function ActionPill({ current, hasSuggestion, onChange }: {
   )
 }
 
-function MatchedPersonRow({ person: p, decision, onActionChange }: {
+export function MatchedPersonRow({ person: p, decision, onActionChange, name, detail }: {
   person: MergePersonEntry
   decision: LocalDecision
   onActionChange: (a: MergeAction) => void
+  name?: string
+  /** What a merge would do, in place of the list of filled fields. */
+  detail?: React.ReactNode
 }) {
   const t = useT()
   const fieldLabels = getFieldLabels(t)
@@ -137,7 +143,7 @@ function MatchedPersonRow({ person: p, decision, onActionChange }: {
     <div className={`flex items-start gap-3 px-3 py-2.5 rounded-lg bg-zinc-800/40 border transition-opacity ${borderCls}`}>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-sm font-medium text-zinc-100">{incomingName(p, t('merge.unnamed'))}</span>
+          <span className="text-sm font-medium text-zinc-100">{name ?? incomingName(p, t('merge.unnamed'))}</span>
           <span className="text-zinc-500 text-xs">{yearsStr(p.birth_year, p.death_year)}</span>
           {p.suggested_match && (
             <>
@@ -161,10 +167,11 @@ function MatchedPersonRow({ person: p, decision, onActionChange }: {
         {familyLine && (
           <p className="text-xs text-zinc-600 mt-0.5">{familyLine}</p>
         )}
-        {decision.action === 'merge' && newFieldCount > 0 && (
+        {decision.action === 'merge' && detail}
+        {decision.action === 'merge' && detail === undefined && newFieldCount > 0 && (
           <p className="text-xs text-zinc-500 mt-0.5">{t('merge.willFill', { fields: newFieldNames })}</p>
         )}
-        {decision.action === 'merge' && newFieldCount === 0 && (
+        {decision.action === 'merge' && detail === undefined && newFieldCount === 0 && (
           <p className="text-xs text-zinc-600 mt-0.5">{t('merge.alreadyComplete')}</p>
         )}
         {decision.action === 'create' && isConflict && (
@@ -179,10 +186,12 @@ function MatchedPersonRow({ person: p, decision, onActionChange }: {
   )
 }
 
-function NewPersonRow({ person: p, decision, onToggle }: {
+export function NewPersonRow({ person: p, decision, onToggle, name, detail }: {
   person: MergePersonEntry
   decision: LocalDecision
   onToggle: () => void
+  name?: string
+  detail?: React.ReactNode
 }) {
   const t = useT()
   const included = decision.action !== 'skip'
@@ -195,10 +204,11 @@ function NewPersonRow({ person: p, decision, onToggle }: {
         className="w-3.5 h-3.5 rounded accent-brand-500 shrink-0"
       />
       <div className="flex-1 min-w-0 flex items-center gap-2 flex-wrap">
-        <span className="text-sm font-medium text-zinc-100">{incomingName(p, t('merge.unnamed'))}</span>
+        <span className="text-sm font-medium text-zinc-100">{name ?? incomingName(p, t('merge.unnamed'))}</span>
         <span className="text-zinc-500 text-xs">{yearsStr(p.birth_year, p.death_year)}</span>
         {p.occupation && <span className="text-zinc-600 text-xs">{p.occupation}</span>}
         {p.birth_place && <span className="text-zinc-600 text-xs">{p.birth_place}</span>}
+        {detail && <div className="basis-full">{detail}</div>}
       </div>
     </label>
   )
@@ -269,12 +279,12 @@ function ShareBanner({ share }: { share: NonNullable<MergePreviewResponse['share
         {sent && <span>{t('share.sentOn', { date: sent })}</span>}
       </p>
       {share.redacted_persons > 0 && (
-        <p className="text-[11px] text-amber-300/90 mt-1.5 leading-snug">
+        <p className="text-[11px] text-amber-300 mt-1.5 leading-snug">
           {t('share.redactedWarning', { n: share.redacted_persons })}
         </p>
       )}
       {share.stripped && Object.keys(share.stripped).length > 0 && (
-        <p className="text-[11px] text-amber-300/90 mt-1 leading-snug">
+        <p className="text-[11px] text-amber-300 mt-1 leading-snug">
           {Object.entries(share.stripped)
             .map(([kind, n]) => t('share.stripSummary', {
               n, what: t(`share.content.${kind}`).toLowerCase(),
@@ -403,7 +413,7 @@ export default function MergeModal({ onClose, onDone }: Props) {
           </div>
           <div className="flex items-center gap-4">
             {step !== 'upload' && step !== 'done' && <StepDots step={step} />}
-            <button onClick={onClose} className="w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors">
+            <button onClick={onClose} className="w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-ink-strong transition-colors">
               <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" d="M6 6l12 12M6 18L18 6" />
               </svg>

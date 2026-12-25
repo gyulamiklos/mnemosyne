@@ -138,6 +138,10 @@ class Person(Base):
     notes = Column(String, nullable=True)
     hidden_auto_events = Column(String, nullable=True)  # JSON list of suppressed auto-event types
     thumbnail_face_id = Column(Integer, nullable=True)
+    is_private = Column(Boolean, nullable=False, default=False, server_default="0")
+    # Someone held back by the sender of an archive, kept only for their
+    # relations. Carries nothing else; see `placeholder_ids` in privacy.py.
+    is_placeholder = Column(Boolean, nullable=False, default=False, server_default="0")
     clusters = relationship("Cluster", back_populates="person")
     subclusters = relationship("PersonSubcluster", back_populates="person", cascade="all, delete-orphan")
     relations_as_a = relationship("Relation", foreign_keys="Relation.person_a_id", back_populates="person_a", cascade="all, delete-orphan")
@@ -629,6 +633,76 @@ class ShareProfile(Base):
     last_export_counts_json = Column(String, nullable=True)
     created_at = Column(String, nullable=True)
     updated_at = Column(String, nullable=True)
+
+
+class HubPublication(Base):
+    """What was last sent to the family hub, so the next review can say what changed.
+
+    Working state like the share profiles, and deleted from every export with them.
+    """
+    __tablename__ = "hub_publications"
+    id = Column(Integer, primary_key=True, index=True)
+    branch_id = Column(String, nullable=False, index=True)
+    profile_id = Column(Integer, nullable=True)                   # may be deleted since
+    digest = Column(String, nullable=False)
+    published_at = Column(String, nullable=False)
+    counts_json = Column(String, nullable=False, default="{}")
+    items_json = Column(String, nullable=False, default="{}")     # see hub_sync.package_items
+
+
+class HubSubmission(Base):
+    """One contribution fetched from the family hub: the inbox, and the memory of what was
+    decided. `hub_id` is unique, so nothing is taken in twice. A decision and what it
+    creates are one transaction (`_accept_contribution` in main.py)."""
+    __tablename__ = "hub_submissions"
+    id = Column(Integer, primary_key=True, index=True)
+    hub_id = Column(String, nullable=False, unique=True)
+    branch_id = Column(String, nullable=False, index=True)
+    kind = Column(String, nullable=False)                         # photo / identify / story / correction / relative
+    author = Column(String, nullable=False, default="")
+    sent_at = Column(String, nullable=True)
+    payload_json = Column(String, nullable=False, default="{}")
+    file_json = Column(String, nullable=True)                     # name, type, extension, bytes, sha256
+    file_saved = Column(Boolean, nullable=False, default=False)   # it is in <project>/hub_inbox
+    hub_has_file = Column(Boolean, nullable=False, default=False)  # not confirmed to the hub yet
+    status = Column(String, nullable=False, default="new", index=True)  # new / accepted / rejected
+    hub_status = Column(String, nullable=False, default="new")    # what the hub was told last
+    result_json = Column(String, nullable=True)                   # ids of what accepting created
+    decided_at = Column(String, nullable=True)
+
+
+class HubPull(Base):
+    """The last package taken from somebody else's branch: what the next one is compared with.
+
+    `received_json` is what `pull_compare.describe` made of it, so the package's own files
+    need not be kept. Working state, deleted from every export.
+    """
+    __tablename__ = "hub_pulls"
+    id = Column(Integer, primary_key=True, index=True)
+    branch_id = Column(String, nullable=False, unique=True)
+    title = Column(String, nullable=False, default="")
+    digest = Column(String, nullable=False)
+    published_at = Column(String, nullable=False)
+    pulled_at = Column(String, nullable=False)
+    received_json = Column(String, nullable=False, default="{}")
+
+
+class HubLink(Base):
+    """Which row here a row of somebody else's branch is.
+
+    Written when the two have different ids, and for everything a pull created. `is_pulled`
+    marks the latter: it is not published onward unless the user ticks it, because somebody
+    else chose who may see it. So the marks stay in a full copy of the project
+    (`keep_origins` in `build_export_db`) and leave every other export.
+    """
+    __tablename__ = "hub_links"
+    id = Column(Integer, primary_key=True, index=True)
+    branch_id = Column(String, nullable=False)
+    kind = Column(String, nullable=False)                         # a table of STABLE_ID_TABLES
+    remote_id = Column(String, nullable=False)                    # stable_id over there
+    local_id = Column(String, nullable=False, index=True)         # stable_id here
+    is_pulled = Column(Boolean, nullable=False, default=False, server_default="0")
+    __table_args__ = (UniqueConstraint("branch_id", "kind", "remote_id", name="uq_hub_link"),)
 
 
 def configure_engine(engine):
@@ -1341,6 +1415,31 @@ def init_db_schema(engine):
         current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
         if current_version < 21:
             conn.execute(text("UPDATE schema_version SET version = 21"))
+            conn.commit()
+
+        # v21 -> v22: a person can be private, and an archive can carry a
+        # placeholder for one. Guarded on the columns, not the version.
+        cols = [r[1] for r in conn.execute(text("PRAGMA table_info(persons)"))]
+        for col in ("is_private", "is_placeholder"):
+            if col not in cols:
+                conn.execute(text(f"ALTER TABLE persons ADD COLUMN {col} BOOLEAN NOT NULL DEFAULT 0"))
+        conn.commit()
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 22:
+            conn.execute(text("UPDATE schema_version SET version = 22"))
+            conn.commit()
+
+        # v22 -> v23: `hub_publications` and `hub_submissions`. Whole tables, so
+        # create_all() above made them already.
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 23:
+            conn.execute(text("UPDATE schema_version SET version = 23"))
+            conn.commit()
+
+        # v23 -> v24: `hub_pulls` and `hub_links`, whole tables again.
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 24:
+            conn.execute(text("UPDATE schema_version SET version = 24"))
             conn.commit()
 
 

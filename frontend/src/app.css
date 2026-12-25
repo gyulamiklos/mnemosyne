@@ -1,0 +1,6 @@
+/* The styles of the desktop app: index.css, without the classes of the hub's page and its mock-up.
+   They take index.css as well, so what is looked through for classes is said by each of the three. */
+@import "tailwindcss";
+@import "./index.css";
+@source not "../mockup";
+@source not "./hub";

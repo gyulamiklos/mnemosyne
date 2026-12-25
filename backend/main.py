@@ -3,7 +3,9 @@ import json
 import mimetypes
 import os
 import re
+import shutil
 import string
+import tempfile
 import threading
 import unicodedata
 import uuid
@@ -15,25 +17,31 @@ from urllib.parse import quote
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, File, Form
+import segno
+from fastapi import FastAPI, Depends, HTTPException, Query, Request, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import update as sql_update, bindparam, func, nullslast, text
 from sqlalchemy.orm import Session, object_session
-from starlette.responses import Response, FileResponse, StreamingResponse
+from starlette.responses import Response, FileResponse, JSONResponse, StreamingResponse
 
+from . import open_project
+from .project_files import ProjectFiles
 from .project_manager import project_manager, PROJECTS_DIR, _read_project_json
-from .database import Image as DBImage, Face as DBFace, Cluster as DBCluster, Person as DBPerson, Relation as DBRelation, Document as DBDocument, DocumentPerson as DBDocumentPerson, DocumentType as DBDocumentType, DocumentCitation as DBDocumentCitation, DocumentDescriptionCitation as DBDocumentDescriptionCitation, DocumentImage as DBDocumentImage, DocumentFile as DBDocumentFile, Source as DBSource, Citation as DBCitation, PersonNote as DBPersonNote, NoteCitation as DBNoteCitation, DocumentNote as DBDocumentNote, DocumentNoteCitation as DBDocumentNoteCitation, Event as DBEvent, EventPerson as DBEventPerson, EventImage as DBEventImage, EventDescriptionCitation as DBEventDescriptionCitation, ChatThread as DBChatThread, ChatMessage as DBChatMessage, ChatToolCall as DBChatToolCall, TranscriptBatch as DBTranscriptBatch, TranscriptPage as DBTranscriptPage, TranscriptQuestion as DBTranscriptQuestion, ShareProfile as DBShareProfile, LibraryRoot as DBLibraryRoot
+from .database import Image as DBImage, Face as DBFace, Cluster as DBCluster, Person as DBPerson, Relation as DBRelation, Document as DBDocument, DocumentPerson as DBDocumentPerson, DocumentType as DBDocumentType, DocumentCitation as DBDocumentCitation, DocumentDescriptionCitation as DBDocumentDescriptionCitation, DocumentImage as DBDocumentImage, DocumentFile as DBDocumentFile, Source as DBSource, Citation as DBCitation, PersonNote as DBPersonNote, NoteCitation as DBNoteCitation, DocumentNote as DBDocumentNote, DocumentNoteCitation as DBDocumentNoteCitation, Event as DBEvent, EventPerson as DBEventPerson, EventImage as DBEventImage, EventDescriptionCitation as DBEventDescriptionCitation, ChatThread as DBChatThread, ChatMessage as DBChatMessage, ChatToolCall as DBChatToolCall, TranscriptBatch as DBTranscriptBatch, TranscriptPage as DBTranscriptPage, TranscriptQuestion as DBTranscriptQuestion, ShareProfile as DBShareProfile, HubPull as DBHubPull, HubSubmission as DBHubSubmission, HubPublication as DBHubPublication, LibraryRoot as DBLibraryRoot
 from . import scanner as scanner_mod
 from . import clusterer
 from .clusterer import recompute_person_subclusters
+from . import app_window
 from . import maintenance
 from . import library_roots
 from . import export_utils
-from . import share_filter
+from . import privacy, share_filter
+from . import share_contents as share_contents_reader
 from . import field_values as field_values_mod
 from . import places as places_mod
 from . import transcriber
+from . import hub_client, hub_home, hub_package, hub_pull, hub_sync
 from .schemas import (
     ScanStartRequest, ScanStatusResponse,
     ClusterRunRequest, ClusterResult,
@@ -48,7 +56,8 @@ from .schemas import (
     AiSettingsUpdate, WebResearchSettingsUpdate, ChatThreadCreate, ChatThreadUpdate, ChatSendRequest,
     DocumentAiSettingsUpdate, TranscriptBatchCreate, TranscriptBatchStart,
     TranscriptPageUpdate, DocumentTranscribeRequest, TranscriptPageImport, TranscriptBatchAsk,
-    ShareRulesPreview, ShareProfileCreate, ShareProfileUpdate,
+    AppPageReport, ShareContentsRequest, ShareRulesPreview, ShareProfileCreate, ShareProfileUpdate,
+    HubSettingsUpdate, HubConnect, HubPublishRequest, HubBranchConnect, HubMemberCreate, HubPullApply, HubEventCreate, HubQrRequest, HubAccept,
 )
 from .image_utils import load_image_bgr, crop_thumbnail, IMAGE_EXTENSIONS
 from .ai import config as ai_config
@@ -64,6 +73,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(ProjectFiles, active_id=lambda: project_manager.active_id)
 
 
 @app.on_event("startup")
@@ -181,6 +191,7 @@ def delete_project(project_id: str):
         new_active = project_manager.delete_project(project_id)
     except FileNotFoundError:
         raise HTTPException(404, "Project not found")
+    hub_client.forget(project_id)
     return {"ok": True, "new_active": new_active}
 
 
@@ -239,6 +250,8 @@ def export_project(
             include_genealogy, parsed_person_ids, include_faceless,
             include_notes, include_sources, include_events,
             include_documents, include_images, include_scans,
+            # A full copy of the project has to know what is not the user's to publish.
+            keep_origins=parsed_cluster_ids is None and parsed_person_ids is None,
         ),
         media_type="application/zip",
         headers={"Content-Disposition": f"attachment; filename=\"{filename}\"; filename*=UTF-8''{filename_utf8}"},
@@ -314,15 +327,8 @@ def _json_or(raw: str | None, fallback):
         return fallback
 
 
-def _share_resolve(db: Session, rules: dict, options: dict) -> dict:
-    """Turn a rule set into the ids and counts an export would produce.
-
-    Returns `person_ids` (who travels), `redact_ids` (who travels emptied),
-    `strips` (who travels whole but without one kind of material) and the counts
-    the editor shows. The counts describe the archive *after* all three, because
-    a preview that promised a hundred documents and shipped twenty would be
-    worse than no preview.
-    """
+def _share_tree_rows(db: Session) -> tuple[list[dict], list[dict]]:
+    """Everyone and every relation, as the plain rows `share_filter` works on."""
     persons = [
         {"id": p.id, "last_name": p.last_name,
          "birth_year": p.birth_year, "birth_date": p.birth_date,
@@ -335,6 +341,29 @@ def _share_resolve(db: Session, rules: dict, options: dict) -> dict:
         {"person_a_id": r.person_a_id, "person_b_id": r.person_b_id, "type": r.type}
         for r in db.query(DBRelation).all()
     ]
+    return persons, relations
+
+
+def _share_left_out(db: Session, rules: dict, resolved: dict) -> set[int]:
+    """Who would be in the archive if nobody had been left out of it."""
+    persons, relations = _share_tree_rows(db)
+    everyone_named = share_filter.resolve_person_set(
+        persons, relations, {**(rules or {}), "exclude": [], "strip": []},
+        project_manager.get_default_proband())
+    return everyone_named - set(resolved["person_ids"])
+
+
+def _share_resolve(db: Session, rules: dict, options: dict) -> dict:
+    """Turn a rule set into the ids and counts an export would produce.
+
+    Returns `person_ids` (who travels), `redact_ids` (who travels emptied),
+    `strips` (who travels whole but without one kind of material) and the counts
+    the editor shows. The counts describe the archive *after* all three, because
+    a preview that promised a hundred documents and shipped twenty would be
+    worse than no preview.
+    """
+    persons, relations = _share_tree_rows(db)
+    options = options or {}
 
     selected = share_filter.resolve_person_set(
         persons, relations, rules or {}, project_manager.get_default_proband()
@@ -378,7 +407,8 @@ def _share_resolve(db: Session, rules: dict, options: dict) -> dict:
         for side in ("include", "exclude")
     }
 
-    counts = _share_counts(db, selected, effective, strips, photo_people, records)
+    pulled = _pulled_left_out(db, options)
+    counts = _share_counts(db, selected, effective, strips, photo_people, records, options, pulled)
 
     return {
         "person_ids": sorted(selected),
@@ -388,7 +418,48 @@ def _share_resolve(db: Session, rules: dict, options: dict) -> dict:
         "records": records,
         "living_policy": policy,
         "counts": counts,
+        "pulled_left_out": pulled,
     }
+
+
+def _pulled(db: Session) -> dict[str, dict[int, str]]:
+    conn = db.connection()
+    return hub_pull.pulled_records(lambda sql: conn.exec_driver_sql(sql).fetchall())
+
+
+def _pulled_left_out(db: Session, options: dict) -> dict[str, list[int]]:
+    """What came from somebody else's branch and was not ticked for this profile. A relation
+    is part of the people it joins, so it goes with whoever of them was ticked."""
+    pulled = _pulled(db)
+    ticked = {k: {int(i) for i in v} for k, v in ((options or {}).get("pulled") or {}).items()}
+    out = {kind: sorted(set(ids) - ticked.get(kind, set())) for kind, ids in pulled.items()}
+    people = set(pulled.get("persons", ())) & ticked.get("persons", set())
+    if out.get("relations") and people:
+        ends = {r.id: {r.person_a_id, r.person_b_id} for r in
+                db.query(DBRelation.id, DBRelation.person_a_id, DBRelation.person_b_id)}
+        out["relations"] = [i for i in out["relations"] if not ends[i] & people]
+    return out
+
+
+def _pulled_items(db: Session, options: dict) -> dict:
+    """The same for the review: every pulled record, and whether it was ticked."""
+    ticked = (options or {}).get("pulled") or {}
+    out = {}
+    for kind, ids in _pulled(db).items():
+        model, label = {
+            "persons": (DBPerson, "name"), "relations": (DBRelation, "type"), "images": (DBImage, "path"),
+            "documents": (DBDocument, "title"), "events": (DBEvent, "title"),
+            "person_notes": (DBPersonNote, "title"), "sources": (DBSource, "title")}[kind]
+        rows = [r for r in db.query(model).order_by(model.id) if r.id in ids]
+        if kind == "relations":     # the others come and go with their people
+            theirs = _pulled(db).get("persons", {})
+            rows = [r for r in rows if r.person_a_id not in theirs and r.person_b_id not in theirs]
+        out[kind] = [{
+            "id": r.id, "label": Path(r.path).name if kind == "images" else getattr(r, label) or "",
+            "person_ids": [r.person_a_id, r.person_b_id] if kind == "relations" else
+                          [r.person_id] if kind in ("documents", "person_notes") and r.person_id else [],
+            "ticked": r.id in (ticked.get(kind) or [])} for r in rows]
+    return {k: v for k, v in out.items() if v}
 
 
 def _share_counts(
@@ -396,76 +467,109 @@ def _share_counts(
     strips: dict[str, list[int]] | None = None,
     photo_people: set[int] | None = None,
     records: dict[str, dict[str, list[int]]] | None = None,
+    options: dict | None = None,
+    pulled: dict[str, list[int]] | None = None,
 ) -> dict:
-    """What an export of this selection would contain.
+    """What an export of this selection would contain, estimated.
+
+    Quick enough to run while the rules are being typed, which building the
+    archive is not: that copies the whole database, face embeddings included.
+    Privacy comes from the same `privacy.held_back` the export uses, and the
+    content switches are applied, so it does not promise what will not travel.
+    The exact list is `POST /api/share-profiles/contents`.
 
     Each kind is counted over the people who still carry it: everyone whose own
     material travels, minus anyone an exclusion row holds that kind back from.
     Photographs are counted from `photo_people` when the profile narrows them,
     because that is the set the export derives the kept images from.
     """
-    if not selected:
-        return {"persons": 0, "redacted": 0, "relations": 0,
-                "documents": 0, "events": 0, "notes": 0, "images": 0}
+    conn = db.connection()
+    held = privacy.held_back(lambda sql: conn.exec_driver_sql(sql).fetchall())
+    pulled = {k: set(v) for k, v in (pulled or {}).items()}
+    selected = selected - pulled.get("persons", set())
+    effective = effective - pulled.get("persons", set())
+    held.relations |= pulled.get("relations", set())
+    held.documents |= pulled.get("documents", set())
+    held.events |= pulled.get("events", set())
+    held.notes |= pulled.get("person_notes", set())
+    held.images |= pulled.get("images", set())
+    open_people = selected - held.persons
+    pairs = [
+        (r.person_a_id, r.person_b_id)
+        for r in db.query(DBRelation.id, DBRelation.person_a_id, DBRelation.person_b_id)
+        if r.id not in held.relations
+    ]
+    placeholders = privacy.placeholder_ids(selected & held.persons, open_people, pairs)
+    travelling = open_people | placeholders
+    effective = effective - held.persons
+    include = (records or {}).get("include") or {}
+    exclude = (records or {}).get("exclude") or {}
 
-    sel = list(selected)
+    def bearers(kind: str) -> set[int]:
+        return effective - set((strips or {}).get(kind) or [])
 
-    def bearers(kind: str) -> list[int]:
-        ids = effective - set((strips or {}).get(kind) or [])
-        # SQLite has no empty IN list; -1 matches no person.
-        return list(ids) or [-1]
+    def on(switch: str) -> bool:
+        return bool((options or {}).get(switch, True))
 
-    relations = db.query(func.count(DBRelation.id)).filter(
-        DBRelation.person_a_id.in_(sel), DBRelation.person_b_id.in_(sel)
-    ).scalar() or 0
+    def travels(kind: str, ids: set[int], held_ids: set[int]) -> int:
+        named = set(include.get(kind) or [])
+        return len((ids | named) - set(exclude.get(kind) or []) - held_ids)
 
-    kept_docs = ((records or {}).get("include") or {}).get("documents") or []
-    kept_events = ((records or {}).get("include") or {}).get("events") or []
-    drop_docs = ((records or {}).get("exclude") or {}).get("documents") or []
-    drop_events = ((records or {}).get("exclude") or {}).get("events") or []
-
-    doc_eff = bearers("documents")
-    linked_doc_ids = db.query(DBDocumentPerson.document_id).filter(
-        DBDocumentPerson.person_id.in_(doc_eff)
-    )
-    doc_q = db.query(func.count(func.distinct(DBDocument.id))).filter(
-        (DBDocument.person_id.in_(doc_eff))
-        | (DBDocument.id.in_(linked_doc_ids))
-        | (DBDocument.id.in_(kept_docs or [-1]))
-    )
-    if drop_docs:
-        doc_q = doc_q.filter(~DBDocument.id.in_(drop_docs))
-    documents = doc_q.scalar() or 0
-
-    ev_q = db.query(func.count(func.distinct(DBEvent.id))).filter(
-        (DBEvent.id.in_(db.query(DBEventPerson.event_id).filter(
-            DBEventPerson.person_id.in_(bearers("events")))))
-        | (DBEvent.id.in_(kept_events or [-1]))
-    )
-    if drop_events:
-        ev_q = ev_q.filter(~DBEvent.id.in_(drop_events))
-    events = ev_q.scalar() or 0
-
-    notes = db.query(func.count(DBPersonNote.id)).filter(
-        DBPersonNote.person_id.in_(bearers("notes"))
-    ).scalar() or 0
-
-    image_from = list(photo_people) if photo_people is not None else bearers("images")
-    cluster_ids = db.query(DBCluster.id).filter(
-        DBCluster.person_id.in_(image_from or [-1]), DBCluster.label != -1
-    )
-    images = db.query(func.count(func.distinct(DBFace.image_id))).filter(
-        DBFace.cluster_id.in_(cluster_ids)
-    ).scalar() or 0
+    documents = events = notes = images = 0
+    if on("include_documents"):
+        who = bearers("documents")
+        ids = {i for i, pid in db.query(DBDocument.id, DBDocument.person_id) if pid in who}
+        ids |= {i for i, pid in db.query(DBDocumentPerson.document_id, DBDocumentPerson.person_id)
+                if pid in who}
+        documents = travels("documents", ids, held.documents)
+    if on("include_events"):
+        who = bearers("events")
+        ids = {i for i, pid in db.query(DBEventPerson.event_id, DBEventPerson.person_id) if pid in who}
+        events = travels("events", ids, held.events)
+    if on("include_notes"):
+        who = bearers("notes")
+        left_out = held.notes | set(exclude.get("notes") or [])
+        notes = sum(1 for i, pid in db.query(DBPersonNote.id, DBPersonNote.person_id)
+                    if pid in who and i not in left_out)
+    if on("include_images"):
+        who = photo_people if photo_people is not None else bearers("images")
+        clusters = {i for i, pid in db.query(DBCluster.id, DBCluster.person_id).filter(
+            DBCluster.label != -1) if pid in who} - held.clusters
+        ids = {i for i, c in db.query(DBFace.image_id, DBFace.cluster_id) if c in clusters}
+        images = travels("images", ids, held.images)
 
     return {
-        "persons": len(selected),
-        "redacted": len(selected) - len(effective),
-        "relations": relations,
+        "persons": len(travelling),
+        "placeholders": len(placeholders),
+        "redacted": len(open_people - effective),
+        "relations": sum(1 for a, b in pairs if a in travelling and b in travelling),
         "documents": documents,
         "events": events,
         "notes": notes,
         "images": images,
+    }
+
+
+def _share_export_options(resolved: dict, options: dict) -> dict:
+    """What `build_export_db` is told for a resolved profile.
+
+    One place, so the archive and the list of its contents are built alike.
+    """
+    return {
+        "include_genealogy": True,
+        "person_ids": resolved["person_ids"],
+        "include_faceless": bool(options.get("include_faceless", True)),
+        "include_notes": bool(options.get("include_notes", True)),
+        "include_sources": bool(options.get("include_sources", True)),
+        "include_events": bool(options.get("include_events", True)),
+        "include_documents": bool(options.get("include_documents", True)),
+        "include_images": bool(options.get("include_images", True)),
+        "include_scans": False,                     # scans never travel in a share
+        "redact_person_ids": resolved["redact_ids"],
+        "strip_content": resolved["strips"],
+        "photo_person_ids": resolved["photo_person_ids"],
+        "records": resolved["records"],
+        "left_out": resolved["pulled_left_out"],
     }
 
 
@@ -526,9 +630,43 @@ def preview_share_rules(body: ShareRulesPreview, db: Session = Depends(get_db)):
     """Resolve a rule set without saving it, so the editor can answer as it is typed."""
     return _share_resolve(
         db, body.rules,
+        body.options if body.options is not None else
         {"living_policy": body.living_policy, "lifespan_years": body.lifespan_years,
          "photo_kinship": body.photo_kinship},
     )
+
+
+@app.post("/api/share-profiles/contents")
+def share_contents(body: ShareContentsRequest, db: Session = Depends(get_db)):
+    """List exactly what an archive of these rules would hold.
+
+    Builds the same filtered database the export ships and reads it, so what is
+    listed here is what would travel. Slower than the preview, for the same
+    reason.
+    """
+    project_id = project_manager.active_id
+    if not project_id:
+        raise HTTPException(404, "No active project")
+    resolved = _share_resolve(db, body.rules, body.options)
+    source_db = PROJECTS_DIR / project_id / "photo_organizer.db"
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        filtered = Path(tmpdir) / "contents.db"
+        export_utils.build_export_db(
+            source_db, filtered, None, hash_missing=False,
+            **_share_export_options(resolved, body.options))
+        contents = share_contents_reader.describe(source_db, filtered)
+        contents["splits_tree"] = share_contents_reader.tree_splits(
+            source_db, filtered, set(resolved["person_ids"]), _share_left_out(db, body.rules, resolved))
+    contents["pulled"] = _pulled_items(db, body.options)
+    return _mark_redacted(contents, resolved)
+
+
+def _mark_redacted(contents: dict, resolved: dict) -> dict:
+    contents["counts"]["redacted"] = resolved["counts"]["redacted"]
+    redacted = set(resolved["redact_ids"])
+    for person in contents["people"]:
+        person["redacted"] = person["id"] in redacted and not person["is_placeholder"]
+    return contents
 
 
 @app.get("/api/share-profiles/{profile_id}/export")
@@ -582,19 +720,8 @@ def export_share_profile(profile_id: int, db: Session = Depends(get_db)):
     return StreamingResponse(
         export_utils.stream_project_zip(
             project_dir / "photo_organizer.db", project_info, None,
-            True, resolved["person_ids"],
-            bool(options.get("include_faceless", True)),
-            bool(options.get("include_notes", True)),
-            bool(options.get("include_sources", True)),
-            bool(options.get("include_events", True)),
-            bool(options.get("include_documents", True)),
-            bool(options.get("include_images", True)),
-            False,                                  # scans never travel in a share
-            resolved["redact_ids"],
-            resolved["strips"],
-            resolved["photo_person_ids"],
-            resolved["records"],
-            share_info,
+            **_share_export_options(resolved, options),
+            share_info=share_info,
         ),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
@@ -693,6 +820,11 @@ async def gedcom_import_preview(file: UploadFile = File(...)):
     }
 
 
+# Imports run inside their request, where nothing else could tell that one is under way: the
+# launcher asks before it quits with its window. One entry per import, added and removed whole.
+imports_running: list[str] = []
+
+
 @app.post("/api/import/gedcom/confirm")
 def gedcom_import_confirm(body: dict):
     """
@@ -717,6 +849,7 @@ def gedcom_import_confirm(body: dict):
     db_path     = project_dir / "photo_organizer.db"
     docs_dir    = project_dir / "documents"
 
+    imports_running.append(token)
     try:
         stats, rollback = gi.execute_import(
             parsed    = session['parsed'],
@@ -729,6 +862,8 @@ def gedcom_import_confirm(body: dict):
         gi.store_rollback(db_path, rollback)
     except Exception as e:
         raise HTTPException(500, f"Import failed: {e}")
+    finally:
+        imports_running.remove(token)
 
     gi.clear_session(token)
     return {**stats, 'rollback_available': True}
@@ -746,7 +881,10 @@ def gedcom_rollback():
     db_path     = project_dir / "photo_organizer.db"
     docs_dir    = project_dir / "documents"
 
-    deleted = gi.execute_rollback(db_path, docs_dir)
+    try:
+        deleted = gi.execute_rollback(db_path, docs_dir)
+    except gi.RollbackBlocked as error:
+        raise HTTPException(409, str(error)) from error
     if deleted is None:
         raise HTTPException(400, "No rollback available (expired or not yet imported)")
 
@@ -856,6 +994,7 @@ def merge_confirm(body: dict):
     db_path     = project_dir / "photo_organizer.db"
     docs_dir    = project_dir / "documents"
 
+    imports_running.append(token)
     try:
         stats, rollback = mi.execute_merge(
             incoming_data = session['incoming_data'],
@@ -869,6 +1008,8 @@ def merge_confirm(body: dict):
     except Exception as e:
         import traceback; traceback.print_exc()
         raise HTTPException(500, f"Merge failed: {e}")
+    finally:
+        imports_running.remove(token)
 
     gi.clear_session(token)
     return {**stats, 'rollback_available': True}
@@ -1151,7 +1292,7 @@ def _unavailable_root_ids(db: Session) -> set[int]:
 
 
 def _image_dict(img: DBImage, face_count: int, first_face_id: int | None,
-                unavailable_roots: set[int]) -> dict:
+                unavailable_roots: set[int], person_ids: list[int]) -> dict:
     """One gallery image, as the list and the detail endpoint return it.
     `unavailable`: its library root's folder is not reachable here."""
     return {
@@ -1166,11 +1307,27 @@ def _image_dict(img: DBImage, face_count: int, first_face_id: int | None,
         "meta_json": img.meta_json,
         "face_count": face_count,
         "first_face_id": first_face_id,
+        "person_ids": person_ids,
         "is_private": bool(img.is_private),
         "missing": img.missing_since is not None,
         "missing_since": img.missing_since.isoformat() if img.missing_since else None,
         "unavailable": img.root_id in unavailable_roots,
     }
+
+
+def _persons_on_images(db: Session, image_ids: list[int]) -> dict[int, list[int]]:
+    """The named people on each image, through its faces and their clusters."""
+    found: dict[int, list[int]] = {}
+    rows = (
+        db.query(DBFace.image_id, DBCluster.person_id)
+        .join(DBCluster, DBFace.cluster_id == DBCluster.id)
+        .filter(DBFace.image_id.in_(image_ids), DBCluster.person_id.isnot(None))
+        .distinct()
+        .order_by(DBFace.image_id, DBCluster.person_id)
+    )
+    for image_id, person_id in rows:
+        found.setdefault(image_id, []).append(person_id)
+    return found
 
 
 @app.get("/api/images")
@@ -1272,9 +1429,11 @@ def list_images(
             .group_by(DBFace.image_id)
             .all()
         )
+        person_ids = _persons_on_images(db, image_ids)
     else:
         face_counts = {}
         first_face_ids = {}
+        person_ids = {}
 
     return {
         "total": total,
@@ -1289,7 +1448,7 @@ def list_images(
         "private_count": private_count,
         "missing_count": missing_count,
         "items": [
-            _image_dict(img, face_counts.get(img.id, 0), first_face_ids.get(img.id), unavailable)
+            _image_dict(img, face_counts.get(img.id, 0), first_face_ids.get(img.id), unavailable, person_ids.get(img.id, []))
             for img in items
         ],
     }
@@ -1416,7 +1575,8 @@ def get_image(image_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Image not found")
     face_count = db.query(func.count(DBFace.id)).filter(DBFace.image_id == image_id).scalar() or 0
     first_face = db.query(DBFace.id).filter(DBFace.image_id == image_id).order_by(DBFace.id).first()
-    return _image_dict(img, face_count, first_face[0] if first_face else None, _unavailable_root_ids(db))
+    return _image_dict(img, face_count, first_face[0] if first_face else None, _unavailable_root_ids(db),
+                       _persons_on_images(db, [image_id]).get(image_id, []))
 
 
 @app.delete("/api/images/{image_id}")
@@ -1474,21 +1634,24 @@ def view_image(image_id: int, max_size: int = 1200, db: Session = Depends(get_db
     img_rec = db.get(DBImage, image_id)
     if not img_rec:
         raise HTTPException(404, "Image not found")
-    p = Path(img_rec.path)
+    p = open_project.image_file(img_rec.path)
     if not p.exists():
         raise HTTPException(404, "File not found on disk")
 
-    bgr = load_image_bgr(p)
-    if bgr is None:
-        raise HTTPException(500, "Cannot load image")
+    def fitted() -> bytes:
+        bgr = load_image_bgr(p)
+        if bgr is None:
+            raise HTTPException(500, "Cannot load image")
 
-    h, w = bgr.shape[:2]
-    if max(h, w) > max_size:
-        scale = max_size / max(h, w)
-        bgr = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+        h, w = bgr.shape[:2]
+        if max(h, w) > max_size:
+            scale = max_size / max(h, w)
+            bgr = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
 
-    _, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 88])
-    return Response(content=bytes(buf), media_type="image/jpeg")
+        _, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        return bytes(buf)
+
+    return Response(content=open_project.kept(p, f"view-{max_size}", fitted), media_type="image/jpeg")
 
 
 @app.get("/api/images/{image_id}/file")
@@ -1496,7 +1659,7 @@ def get_image_file(image_id: int, db: Session = Depends(get_db)):
     img = db.get(DBImage, image_id)
     if not img:
         raise HTTPException(404, "Image not found")
-    p = Path(img.path)
+    p = open_project.image_file(img.path)
     if not p.exists():
         raise HTTPException(404, "File not found on disk")
     return FileResponse(str(p))
@@ -1696,21 +1859,40 @@ def batch_delete_clusters(body: dict, db: Session = Depends(get_db)):
     return {"ok": True, "count": len(clusters)}
 
 
-@app.post("/api/clusters")
-def create_cluster(req: CreateClusterRequest, db: Session = Depends(get_db)):
-    max_label = db.query(func.max(DBCluster.label)).scalar() or -1
-    new_label = max(int(max_label) + 1, 0)
+# The helpers named `_new_…`, `_change_…` and `_assign_…` do what an endpoint does up to its
+# commit. Accepting a contribution from the hub strings several of them into one transaction.
 
-    cluster = DBCluster(label=new_label)
+def _assign_faces(db: Session, face_ids: list[int], cluster_id: int) -> None:
+    db.execute(
+        sql_update(DBFace)
+        .where(DBFace.id.in_(face_ids))
+        .values(cluster_id=cluster_id, manually_assigned=True)
+    )
+
+
+def _new_cluster(db: Session, face_ids: list[int]) -> DBCluster:
+    max_label = db.query(func.max(DBCluster.label)).scalar() or -1
+    cluster = DBCluster(label=max(int(max_label) + 1, 0))
     db.add(cluster)
     db.flush()
+    if face_ids:
+        _assign_faces(db, face_ids, cluster.id)
+    return cluster
 
-    if req.face_ids:
-        db.execute(
-            sql_update(DBFace)
-            .where(DBFace.id.in_(req.face_ids))
-            .values(cluster_id=cluster.id, manually_assigned=True)
-        )
+
+def _name_face(db: Session, face_id: int, person_id: int) -> None:
+    """Put one face with a person, not the whole cluster it is in."""
+    cluster = (db.query(DBCluster).filter(DBCluster.person_id == person_id, DBCluster.label != -1)
+               .order_by(DBCluster.id).first())
+    if cluster:
+        _assign_faces(db, [face_id], cluster.id)
+    else:
+        _new_cluster(db, [face_id]).person_id = person_id
+
+
+@app.post("/api/clusters")
+def create_cluster(req: CreateClusterRequest, db: Session = Depends(get_db)):
+    cluster = _new_cluster(db, req.face_ids or [])
 
     person_name = None
     if req.person_name and req.person_name.strip():
@@ -1726,7 +1908,7 @@ def create_cluster(req: CreateClusterRequest, db: Session = Depends(get_db)):
     return {
         "ok": True,
         "cluster_id": cluster.id,
-        "label": new_label,
+        "label": cluster.label,
         "person_id": cluster.person_id,
         "person_name": person_name,
     }
@@ -1812,11 +1994,7 @@ def batch_assign_faces(req: BatchFaceAssignRequest, db: Session = Depends(get_db
     target = db.get(DBCluster, req.cluster_id)
     if not target:
         raise HTTPException(404, "Target cluster not found")
-    db.execute(
-        sql_update(DBFace)
-        .where(DBFace.id.in_(req.face_ids))
-        .values(cluster_id=req.cluster_id, manually_assigned=True)
-    )
+    _assign_faces(db, req.face_ids, req.cluster_id)
     db.commit()
     _purge_empty_named_clusters(db)
     return {"ok": True, "count": len(req.face_ids)}
@@ -2213,6 +2391,8 @@ def _person_dict(p: "DBPerson", db: Session) -> dict:
         "education": p.education,
         "notes": p.notes,
         "hidden_auto_events": json.loads(p.hidden_auto_events) if p.hidden_auto_events else [],
+        "is_private": bool(p.is_private),
+        "is_placeholder": bool(p.is_placeholder),
         "thumbnail_face_id": thumb_id,
         "face_count": face_count,
         "clusters": linked_clusters,
@@ -2378,6 +2558,8 @@ def _citation_dict(c: "DBCitation") -> dict:
 
 
 def _docs_dir() -> Path:
+    if project := open_project.current():
+        return project.documents
     pid = project_manager.active_id
     if not pid:
         raise HTTPException(404, "No active project")
@@ -2387,9 +2569,16 @@ def _docs_dir() -> Path:
 
 
 @app.get("/api/persons")
-def list_persons(db: Session = Depends(get_db)):
-    persons = db.query(DBPerson).order_by(DBPerson.name).all()
-    return [_person_dict(p, db) for p in persons]
+def list_persons(
+    offset: int = Query(default=0, ge=0),
+    limit: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+):
+    """Everybody by name. The app asks for all at once, a phone on the hub for a page."""
+    persons = db.query(DBPerson).order_by(DBPerson.name, DBPerson.id)
+    if offset or limit is not None:
+        persons = persons.offset(offset).limit(limit)
+    return [_person_dict(p, db) for p in persons.all()]
 
 
 _PERSON_FIELDS = [
@@ -2458,30 +2647,34 @@ def _derive_display_name(title: str | None, last_name: str | None, first_name: s
     return ' '.join(parts) or None
 
 
-@app.post("/api/persons", status_code=201)
-def create_person(body: dict, db: Session = Depends(get_db)):
+def _new_person(db: Session, body: dict) -> DBPerson:
     derived = _derive_display_name(body.get("title"), body.get("last_name"), body.get("first_name"))
     name = derived or (body.get("name") or "").strip()
     if not name:
         raise HTTPException(400, "name required")
     p = DBPerson(name=name, **{f: body.get(f) for f in _PERSON_FIELDS if f in body})
     db.add(p)
+    db.flush()
+    return p
+
+
+@app.post("/api/persons", status_code=201)
+def create_person(body: dict, db: Session = Depends(get_db)):
+    p = _new_person(db, body)
     db.commit()
     db.refresh(p)
     return _person_dict(p, db)
 
 
-@app.patch("/api/persons/{person_id}")
-def update_person(person_id: int, body: dict, db: Session = Depends(get_db)):
-    p = db.get(DBPerson, person_id)
-    if not p:
-        raise HTTPException(404, "Person not found")
+def _change_person(p: DBPerson, body: dict) -> None:
     for f in _PERSON_FIELDS:
         if f in body:
             val = body[f]
             if f == "hidden_auto_events" and isinstance(val, list):
                 val = json.dumps(val)
             setattr(p, f, val)
+    if body.get("is_private") is not None:
+        p.is_private = bool(body["is_private"])
     # Auto-derive display name from name parts when any part is provided
     name_parts_in_body = any(k in body for k in ("title", "last_name", "first_name", "middle_name"))
     if name_parts_in_body:
@@ -2494,6 +2687,16 @@ def update_person(person_id: int, body: dict, db: Session = Depends(get_db)):
     for prefix in ("birth", "death", "christening", "burial"):
         if f"{prefix}_date" in body:
             setattr(p, f"{prefix}_year", _year_from_date(getattr(p, f"{prefix}_date")))
+
+
+@app.patch("/api/persons/{person_id}")
+def update_person(person_id: int, body: dict, db: Session = Depends(get_db)):
+    p = db.get(DBPerson, person_id)
+    if not p:
+        raise HTTPException(404, "Person not found")
+    if p.is_placeholder:
+        raise HTTPException(422, "A \"?\" cannot be edited")
+    _change_person(p, body)
     db.commit()
     return _person_dict(p, db)
 
@@ -2507,6 +2710,9 @@ def merge_persons(source_id: int, target_id: int, db: Session = Depends(get_db))
         raise HTTPException(404, "Person not found")
     if source_id == target_id:
         raise HTTPException(400, "Cannot merge a person into themselves")
+    if src.is_placeholder or tgt.is_placeholder:
+        # A "?" stands for somebody whose details another owner holds back, and nothing written on it is shown.
+        raise HTTPException(422, "A \"?\" cannot be merged")
 
     # 1. Fill missing biographical fields on target from source
     bio_fields = [
@@ -2588,6 +2794,17 @@ def merge_persons(source_id: int, target_id: int, db: Session = Depends(get_db))
             )
             existing_rel_keys.add(key)
 
+    # A later pull of somebody else's branch still finds them. Whoever stays decides
+    # whether the person counts as pulled.
+    db.execute(text(
+        "UPDATE hub_links SET local_id = :to, is_pulled = EXISTS (SELECT 1 FROM hub_links h "
+        "WHERE h.kind = 'persons' AND h.local_id = :to AND h.is_pulled = 1) "
+        "WHERE kind = 'persons' AND local_id = :from"), {"to": tgt.stable_id, "from": src.stable_id})
+
+    # A merge must not turn a private person into one that is shared.
+    if src.is_private:
+        tgt.is_private = True
+
     db.expire(src)  # clear ORM's in-memory relation collections so cascade sees nothing to delete
 
     # 4. Transfer event_persons (avoid duplicate person in same event)
@@ -2623,9 +2840,19 @@ def merge_persons(source_id: int, target_id: int, db: Session = Depends(get_db))
     db.execute(text("DELETE FROM document_persons WHERE person_id = :sid"), {"sid": source_id})
 
     # 6. Delete source (event_persons already transferred; relations already transferred)
+    # The session does not flush by itself, and the moved ones would still stand under the source.
+    db.flush()
     db.execute(text("DELETE FROM event_persons WHERE person_id = :sid"), {"sid": source_id})
     db.delete(src)
+    for profile in db.query(DBShareProfile).all():
+        # Whoever was left out of an archive stays out of it under the other number.
+        for column in ("rules_json", "options_json"):
+            stored = _json_or(getattr(profile, column), {})
+            if (renamed := share_filter.replace_person(stored, source_id, target_id)) != stored:
+                setattr(profile, column, json.dumps(renamed, ensure_ascii=False))
     db.commit()
+    if open_project.current() is None and project_manager.get_default_proband() == source_id:
+        project_manager.set_default_proband(project_manager.active_id, target_id)
 
     # Sync derived year fields on target
     for prefix in ("birth", "death", "christening", "burial"):
@@ -2679,7 +2906,7 @@ def delete_person(person_id: int, db: Session = Depends(get_db)):
         if heir:
             doc.person_id = heir.person_id
         else:
-            (docs_dir / doc.stored_name).unlink(missing_ok=True)
+            open_project.remove_file(docs_dir / doc.stored_name)
     db.flush()
     db.expire(p, ["documents"])   # re-read the collection so handed-over docs aren't cascaded
 
@@ -2699,21 +2926,20 @@ def delete_person(person_id: int, db: Session = Depends(get_db)):
     # statement — which is what turned every person delete into a 500 as soon as
     # one participant-less event with photos existed anywhere in the project.
     if event_ids:
-        with db.bind.connect() as conn:
-            orphaned = {"ids": event_ids}
-            conn.execute(text(
-                "DELETE FROM event_images WHERE event_id IN :ids "
-                "AND event_id NOT IN (SELECT event_id FROM event_persons)"
-            ).bindparams(bindparam("ids", expanding=True)), orphaned)
-            conn.execute(text(
-                "DELETE FROM event_description_citations WHERE event_id IN :ids "
-                "AND event_id NOT IN (SELECT event_id FROM event_persons)"
-            ).bindparams(bindparam("ids", expanding=True)), orphaned)
-            conn.execute(text(
-                "DELETE FROM events WHERE id IN :ids "
-                "AND id NOT IN (SELECT event_id FROM event_persons)"
-            ).bindparams(bindparam("ids", expanding=True)), orphaned)
-            conn.commit()
+        orphaned = {"ids": event_ids}
+        db.execute(text(
+            "DELETE FROM event_images WHERE event_id IN :ids "
+            "AND event_id NOT IN (SELECT event_id FROM event_persons)"
+        ).bindparams(bindparam("ids", expanding=True)), orphaned)
+        db.execute(text(
+            "DELETE FROM event_description_citations WHERE event_id IN :ids "
+            "AND event_id NOT IN (SELECT event_id FROM event_persons)"
+        ).bindparams(bindparam("ids", expanding=True)), orphaned)
+        db.execute(text(
+            "DELETE FROM events WHERE id IN :ids "
+            "AND id NOT IN (SELECT event_id FROM event_persons)"
+        ).bindparams(bindparam("ids", expanding=True)), orphaned)
+        db.commit()
     return {"ok": True}
 
 
@@ -2724,8 +2950,8 @@ def list_relations(db: Session = Depends(get_db)):
     return [_rel_dict(r) for r in db.query(DBRelation).all()]
 
 
-@app.post("/api/relations", status_code=201)
-def create_relation(body: dict, db: Session = Depends(get_db)):
+def _new_relation(db: Session, body: dict) -> DBRelation:
+    """The new relation, or the one that says the same already."""
     rel_type = body.get("type")
     if rel_type not in ("parent", "spouse", "sibling"):
         raise HTTPException(400, "type must be 'parent' or 'spouse'")
@@ -2752,7 +2978,7 @@ def create_relation(body: dict, db: Session = Depends(get_db)):
             DBRelation.person_b_id == b_id,
         ).first()
     if existing:
-        return _rel_dict(existing)
+        return existing
     # Enforce max 2 parents per child
     if rel_type == "parent":
         parent_count = db.query(func.count(DBRelation.id)).filter(
@@ -2773,6 +2999,13 @@ def create_relation(body: dict, db: Session = Depends(get_db)):
 
     r = DBRelation(type=rel_type, person_a_id=a_id, person_b_id=b_id)
     db.add(r)
+    db.flush()
+    return r
+
+
+@app.post("/api/relations", status_code=201)
+def create_relation(body: dict, db: Session = Depends(get_db)):
+    r = _new_relation(db, body)
     db.commit()
     db.refresh(r)
     return _rel_dict(r)
@@ -2827,6 +3060,29 @@ def list_documents(person_id: int, db: Session = Depends(get_db)):
     return [_doc_dict(d) for d in docs]
 
 
+def _new_document(db: Session, stored_name: str, filename: str, mime_type: str | None,
+                  person_ids: list[int], *, title: str | None = None, doc_type: str | None = None,
+                  year: int | None = None, date: str | None = None, description: str | None = None) -> DBDocument:
+    """The row of a file that is in the documents folder already, linked to its people."""
+    doc = DBDocument(
+        person_id=person_ids[0] if person_ids else None,
+        stored_name=stored_name,
+        filename=filename,
+        mime_type=mime_type,
+        title=title or None,
+        doc_type=doc_type or "other",
+        year=year,
+        date=date or None,
+        description=description or None,
+        created_at=datetime.now().isoformat(),
+    )
+    db.add(doc)
+    db.flush()
+    for pid in person_ids:
+        db.add(DBDocumentPerson(document_id=doc.id, person_id=pid))
+    return doc
+
+
 @app.post("/api/documents/upload", status_code=201)
 async def upload_document(
     files: list[UploadFile] = File(...),
@@ -2858,20 +3114,8 @@ async def upload_document(
     stored_name = f"{uuid.uuid4().hex}{ext}"
     (docs_dir / stored_name).write_bytes(await primary.read())
     mime = primary.content_type or mimetypes.guess_type(primary.filename or "")[0]
-    doc = DBDocument(
-        person_id=pids[0] if pids else None,
-        stored_name=stored_name,
-        filename=primary.filename or stored_name,
-        mime_type=mime,
-        title=title or None,
-        doc_type=doc_type or "other",
-        year=year,
-        date=date or None,
-        description=description or None,
-        created_at=datetime.now().isoformat(),
-    )
-    db.add(doc)
-    db.flush()
+    doc = _new_document(db, stored_name, primary.filename or stored_name, mime, pids, title=title,
+                        doc_type=doc_type, year=year, date=date, description=description)
 
     for i, f in enumerate(files[1:]):
         f_ext = Path(f.filename or "file").suffix or ""
@@ -2885,10 +3129,6 @@ async def upload_document(
             mime_type=f_mime,
             sort_order=i,
         ))
-
-    # Also insert into junction table
-    for pid in pids:
-        db.add(DBDocumentPerson(document_id=doc.id, person_id=pid))
     db.commit()
     db.refresh(doc)
     return _doc_dict(doc)
@@ -2957,8 +3197,8 @@ def _slug_filename(title: str | None) -> str:
     return f"{safe or 'document'}.md"
 
 
-@app.post("/api/documents/text", status_code=201)
-def create_text_document(body: TextDocumentCreate, db: Session = Depends(get_db)):
+def _new_text_document(db: Session, body: TextDocumentCreate) -> DBDocument:
+    """Writes the body's file at once; the caller removes it if the commit does not happen."""
     # No person is a valid state: a chronicle or a research memo can be written
     # before anyone in it has a record, and @ mentions link people as they go.
     person_ids = [pid for pid in dict.fromkeys(body.person_ids)]
@@ -2968,8 +3208,7 @@ def create_text_document(body: TextDocumentCreate, db: Session = Depends(get_db)
             raise HTTPException(404, "Person not found")
 
     docs_dir = _docs_dir()
-    stored_name = f"{uuid.uuid4().hex}.md"
-    (docs_dir / stored_name).write_text(body.content or "", encoding="utf-8")
+    stored_name = open_project.write_text(docs_dir / f"{uuid.uuid4().hex}.md", body.content or "")
 
     year = body.year
     if not year and body.date:
@@ -2995,6 +3234,12 @@ def create_text_document(body: TextDocumentCreate, db: Session = Depends(get_db)
     db.flush()
     for pid in person_ids:
         db.add(DBDocumentPerson(document_id=doc.id, person_id=pid))
+    return doc
+
+
+@app.post("/api/documents/text", status_code=201)
+def create_text_document(body: TextDocumentCreate, db: Session = Depends(get_db)):
+    doc = _new_text_document(db, body)
     db.commit()
     db.refresh(doc)
     return _doc_dict(doc)
@@ -3019,7 +3264,7 @@ def update_text_document_body(doc_id: int, body: TextDocumentBody, db: Session =
         raise HTTPException(404, "Document not found")
     if not d.is_text:
         raise HTTPException(400, "Not a text document")
-    _text_doc_path(d).write_text(body.content or "", encoding="utf-8")
+    d.stored_name = open_project.write_text(_text_doc_path(d), body.content or "")
     # Keep the on-disk name in step with the title so exported ZIPs stay readable.
     d.filename = _slug_filename(d.title)
     db.commit()
@@ -3086,16 +3331,10 @@ def delete_document_description_citation(citation_id: int, db: Session = Depends
     return {"ok": True}
 
 
-@app.post("/api/documents/{doc_id}/images", status_code=201)
-def attach_document_image(doc_id: int, body: DocumentImageAdd, db: Session = Depends(get_db)):
-    d = db.get(DBDocument, doc_id)
-    if not d:
-        raise HTTPException(404, "Document not found")
-    if not db.get(DBImage, body.image_id):
-        raise HTTPException(404, "Image not found")
+def _new_document_image(db: Session, doc_id: int, image_id: int, caption: str | None = None) -> None:
     existing = (
         db.query(DBDocumentImage)
-        .filter_by(document_id=doc_id, image_id=body.image_id)
+        .filter_by(document_id=doc_id, image_id=image_id)
         .first()
     )
     if not existing:
@@ -3105,11 +3344,21 @@ def attach_document_image(doc_id: int, body: DocumentImageAdd, db: Session = Dep
             .scalar()
         ) or 0
         db.add(DBDocumentImage(
-            document_id=doc_id, image_id=body.image_id,
-            caption=body.caption, sort_order=max_order + 1,
+            document_id=doc_id, image_id=image_id,
+            caption=caption, sort_order=max_order + 1,
         ))
-        db.commit()
-        db.refresh(d)
+
+
+@app.post("/api/documents/{doc_id}/images", status_code=201)
+def attach_document_image(doc_id: int, body: DocumentImageAdd, db: Session = Depends(get_db)):
+    d = db.get(DBDocument, doc_id)
+    if not d:
+        raise HTTPException(404, "Document not found")
+    if not db.get(DBImage, body.image_id):
+        raise HTTPException(404, "Image not found")
+    _new_document_image(db, doc_id, body.image_id, body.caption)
+    db.commit()
+    db.refresh(d)
     return _doc_dict(d)
 
 
@@ -3242,7 +3491,7 @@ def delete_document_primary_file(doc_id: int, db: Session = Depends(get_db)):
     db.commit()
     # Only once the row no longer points at it: a failed commit that had
     # already unlinked the bytes would leave a document with no file.
-    (_docs_dir() / old_stored).unlink(missing_ok=True)
+    open_project.remove_file(_docs_dir() / old_stored)
     db.refresh(d)
     return _doc_dict(d)
 
@@ -3347,10 +3596,7 @@ def delete_document_file(doc_id: int, file_id: int, db: Session = Depends(get_db
     f = db.get(DBDocumentFile, file_id)
     if not f or f.document_id != doc_id:
         raise HTTPException(404, "File not found")
-    docs_dir = _docs_dir()
-    path = docs_dir / f.stored_name
-    if path.exists():
-        path.unlink(missing_ok=True)
+    open_project.remove_file(_docs_dir() / f.stored_name)
     db.delete(f)
     db.commit()
     d = db.get(DBDocument, doc_id)
@@ -3366,13 +3612,9 @@ def bulk_delete_documents(body: dict, db: Session = Depends(get_db)):
     docs = db.query(DBDocument).filter(DBDocument.id.in_(document_ids)).all()
     count = len(docs)
     for d in docs:
-        path = docs_dir / d.stored_name
-        if path.exists():
-            path.unlink(missing_ok=True)
+        open_project.remove_file(docs_dir / d.stored_name)
         for f in d.extra_files:
-            f_path = docs_dir / f.stored_name
-            if f_path.exists():
-                f_path.unlink(missing_ok=True)
+            open_project.remove_file(docs_dir / f.stored_name)
         db.delete(d)
     db.commit()
     return {"ok": True, "count": count}
@@ -3384,15 +3626,11 @@ def delete_document(doc_id: int, db: Session = Depends(get_db)):
     if not d:
         raise HTTPException(404, "Document not found")
     docs_dir = _docs_dir()
-    path = docs_dir / d.stored_name
-    if path.exists():
-        path.unlink(missing_ok=True)
+    open_project.remove_file(docs_dir / d.stored_name)
     # The ORM cascade removes the document_files rows; their bytes on disk are
     # not something the cascade knows about, same as the primary file above.
     for f in d.extra_files:
-        f_path = docs_dir / f.stored_name
-        if f_path.exists():
-            f_path.unlink(missing_ok=True)
+        open_project.remove_file(docs_dir / f.stored_name)
     db.delete(d)
     db.commit()
     return {"ok": True}
@@ -3795,11 +4033,7 @@ def list_notes(person_id: int, db: Session = Depends(get_db)):
     return [_note_dict(n) for n in notes]
 
 
-@app.post("/api/persons/{person_id}/notes", status_code=201)
-def create_note(person_id: int, body: NoteCreate, db: Session = Depends(get_db)):
-    p = db.get(DBPerson, person_id)
-    if not p:
-        raise HTTPException(404, "Person not found")
+def _new_note(db: Session, person_id: int, body: NoteCreate) -> DBPersonNote:
     now = datetime.now().isoformat()
     n = DBPersonNote(
         person_id=person_id,
@@ -3810,6 +4044,15 @@ def create_note(person_id: int, body: NoteCreate, db: Session = Depends(get_db))
         updated_at=now,
     )
     db.add(n)
+    db.flush()
+    return n
+
+
+@app.post("/api/persons/{person_id}/notes", status_code=201)
+def create_note(person_id: int, body: NoteCreate, db: Session = Depends(get_db)):
+    if not db.get(DBPerson, person_id):
+        raise HTTPException(404, "Person not found")
+    n = _new_note(db, person_id, body)
     db.commit()
     db.refresh(n)
     return _note_dict(n)
@@ -4011,15 +4254,20 @@ def face_thumbnail(face_id: int, size: int = 160, db: Session = Depends(get_db))
     face = db.get(DBFace, face_id)
     if not face:
         raise HTTPException(404, "Face not found")
-    p = Path(face.image.path)
+    p = open_project.image_file(face.image.path)
     if not p.exists():
         raise HTTPException(404, "Source image no longer on disk")
-    img = load_image_bgr(p)
-    if img is None:
-        raise HTTPException(404, "Cannot load source image")
-    thumb = crop_thumbnail(img, np.array(json.loads(face.bbox_json)), size)
-    _, buf = cv2.imencode(".jpg", thumb)
-    return Response(content=bytes(buf), media_type="image/jpeg")
+    box = json.loads(face.bbox_json)
+
+    def cut() -> bytes:
+        img = load_image_bgr(p)
+        if img is None:
+            raise HTTPException(404, "Cannot load source image")
+        _, buf = cv2.imencode(".jpg", crop_thumbnail(img, np.array(box), size))
+        return bytes(buf)
+
+    return Response(content=open_project.kept(p, f"face-{size}-" + "-".join(str(int(v)) for v in box), cut),
+                    media_type="image/jpeg")
 
 
 # ── Events ────────────────────────────────────────────────────────────────────
@@ -4363,6 +4611,754 @@ def list_field_values(db: Session = Depends(get_db)):
     return field_values_mod.collect_field_values(db)
 
 
+# ── Family hub ────────────────────────────────────────────────────────────────
+#
+# Publishing to the hub, its links, and the inbox. The hub itself is `hub/`, a separate
+# program: see README → *Family hub*. What takes time is in `hub_sync.py`.
+
+@app.exception_handler(hub_client.HubError)
+def hub_error(_, error: hub_client.HubError):
+    """`code` lets the page say it in the user's language. With `open_network` it asks for a yes first."""
+    return JSONResponse({"detail": str(error), "code": error.code, "address": getattr(error, "address", None)}, 502)
+
+
+def _hub_project() -> tuple[str, Path]:
+    project_id = project_manager.active_id
+    if not project_id:
+        raise HTTPException(404, "No active project")
+    return project_id, PROJECTS_DIR / project_id
+
+
+def _hub() -> hub_client.Hub:
+    return hub_client.connect(_hub_project()[0])
+
+
+@app.get("/api/hub/status")
+def hub_status(db: Session = Depends(get_db)):
+    """What the header and the screen show without asking the hub."""
+    last = db.query(DBHubPublication).order_by(DBHubPublication.id.desc()).first()
+    return {
+        **hub_client.public_settings(_hub_project()[0]),
+        "waiting": db.query(func.count(DBHubSubmission.id)).filter(DBHubSubmission.status == "new").scalar(),
+        "last_publication": last and {
+            "published_at": last.published_at, "profile_id": last.profile_id,
+            "counts": _json_or(last.counts_json, {})},
+    }
+
+
+@app.put("/api/hub/settings")
+def hub_update_settings(body: HubSettingsUpdate):
+    return hub_client.save_settings(_hub_project()[0], url=body.url, key=body.key)
+
+
+@app.post("/api/hub/connect")
+def hub_connect(body: HubConnect):
+    """Connect with the code of the hub's page, or with an address and a key. Kept only once the hub
+    has answered. A POST with a body, because the code is a key and an address would be logged."""
+    project_id, _ = _hub_project()
+    url, key = hub_client.read_connection(body.code) if body.code.strip() else (body.url, body.key)
+    if body.open_network:
+        hub_client.allow_open_network(url)
+    return hub_client.set_up(project_id, url, key)
+
+
+@app.post("/api/hub/test")
+def hub_test():
+    return {"title": _hub().call("/branch")["title"]}
+
+
+# ── Family hub: publishing
+
+def _hub_selection(db: Session, rules: dict, options: dict) -> tuple[dict, dict]:
+    resolved = _share_resolve(db, rules, options)
+    if not resolved["person_ids"]:
+        raise HTTPException(400, "This profile selects nobody")
+    return resolved, _share_export_options(resolved, options)
+
+
+@app.post("/api/hub/review", status_code=202)
+def hub_review(body: ShareContentsRequest, db: Session = Depends(get_db)):
+    """Start listing the package these rules would make. The answer has the shape of
+    `/api/share-profiles/contents`, plus `hub`: the digest, what could not be packed, and
+    what changed since the last publication."""
+    project_id, project_dir = _hub_project()
+    hub = _hub()
+    resolved, selection = _hub_selection(db, body.rules, body.options)
+    left_out, pulled = _share_left_out(db, body.rules, resolved), _pulled_items(db, body.options)
+    source_db, sessions = project_dir / "photo_organizer.db", project_manager.session_factory
+
+    def work(progress):
+        return {"pulled": pulled} | _mark_redacted(hub_sync.review(
+            sessions, source_db, hub, selection,
+            lambda package_db: share_contents_reader.tree_splits(
+                source_db, package_db, set(resolved["person_ids"]), left_out),
+            progress), resolved)
+
+    job = hub_sync.publishing.start("review", work, replaces=("review",))
+    if job is None:
+        raise HTTPException(409, "A publication is being sent")
+    return {"job": job}
+
+
+@app.post("/api/hub/publish", status_code=202)
+def hub_publish(body: HubPublishRequest, db: Session = Depends(get_db)):
+    """Send the profile's package, if it still is the one with the digest the user saw."""
+    project_id, project_dir = _hub_project()
+    hub = _hub()
+    p = db.get(DBShareProfile, body.profile_id)
+    if not p:
+        raise HTTPException(404, "Profile not found")
+    if not body.digest:
+        raise HTTPException(400, "The package has to be reviewed first")
+    _, selection = _hub_selection(db, _json_or(p.rules_json, {}), _json_or(p.options_json, {}))
+    source_db, sessions, profile_id = project_dir / "photo_organizer.db", project_manager.session_factory, p.id
+    proband = project_manager.get_default_proband(project_id)
+    job = hub_sync.publishing.start("publish", lambda progress: hub_sync.publish(
+        sessions, source_db, hub, selection, profile_id, body.digest, body.first, progress, proband), replaces=("review",))
+    if job is None:
+        raise HTTPException(409, "A publication is being sent")
+    return {"job": job}
+
+
+@app.get("/api/hub/publish/status")
+def hub_publish_status():
+    return hub_sync.publishing.state()
+
+
+# ── Family hub: invitations
+
+@app.get("/api/hub/members")
+def hub_list_members():
+    return _hub().call("/members")
+
+
+@app.post("/api/hub/members", status_code=201)
+def hub_create_member(body: HubMemberCreate):
+    """`link` is shown now and never again: the hub keeps only its hash."""
+    hub = _hub()
+    made = hub.call("/members", {"name": body.name, "can_download": body.can_download})
+    return {**made, "link": made.get("link") or hub.url + made["path"]}
+
+
+@app.delete("/api/hub/members/{member_id}", status_code=204)
+def hub_revoke_member(member_id: str):
+    _hub().call(f"/members/{quote(member_id, safe='')}", method="DELETE")
+    return Response(status_code=204)
+
+
+@app.get("/api/hub/events")
+def hub_list_events():
+    return _hub().call("/events")
+
+
+@app.post("/api/hub/events", status_code=201)
+def hub_create_event(body: HubEventCreate):
+    hub = _hub()
+    made = hub.call("/events", {"name": body.name, "expires_at": body.expires_at})
+    return {**made, "link": made.get("link") or hub.url + made["path"]}
+
+
+@app.delete("/api/hub/events/{link_id}", status_code=204)
+def hub_revoke_event(link_id: str):
+    _hub().call(f"/events/{quote(link_id, safe='')}", method="DELETE")
+    return Response(status_code=204)
+
+
+@app.post("/api/hub/qr")
+def hub_qr(body: HubQrRequest):
+    """An SVG. A POST, because the link is a key and a query string would be logged."""
+    if not body.text or len(body.text) > 500:
+        raise HTTPException(400, "Nothing to encode")
+    svg = io.BytesIO()
+    segno.make(body.text, error="m").save(svg, kind="svg", xmldecl=False, scale=8, border=4, light="#fff")
+    return Response(svg.getvalue(), media_type="image/svg+xml")
+
+
+# ── Family hub: branches of others
+
+@app.get("/api/hub/branches")
+def hub_list_branches(db: Session = Depends(get_db)):
+    from . import gedcom_import as gi
+    project_id, project_dir = _hub_project()
+    pulls = {p.branch_id: p for p in db.query(DBHubPull)}
+    undo = (gi.get_rollback(project_dir / "photo_organizer.db") or {}).get("hub_branch")
+    return [{"id": branch_id, "title": entry["title"], "address": entry["url"],
+             "pulled_at": pulls[branch_id].pulled_at if branch_id in pulls else None,
+             "undoable": branch_id == undo}
+            for branch_id, entry in hub_client.branches(project_id).items()]
+
+
+@app.post("/api/hub/branches", status_code=201)
+def hub_connect_branch(body: HubBranchConnect):
+    project_id, _ = _hub_project()
+    branch = hub_client.read_link(body.code)
+    if body.open_network:
+        hub_client.allow_open_network(branch.url)
+    info = branch.info()
+    title = str(info.get("title") or "")[:200]
+    hub_client.save_branch(project_id, info["id"], {"url": branch.url, "token": branch.token, "title": title})
+    return {"id": info["id"], "title": title}
+
+
+@app.delete("/api/hub/branches/{branch_id}", status_code=204)
+def hub_disconnect_branch(branch_id: str):
+    """What was taken over stays, and so does the memory of where it came from."""
+    hub_client.save_branch(_hub_project()[0], branch_id, None)
+    return Response(status_code=204)
+
+
+def _start_pulling(kind: str, work) -> dict:
+    job = hub_pull.pulling.start(kind, work, replaces=("pull",))
+    if job is None:
+        raise HTTPException(409, "The last choice is still being taken over")
+    return {"job": job}
+
+
+@app.post("/api/hub/branches/{branch_id}/pull", status_code=202)
+def hub_start_pull(branch_id: str):
+    """Download the branch and compare it. Nothing is taken over yet."""
+    project_id, project_dir = _hub_project()
+    branch = hub_client.branch(project_id, branch_id)
+    return _start_pulling("pull", lambda progress: hub_pull.pull(project_id, project_dir, branch, branch_id, progress))
+
+
+@app.get("/api/hub/pull/status")
+def hub_pull_status():
+    return hub_pull.pulling.state()
+
+
+@app.get("/api/hub/pull/{token}/photos/{photo_id}")
+def hub_pull_photo(token: str, photo_id: str):
+    path = hub_pull.thumbnail(token, photo_id)
+    if path is None or not path.is_file():
+        raise HTTPException(404, "Not found")
+    return Response(path.read_bytes(), media_type="image/jpeg")
+
+
+@app.post("/api/hub/pull/apply", status_code=202)
+def hub_apply_pull(body: HubPullApply):
+    """Take over what was chosen. Undone like any merge: `/api/import/gedcom/rollback`."""
+    project_id, project_dir = _hub_project()
+    chosen = body.model_dump(exclude={"token"})
+    try:
+        hub = _hub()
+    except hub_client.HubError:     # a branch needs no hub of one's own
+        hub = None
+    home = hub_home.Tools(hub, project_manager.session_factory, _delete_at_home)
+    return _start_pulling("apply", lambda progress: hub_pull.apply(project_id, project_dir, body.token, chosen, progress, home))
+
+
+# ── Family hub: the live tree and this computer (`hub_home.py`)
+
+@app.get("/api/hub/home")
+def hub_home_state(db: Session = Depends(get_db)):
+    """When this computer and the hub were last compared and settled, for the address that is set now."""
+    from . import gedcom_import as gi
+    _, project_dir = _hub_project()
+    last = (db.query(DBHubPull).filter(DBHubPull.branch_id.startswith(hub_home.key_of("")))
+            .order_by(DBHubPull.pulled_at.desc()).first())
+    undo = (gi.get_rollback(project_dir / "photo_organizer.db") or {}).get("hub_branch") or ""
+    return {"pulled_at": last and last.pulled_at, "undoable": undo.startswith(hub_home.key_of(""))}
+
+
+@app.post("/api/hub/home/compare", status_code=202)
+def hub_compare_home():
+    """Download the live tree and compare it with this project. Nothing is taken or sent yet."""
+    project_id, project_dir = _hub_project()
+    live = hub_client.Live(_hub())
+    return _start_pulling("pull", lambda progress: hub_pull.pull(
+        project_id, project_dir, live, live.info()["id"], progress))
+
+
+def _delete_at_home(db: Session, kind: str, record_id: int) -> None:
+    """The deletions of the app itself, so that whatever hangs on a record is treated the same."""
+    if kind == "persons":       # the app asks to take the photos off somebody first
+        db.query(DBCluster).filter(DBCluster.person_id == record_id).update({"person_id": None})
+        # In the app the events and documents of nobody else go too. Here each is a choice of its own, and
+        # those that were to go are gone by now.
+        db.execute(text("DELETE FROM event_persons WHERE person_id = :pid"), {"pid": record_id})
+        db.execute(text(
+            "UPDATE documents SET person_id = NULL WHERE person_id = :pid AND id NOT IN "
+            "(SELECT document_id FROM document_persons WHERE person_id != :pid)"), {"pid": record_id})
+        db.flush()
+        db.expire_all()
+    {"persons": delete_person, "relations": delete_relation, "images": delete_image, "documents": delete_document,
+     "events": delete_event, "person_notes": delete_note, "sources": delete_source}[kind](record_id, db)
+
+
+# ── Family hub: inbox
+
+@app.post("/api/hub/inbox/fetch", status_code=202)
+def hub_fetch_inbox():
+    _, project_dir = _hub_project()
+    hub, sessions = _hub(), project_manager.session_factory
+    # One that is running already does the same.
+    hub_sync.collecting.start("fetch", lambda progress: hub_sync.collect(sessions, project_dir, hub, progress),
+                              replaces=("settle",))
+    return hub_sync.collecting.state()
+
+
+@app.get("/api/hub/inbox/status")
+def hub_inbox_status():
+    return hub_sync.collecting.state()
+
+
+@app.post("/api/hub/inbox/scan")
+def hub_scan_accepted():
+    """Look for faces on the accepted photos. Asked for, so that a hundred of them make one scan."""
+    folder = _hub_project()[1] / "imported"
+    ok, message = scanner_mod.start_scan(str(folder), project_manager.session_factory)
+    if not ok:
+        raise HTTPException(409, message)
+    return {"ok": True}
+
+
+def _tell_hub() -> None:
+    """Pass a decision on in the background. If it fails, the next fetch does it."""
+    try:
+        hub = _hub()
+    except hub_client.HubError:
+        return
+    sessions = project_manager.session_factory
+    hub_sync.collecting.start("settle", lambda progress: hub_sync.settle(sessions, hub), replaces=("settle",))
+
+
+# A text from outside is shown and kept as text: without these two forms it holds no link,
+# no picture from elsewhere, no HTML, and no mention of a person the sender chose by number.
+def _outside_text(text: str | None) -> str:
+    return re.sub(r"<(?=[A-Za-z/!?])", "< ", re.sub(r"\]\(", "] (", text or "")).strip()
+
+
+_PARTIAL_DATE_RE = re.compile(r"(\d{4})(?:[\s./-]+(\d{1,2})(?:[\s./-]+(\d{1,2}))?)?[\s.]*")
+
+
+def _partial_date(text: str | None) -> str | None:
+    """`1911. 5. 3.` → `1911-05-03`; None for what is not a year, a month or a day."""
+    m = _PARTIAL_DATE_RE.fullmatch((text or "").strip())
+    if not m:
+        return None
+    year, month, day = (int(x) if x else None for x in m.groups())
+    try:
+        datetime(year, month or 1, day or 1)
+    except ValueError:
+        return None
+    return f"{year:04}" + (f"-{month:02}" if month else "") + (f"-{day:02}" if day else "")
+
+
+def _by_stable_id(db: Session, model, stable_id) -> "DBPerson | DBImage | None":
+    return db.query(model).filter(model.stable_id == stable_id).first() if stable_id else None
+
+
+def _contributed_face(db: Session, image: DBImage | None, box) -> DBFace | None:
+    """The face a box on the hub's picture stands for."""
+    if image is None or not isinstance(box, list) or len(box) != 4:
+        return None
+    path = Path(image.path)
+    sha = image.content_hash or (scanner_mod._sha256_file(path) if path.is_file() else None)
+    sizes = sha and hub_package.photo_sizes(path, sha, _hub_project()[1] / hub_sync.CACHE_DIR)
+    if not sizes:
+        return None
+
+    def overlap(face: DBFace) -> float:
+        a, b = hub_package.web_box(json.loads(face.bbox_json), *sizes), box
+        both = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+        either = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both
+        return both / either if either > 0 else 0
+
+    # Exact for the photo that was published; close is enough after a new scan.
+    best = max(image.faces, key=overlap, default=None)
+    return best if best is not None and overlap(best) >= 0.5 else None
+
+
+def _people_on_photo(image: DBImage | None) -> list[int]:
+    """Named people, private ones last: the first becomes the owner of a document, and a
+    private person's own documents never travel."""
+    people = {f.cluster.person for f in image.faces if f.cluster and f.cluster.person} if image else set()
+    return [p.id for p in sorted(people, key=lambda p: (bool(p.is_private), p.id))]
+
+
+_HUB_PERSON_FIELDS = ("last_name", "first_name", "nickname", "birth_date", "birth_place",
+                      "death_date", "death_place", "occupation")
+
+
+def _present_value(p: DBPerson, field: str) -> str:
+    """What the relatives' page shows for a field, so it can be compared with `seen`."""
+    value = getattr(p, field)
+    if value in (None, "") and field in ("birth_date", "death_date"):
+        value = getattr(p, field.replace("_date", "_year"))
+    return "" if value is None else str(value).strip()
+
+
+def _photo_with(db: Session, content_hash: str) -> DBImage | None:
+    """The photo of this content, if possible one whose file is there."""
+    rows = db.query(DBImage).filter(DBImage.content_hash == content_hash).order_by(DBImage.id).all()
+    return next((r for r in rows if Path(r.path).is_file()), rows[0] if rows else None)
+
+
+def _known_photo(db: Session, content_hash: str) -> DBImage | None:
+    """One that is only a row does not count: what was sent may be the last copy of it."""
+    image = _photo_with(db, content_hash)
+    return image if image and Path(image.path).is_file() else None
+
+
+def _contribution_dict(row: DBHubSubmission, db: Session, face_at=_contributed_face, known_photo=_known_photo) -> dict:
+    """A contribution with what it is about, as things stand in the project now. On the hub
+    (`hub/contributed.py`) a box is on the stored picture itself, so `face_at` is another one, and
+    so is `known_photo`: its photos are not where their path says."""
+    payload = {k: _outside_text(v) if isinstance(v, str) else v for k, v in _json_or(row.payload_json, {}).items()}
+    file = _json_or(row.file_json, None)
+    person = _by_stable_id(db, DBPerson, payload.get("person"))
+    image = _by_stable_id(db, DBImage, payload.get("photo"))
+    out = {
+        "id": row.id, "kind": row.kind, "author": _outside_text(row.author), "sent_at": row.sent_at,
+        "status": row.status, "decided_at": row.decided_at, "payload": payload,
+        "file": file and {"name": file["name"], "type": file["type"], "saved": bool(row.file_saved)},
+        "about_person": bool(payload.get("person")), "about_photo": bool(payload.get("photo")),
+        "person_id": person and person.id, "image_id": image and image.id,
+        "people_on_photo": _people_on_photo(image),
+        "face_id": None, "face_person_id": None, "known_image_id": None,
+        "present_value": None, "suggested_value": None, "conflict": False,
+        "result": _json_or(row.result_json, None),
+    }
+    if row.kind == "photo" and file and row.status == "new":
+        known = known_photo(db, file["sha256"])
+        out["known_image_id"] = known and known.id
+    if row.kind == "identify" and row.status == "new":
+        face = face_at(db, image, payload.get("box"))
+        named = face and face.cluster and face.cluster.person_id
+        out.update(face_id=face and face.id, face_person_id=named or None,
+                   conflict=bool(named and (person is None or named != person.id)))
+    if row.kind == "correction" and person and payload.get("field") in _HUB_PERSON_FIELDS:
+        field = payload["field"]
+        present, value = _present_value(person, field), payload.get("value") or ""
+        if field.endswith("_date"):
+            value = _partial_date(value) or value
+        out.update(present_value=present, suggested_value=value,
+                   conflict=present not in ((payload.get("seen") or "").strip(), value))
+    return out
+
+
+@app.get("/api/hub/inbox")
+def hub_list_inbox(status: str = Query(default="new", pattern="^(new|accepted|rejected)$"),
+                   db: Session = Depends(get_db)):
+    rows = db.query(DBHubSubmission).filter(DBHubSubmission.status == status).order_by(DBHubSubmission.id).all()
+    return [_contribution_dict(r, db) for r in rows]
+
+
+def _contribution(db: Session, contribution_id: int) -> DBHubSubmission:
+    row = db.get(DBHubSubmission, contribution_id)
+    if not row:
+        raise HTTPException(404, "Contribution not found")
+    return row
+
+
+@app.get("/api/hub/inbox/{contribution_id}/file")
+def hub_inbox_file(contribution_id: int, max_size: int = Query(default=1200, ge=50, le=4000),
+                   db: Session = Depends(get_db)):
+    row = _contribution(db, contribution_id)
+    path = hub_sync.inbox_file(_hub_project()[1], row)
+    if path is None or not path.is_file():
+        raise HTTPException(404, "File not found")
+    media_type = json.loads(row.file_json)["type"]
+    if media_type.startswith("audio/"):
+        return FileResponse(path, media_type=media_type)
+    img = load_image_bgr(path)
+    if img is None:
+        raise HTTPException(422, "The picture is damaged")
+    scale = min(1.0, max_size / max(img.shape[:2]))
+    if scale < 1:
+        img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    if not ok:
+        raise HTTPException(422, "The picture is damaged")
+    return Response(buf.tobytes(), media_type="image/jpeg")
+
+
+def _copy_durably(source: Path, dest: Path) -> None:
+    """The hub's copy may be gone already and the inbox's goes next, so it has to be on the disk."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with open(source, "rb") as src, open(dest, "wb") as out:
+        shutil.copyfileobj(src, out)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+class _Acceptance:
+    """What one contribution becomes. Everything happens in the caller's transaction; files
+    made on the way are in `files`, to be removed if it does not end in a commit."""
+
+    def __init__(self, db: Session, row: DBHubSubmission, body: HubAccept, project_dir: Path):
+        self.db, self.row, self.body, self.project_dir = db, row, body, project_dir
+        self.payload = _json_or(row.payload_json, {})
+        self.author = _outside_text(row.author)
+        self.files: list[Path] = []
+        self.named: int | None = None     # whose face groups to work out again after the commit
+
+    def run(self) -> dict:
+        return getattr(self, f"_{self.row.kind}")()
+
+    # pieces
+
+    def person(self, chosen: int | None, stable_id: str | None = None) -> DBPerson:
+        p = self.db.get(DBPerson, chosen) if chosen is not None else _by_stable_id(self.db, DBPerson, stable_id)
+        if p is None:
+            raise HTTPException(422, "Choose the person this is about")
+        return p
+
+    def text(self, *sent: str | None) -> str:
+        if self.body.text is not None:
+            return self.body.text.strip()
+        return "\n\n".join(t for t in map(_outside_text, sent) if t)
+
+    @property
+    def title(self) -> str:
+        return (self.body.title or "").strip() or self.author
+
+    def note(self, person: DBPerson, text: str) -> dict:
+        if not text:
+            raise HTTPException(422, "The text is empty")
+        return {"person_id": person.id,
+                "note_id": _new_note(self.db, person.id, NoteCreate(title=self.title, content=text)).id}
+
+    def owners(self, image: DBImage | None, person: DBPerson | None = None) -> list[int]:
+        if self.body.person_ids is not None:
+            return self.body.person_ids
+        return [person.id] if person else _people_on_photo(image)
+
+    def text_document(self, image: DBImage, text: str) -> int:
+        """A photo has no field for a text, so it becomes a document with the photo in it."""
+        doc = _new_text_document(self.db, TextDocumentCreate(
+            title=self.title, content=text, person_ids=self.owners(image)))
+        self.files.append(_text_doc_path(doc))
+        _new_document_image(self.db, doc.id, image.id)
+        return doc.id
+
+    def saved_file(self) -> tuple[Path, dict]:
+        path = hub_sync.inbox_file(self.project_dir, self.row)
+        if path is None or not self.row.file_saved or not path.is_file():
+            raise HTTPException(409, "The file is not here yet. Fetch the inbox again")
+        return path, json.loads(self.row.file_json)
+
+    def face(self) -> DBFace | None:
+        return _contributed_face(self.db, self.photo_of(), self.payload.get("box"))
+
+    def stored_recording(self) -> tuple[str, str, str]:
+        """`stored_name`, file name and type of the document it becomes."""
+        path, file = self.saved_file()
+        stored = _docs_dir() / f"{uuid.uuid4().hex}.{file['extension']}"
+        self.files.append(stored)
+        _copy_durably(path, stored)
+        return stored.name, f"{self.row.hub_id}.{file['extension']}", file["type"]
+
+    def photo_of(self) -> DBImage:
+        image = _by_stable_id(self.db, DBImage, self.payload.get("photo"))
+        if image is None:
+            raise HTTPException(422, "The photo is no longer in the project")
+        return image
+
+    def new_person(self, sent: dict) -> DBPerson:
+        given = {k: v for k, v in (self.body.new_person if self.body.new_person is not None else sent).items()
+                 if k in _HUB_PERSON_FIELDS and isinstance(v, str) and v.strip()}
+        for prefix in ("birth", "death"):
+            if date := given.get(f"{prefix}_date"):
+                given[f"{prefix}_date"] = self.date(date)
+                given[f"{prefix}_year"] = _year_from_date(given[f"{prefix}_date"])
+        return _new_person(self.db, {k: v.strip() if isinstance(v, str) else v for k, v in given.items()})
+
+    @staticmethod
+    def date(text: str) -> str:
+        date = _partial_date(text)
+        if date is None:
+            raise HTTPException(422, "Write the date as 1911, 1911-05 or 1911-05-03")
+        return date
+
+    # one per kind
+
+    def _photo(self) -> dict:
+        path, file = self.saved_file()
+        image = _photo_with(self.db, file["sha256"])
+        if image is None or not Path(image.path).is_file():
+            lost = image
+            if load_image_bgr(path) is None:
+                raise HTTPException(422, "The picture is damaged")
+            import_dir = self.project_dir / "imported"
+            stem = re.sub(r"[^\w .()-]", "_", Path(file["name"]).stem)[:80].strip(" .") or "photo"
+            dest = import_dir / f"{stem}-{self.row.hub_id}.{file['extension']}"
+            self.files.append(dest)
+            _copy_durably(path, dest)
+            image = self.db.query(DBImage).filter(DBImage.path == str(dest)).first()    # a scan was quicker
+            if image is None:
+                _, project_dir, roots = library_roots.active_context()
+                root_id, root = library_roots.root_for_folder(self.db, str(import_dir), project_dir, roots)
+                image = scanner_mod.new_image(dest, file["sha256"], root_id, root)
+                if lost:        # its file is back, so its faces, events and texts keep their photo
+                    for column in ("path", "mtime", "root_id", "rel_path", "source_path"):
+                        setattr(lost, column, getattr(image, column))
+                    lost.missing_since, image = None, lost
+                else:
+                    self.db.add(image)
+                self.db.flush()
+        return self.with_note(image)
+
+    def with_note(self, image: DBImage) -> dict:
+        result = {"image_id": image.id}
+        if note := self.text(self.payload.get("note")):
+            result |= {"note": note, "document_id": self._shared_note(image, note)}
+        return result
+
+    def accepted_before(self) -> list[dict]:
+        """What became of the other photos of the same sender."""
+        return [_json_or(row.result_json, None) or {} for row in self.db.query(DBHubSubmission).filter(
+            DBHubSubmission.kind == "photo", DBHubSubmission.author == self.row.author,
+            DBHubSubmission.status == "accepted", DBHubSubmission.id != self.row.id)]
+
+    def _shared_note(self, image: DBImage, note: str) -> int:
+        """One text for a batch of photos sent with the same words is one document."""
+        for earlier in self.accepted_before():
+            if earlier.get("note") == note and self.db.get(DBDocument, earlier.get("document_id")):
+                _new_document_image(self.db, earlier["document_id"], image.id)
+                return earlier["document_id"]
+        return self.text_document(image, note)
+
+    def _identify(self) -> dict:
+        face = self.face()
+        if face is None:
+            raise HTTPException(422, "This face can no longer be found on the photo")
+        if self.body.new_person is not None:
+            person = self.new_person({})
+            person.thumbnail_face_id = face.id
+        else:
+            person = self.person(self.body.person_id, self.payload.get("person"))
+        present = face.cluster.person_id if face.cluster else None
+        if present not in (None, person.id) and self.body.replaces != str(present):
+            raise HTTPException(409, "This face has another name now")
+        if present != person.id:
+            _name_face(self.db, face.id, person.id)
+            self.named = person.id
+        return {"person_id": person.id, "face_id": face.id}
+
+    def _story(self) -> dict:
+        about_photo = bool(self.payload.get("photo"))
+        image = self.photo_of() if about_photo else None
+        person = None if about_photo else self.person(self.body.person_id, self.payload.get("person"))
+        if not self.row.file_json:
+            text = self.text(self.payload.get("text"))
+            if person:
+                return self.note(person, text)
+            if not text:
+                raise HTTPException(422, "The text is empty")
+            return {"document_id": self.text_document(image, text)}
+        doc = _new_document(self.db, *self.stored_recording(), self.owners(image, person),
+                            title=self.title, description=self.text() or None)
+        if image:
+            _new_document_image(self.db, doc.id, image.id)
+        return {"document_id": doc.id}
+
+    def _correction(self) -> dict:
+        field, value = self.payload.get("field"), self.body.value
+        if self.payload.get("photo") or field not in _HUB_PERSON_FIELDS:
+            # Nothing it could be written into, so it is kept as what somebody said.
+            text = self.text(self.payload.get("value"), self.payload.get("reason"))
+            if not self.payload.get("photo"):
+                return self.note(self.person(self.body.person_id, self.payload.get("person")), text)
+            if not text:
+                raise HTTPException(422, "The text is empty")
+            return {"document_id": self.text_document(self.photo_of(), text)}
+        person = self.person(self.body.person_id, self.payload.get("person"))
+        value = (value if value is not None else _outside_text(self.payload.get("value"))).strip()
+        if field.endswith("_date") and value:
+            value = self.date(value)
+        present = _present_value(person, field)
+        agreed = ((self.payload.get("seen") or "").strip() if self.body.replaces is None else self.body.replaces.strip())
+        if present not in (agreed, value):
+            raise HTTPException(409, "This has changed since the sender saw it")
+        _change_person(person, {field: value or None})
+        return {"person_id": person.id, "field": field, "before": present}
+
+    def _relative(self) -> dict:
+        anchor = self.person(self.body.person_id, self.payload.get("person"))
+        if self.body.existing_person_id is not None:
+            person = self.person(self.body.existing_person_id)
+        else:
+            person = self.new_person({k: _outside_text(v) for k, v in self.payload.items() if isinstance(v, str)})
+        relation = self.payload.get("relation")
+        if relation not in ("parent", "child", "spouse", "sibling"):
+            raise HTTPException(422, "Unknown relation")
+        a, b = (anchor, person) if relation == "child" else (person, anchor)
+        made = _new_relation(self.db, {"type": "parent" if relation == "child" else relation,
+                                       "person_a_id": a.id, "person_b_id": b.id})
+        result = {"person_id": person.id, "relation_id": made.id}
+        if note := self.text(self.payload.get("note")):
+            result |= self.note(person, note)
+        return result
+
+
+def _decide(db: Session, contribution_id: int, now: str, then: str) -> bool:
+    """Take the contribution, first of all statements: it gets the write lock, so of two
+    clicks one waits and then finds nothing left to do."""
+    return db.query(DBHubSubmission).filter(
+        DBHubSubmission.id == contribution_id, DBHubSubmission.status == now,
+    ).update({"status": then, "decided_at": datetime.now().isoformat()}, synchronize_session=False) == 1
+
+
+@app.post("/api/hub/inbox/{contribution_id}/accept")
+def hub_accept(contribution_id: int, body: HubAccept, db: Session = Depends(get_db)):
+    """Turn a contribution into a photo, a name, a note, a changed field or a person.
+
+    The status and everything it creates are one commit. Before it nothing has happened, and
+    after it a second call finds the work done and returns what it made.
+    """
+    _, project_dir = _hub_project()
+    if not _decide(db, contribution_id, "new", "accepted"):
+        db.rollback()
+        row = _contribution(db, contribution_id)
+        if row.status != "accepted":
+            raise HTTPException(409, "This was rejected. Put it back first")
+        return _contribution_dict(row, db)
+    row = _contribution(db, contribution_id)
+    acceptance = _Acceptance(db, row, body, project_dir)
+    try:
+        row.result_json = json.dumps(acceptance.run(), ensure_ascii=False)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        for path in acceptance.files:
+            path.unlink(missing_ok=True)
+        raise
+    # From here on it is only tidying, and safe to lose.
+    if (inbox := hub_sync.inbox_file(project_dir, row)) is not None:
+        inbox.unlink(missing_ok=True)
+    if acceptance.named is not None:
+        _purge_empty_named_clusters(db)
+        recompute_person_subclusters(acceptance.named, db)
+    _tell_hub()
+    return _contribution_dict(row, db)
+
+
+@app.post("/api/hub/inbox/{contribution_id}/reject")
+def hub_reject(contribution_id: int, db: Session = Depends(get_db)):
+    """Set aside. The file stays in the inbox folder, so it can be put back."""
+    done = _decide(db, contribution_id, "new", "rejected")
+    db.commit()
+    row = _contribution(db, contribution_id)
+    if not done and row.status != "rejected":
+        raise HTTPException(409, "This was accepted already")
+    _tell_hub()
+    return _contribution_dict(row, db)
+
+
+@app.post("/api/hub/inbox/{contribution_id}/reopen")
+def hub_reopen(contribution_id: int, db: Session = Depends(get_db)):
+    """Put a rejected one back."""
+    done = _decide(db, contribution_id, "rejected", "new")
+    db.commit()
+    row = _contribution(db, contribution_id)
+    if not done and row.status != "new":
+        raise HTTPException(409, "This was accepted already")
+    _tell_hub()
+    return _contribution_dict(row, db)
+
+
 # ── Auto-update ───────────────────────────────────────────────────────────────
 
 from . import updater as _updater  # noqa: E402
@@ -4409,8 +5405,8 @@ def update_apply():
 def app_quit():
     """Stop the app from its own UI.
 
-    The packaged app has no window of its own and closing the browser tab does
-    not stop it, so without this the only way out was killing the process. The
+    Closing the app window stops it too (launcher.py), but closing a browser
+    tab does not, and with MNEMOSYNE_BROWSER=tab this is the only way out. The
     stop is scheduled after the response so the UI learns it worked. SIGINT
     goes through uvicorn's own shutdown, which lets launcher.py's exit hook
     remove the single-instance file; the timer is the backstop if anything
@@ -4427,9 +5423,26 @@ def app_quit():
     threading.Timer(0.5, _stop).start()
     # Daemon, or the interpreter would wait for it on a clean exit and its
     # os._exit would cut the exit hooks short.
-    backstop = threading.Timer(8.0, lambda: os._exit(0))
+    backstop = threading.Timer(8.0, _updater._exit_app)
     backstop.daemon = True
     backstop.start()
+    return {'ok': True}
+
+
+@app.post('/api/app/window')
+def app_open_window(request: Request):
+    """Open a window on this app, for a second launch. 'tab': there is no app window here."""
+    window = app_window.current
+    if window is None:
+        return {'result': 'tab'}
+    return {'result': 'opened' if window.open(f'http://localhost:{request.scope["server"][1]}') else 'closing'}
+
+
+@app.post('/api/app/page')
+def app_page(body: AppPageReport):
+    """A page was loaded or goes away. See app_window.py for when that decides anything."""
+    if app_window.current is not None:
+        app_window.current.page(body.id, body.open)
     return {'ok': True}
 
 

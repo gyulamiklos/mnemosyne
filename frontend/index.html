@@ -7,7 +7,21 @@
     <title>Mnemosyne</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
-    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Syne:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <!-- One stylesheet of fonts per look (src/look.ts). A disabled one is not downloaded. -->
+    <link rel="stylesheet" disabled data-font-for="base" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Syne:wght@700&display=swap" />
+    <link rel="stylesheet" disabled data-font-for="album" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Literata:opsz,wght@7..72,400..700&display=swap" />
+    <link rel="stylesheet" disabled data-font-for="branches" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" />
+    <script>
+      // Before the first paint: the look and the mode chosen last time, as storedLook, storedMode and
+      // applyLook in src/look.ts have them. scripts/first_paint.mjs checks that the two agree.
+      (function () {
+        var root = document.documentElement, look = localStorage.getItem('mnemosyne_look')
+        if (look !== 'album' && look !== 'branches') look = 'base'
+        root.dataset.look = look
+        root.dataset.mode = localStorage.getItem('mnemosyne_mode') === 'light' ? 'light' : 'dark'
+        document.querySelector('link[data-font-for="' + look + '"]').disabled = false
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -17,6 +17,7 @@ dist/
 # ── Project state (machine-specific, generated at runtime) ───────────────────
 config.json
 .mnemosyne-instance.json
+.mnemosyne-window/
 projects/
 
 # ── Frontend ──────────────────────────────────────────────────────────────────
@@ -46,3 +47,13 @@ desktop.ini
 CLAUDE.local.md
 .claude/scheduled_tasks.lock
 .claude/settings.local.json
+
+# ── Unattended run (runtime files) ───────────────────────────────────────────
+unattended/state/
+unattended/log/
+unattended/partial/
+unattended/STATUS.md
+
+# ── Invented family for the design trial (scripts/sample_archive.py --web) ────
+frontend/mockup/data/
+frontend/mockup-dist/

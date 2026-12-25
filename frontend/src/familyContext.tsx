@@ -64,7 +64,7 @@ export function hasFamilyContext(fam: FamilyEntry | undefined): fam is FamilyEnt
   return !!fam && (fam.spouses.length > 0 || fam.parents.length > 0 || fam.children.length > 0 || fam.siblings.length > 0)
 }
 
-function joinCapped(names: string[], cap: number): string {
+export function joinCapped(names: string[], cap: number): string {
   if (names.length <= cap) return names.join(', ')
   return `${names.slice(0, cap).join(', ')} +${names.length - cap}`
 }
@@ -82,7 +82,7 @@ export function FamilyContextLines({ fam, dim = false }: { fam: FamilyEntry | un
   return (
     <span className="block mt-0.5 space-y-0.5">
       {f.spouses.length > 0 && (
-        <span className={`block text-xs truncate ${dim ? 'text-brand-400/60' : 'text-brand-400/80'}`}>
+        <span className={`block text-xs truncate ${dim ? 'text-brand-400' : 'text-brand-400'}`}>
           ♥ {joinCapped(f.spouses, 2)}
         </span>
       )}
@@ -99,8 +99,11 @@ export function FamilyContextLines({ fam, dim = false }: { fam: FamilyEntry | un
   )
 }
 
+type LifeFields = Partial<Pick<PersonFull,
+  'birth_date' | 'birth_year' | 'death_date' | 'death_year' | 'birth_place' | 'occupation'>>
+
 /** Years + place/occupation one-liner used above the relative lines. */
-export function personLifeSummary(p: PersonFull): string | null {
+export function personLifeSummary(p: LifeFields): string | null {
   const by = p.birth_date ? p.birth_date.slice(0, 4) : p.birth_year != null ? String(p.birth_year) : null
   const dy = p.death_date ? p.death_date.slice(0, 4) : p.death_year != null ? String(p.death_year) : null
   const parts: string[] = []
@@ -112,8 +115,10 @@ export function personLifeSummary(p: PersonFull): string | null {
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
-/** Does this person match a free-text query? Matches display name, parts and nickname. */
+/** Does this person match a free-text query? Matches display name, parts and nickname.
+ *  A placeholder never does: there is nobody behind the "?" to pick or mention. */
 export function personMatches(p: PersonFull, query: string, nameOrder: NameOrder): boolean {
+  if (p.is_placeholder) return false
   const q = query.trim().toLowerCase()
   if (!q) return true
   return [
