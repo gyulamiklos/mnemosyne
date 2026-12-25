@@ -106,6 +106,8 @@ export interface ImageItem {
   meta_json: string | null
   face_count: number
   first_face_id: number | null
+  /** The named people on it. */
+  person_ids: number[]
   is_private: boolean
   missing: boolean
   missing_since: string | null
@@ -178,6 +180,9 @@ export interface LinkedCluster {
 export interface PersonFull {
   id: number
   name: string | null
+  is_private: boolean
+  /** Somebody held back by the sender of an archive: relations only, no name. */
+  is_placeholder: boolean
   title: string | null
   last_name: string | null
   first_name: string | null
@@ -456,6 +461,7 @@ export interface MergeMatchSuggestion {
 
 export interface MergePersonEntry {
   incoming_id: number
+  is_placeholder?: boolean
   name: string | null
   first_name: string | null
   last_name: string | null
@@ -901,6 +907,8 @@ export interface ShareRule {
     // Rules that name records instead of people — see RECORD_RULES.
     | 'documents'
     | 'events'
+    | 'images'
+    | 'notes'
   ids?: number[]
   value?: string
   person_id?: number | null
@@ -942,10 +950,16 @@ export interface ShareOptions {
   include_documents?: boolean
   include_images?: boolean
   include_faceless?: boolean
+  /** Made by "Everybody" on the hub's screen, which finds it again by this. */
+  hub_everybody?: boolean
+  /** Records from somebody else's branch that may be passed on, by table. */
+  pulled?: Partial<Record<PullKind, number[]>>
 }
 
 export interface ShareCounts {
   persons: number
+  /** Private people who stay on as "?" because others are related through them. */
+  placeholders?: number
   redacted: number
   relations: number
   documents: number
@@ -975,6 +989,215 @@ export interface SharePreview {
   photo_person_ids: number[] | null
   living_policy: LivingPolicy
   counts: ShareCounts
+}
+
+/** A held-back person's name still standing in a text that travels. */
+export interface ShareNameInText {
+  table: string
+  id: number
+  field: string
+  person_id: number
+  name: string | null
+}
+
+/** What an archive really holds, read out of the filtered database itself. */
+export interface ShareContents {
+  counts: ShareCounts
+  people: (Pick<PersonFull, 'id' | 'name' | 'nickname' | 'is_placeholder'> & { redacted: boolean })[]
+  photos: { id: number; exif_date: string | null; filename: string }[]
+  documents: { id: number; title: string | null; filename: string; year: number | null; person_id: number | null }[]
+  events: { id: number; title: string | null; date: string | null; year: number | null }[]
+  notes: { id: number; person_id: number; title: string | null }[]
+  sources: { id: number; title: string; author: string | null; year: number | null }[]
+  photos_with_held_back_people: { image_id: number; person_ids: number[] }[]
+  texts_with_held_back_names: ShareNameInText[]
+  /** Left-out people without whom the tree falls into separate parts, by gap. */
+  splits_tree: number[][]
+  /** Only when a package for the family hub was listed. */
+  hub?: HubPackageInfo
+  /** What came from somebody else's branch. It travels only when ticked. */
+  pulled?: Partial<Record<PullKind, { id: number; label: string; person_ids: number[]; ticked: boolean }[]>>
+}
+
+// ── Family hub ────────────────────────────────────────────────────────────────
+
+export type HubItemKind = 'people' | 'photos' | 'documents' | 'events' | 'notes'
+/** `id` is null when the project no longer has it. */
+export type HubItems = Record<HubItemKind, { id: number | null; label: string }[]>
+
+export interface HubPackageInfo {
+  /** Publishing has to name it, so only what was reviewed can be sent. */
+  digest: string
+  title: string
+  /** The hub is empty, and this becomes the tree it keeps from then on. */
+  first: boolean
+  /** It goes to whoever's key it is, who settles it on the hub. */
+  personal: boolean
+  left_out: { kind: 'images' | 'documents'; id: number; reason: string; label: string }[]
+  /** Null before the first publication. */
+  changes: { published_at: string; same: boolean; added: HubItems; removed: HubItems; changed: HubItems } | null
+}
+
+export interface HubSettings {
+  url: string
+  has_key: boolean
+  key_masked: string
+  configured: boolean
+  /** The key is one somebody made for themselves on the hub, not that of its owner. */
+  personal: boolean
+  /** As the hub calls its tree; empty after an address and a key were only written down. */
+  title: string
+  /** Plain http on the home network, which the user has agreed to. */
+  open_network: boolean
+}
+
+export interface HubStatus extends HubSettings {
+  waiting: number
+  last_publication: { published_at: string; profile_id: number | null; counts: Record<string, number> } | null
+}
+
+export interface HubJob<T> {
+  id: string | null
+  kind: string | null
+  running: boolean
+  stage?: string
+  done?: number
+  total?: number
+  error?: { code: string; message: string } | null
+  result?: T | null
+}
+
+export interface HubLink {
+  id: string
+  name: string
+  created_at: string
+  revoked_at: string | null
+  /** Event links only. */
+  expires_at?: string
+  /** Member links only: somebody else's app may take the branch over with it. */
+  can_download?: boolean
+}
+
+export type PullKind = 'persons' | 'relations' | 'images' | 'documents' | 'events' | 'person_notes' | 'sources'
+
+/** Somebody else's branch, connected with the link they gave. */
+export interface HubBranch {
+  id: string
+  title: string
+  address: string
+  pulled_at: string | null
+  undoable: boolean
+}
+
+export interface PullChange {
+  field: string
+  base: string | number | string[] | null
+  mine: string | number | string[] | null
+  theirs: string | number | string[] | null
+  conflict: boolean
+  /** The rest only with the hub's live tree: who changed it, and what sending it would mean. */
+  side?: 'theirs' | 'both' | 'mine'
+  can_send?: boolean
+  names_private?: boolean
+  hides?: boolean
+  here_ids?: number[]
+}
+
+export interface PullRecord {
+  id: string
+  status: 'new' | 'changed' | 'gone' | 'left_out' | 'mine' | 'only_here'
+  people: string[]
+  label: string
+  type: string | null
+  date: string | number | null
+  changes: PullChange[]
+  person?: MergePersonEntry | null
+  /** The rest only with the hub's live tree. `here_id` is its number in this project. */
+  here_id?: number
+  along?: { kind: PullKind; label: string; type: string | null; people: string[] }[]
+  /** Photos the hub does not have, which go with it when it is sent: their numbers here. */
+  photos_along?: number[]
+  blocked?: boolean
+  changed_here?: boolean
+  names_private?: boolean
+}
+
+/** A downloaded branch compared with the project (`hub_pull.py`). People are named by id. */
+export interface PullPreview {
+  token: string
+  branch_id: string
+  title: string
+  published_at: string
+  first: boolean
+  last_pulled_at: string | null
+  names: Record<string, Pick<PersonFull, 'name' | 'title' | 'last_name' | 'first_name' | 'middle_name'
+    | 'birth_date' | 'birth_place' | 'death_date' | 'occupation' | 'is_placeholder'>>
+  family: [Relation['type'], string, string][]
+  records: Record<PullKind, PullRecord[]>
+  /** The hub's live tree, compared in both directions (`hub_home.py`). */
+  home?: boolean
+  /** Records of the hub that belong to something private here, and are left out. */
+  private?: number
+}
+
+export interface PullChoice {
+  token: string
+  persons: Record<string, MergeAction>
+  take: Partial<Record<PullKind, string[]>>
+  fields: Partial<Record<PullKind, Record<string, string[]>>>
+  send?: Partial<Record<PullKind, string[]>>
+  send_fields?: Partial<Record<PullKind, Record<string, string[]>>>
+  remove?: Partial<Record<PullKind, string[]>>
+}
+
+export interface PullResult {
+  created: Partial<Record<PullKind, number>>
+  changed: Partial<Record<PullKind, number>>
+  photos_saved: number
+  /** Ticked, but they did not fit. */
+  not_taken: number
+  /** Only with the hub's live tree. */
+  sent?: number
+  open?: number | null
+  left_out?: number
+  removed?: Partial<Record<PullKind, number>>
+  copy?: string
+}
+
+export interface HubContribution {
+  id: number
+  kind: 'photo' | 'identify' | 'story' | 'correction' | 'relative'
+  author: string
+  sent_at: string | null
+  status: 'new' | 'accepted' | 'rejected'
+  payload: Partial<Record<
+    'note' | 'name' | 'text' | 'field' | 'seen' | 'value' | 'reason' | 'relation' | 'last_name' | 'first_name'
+    | 'birth_date' | 'birth_place' | 'death_date', string>>
+  file: { name: string; type: string; saved: boolean } | null
+  about_person: boolean
+  about_photo: boolean
+  person_id: number | null
+  image_id: number | null
+  people_on_photo: number[]
+  face_id: number | null
+  face_person_id: number | null
+  /** The library already has this very photo. */
+  known_image_id: number | null
+  present_value: string | null
+  suggested_value: string | null
+  /** The project changed since the sender saw it. */
+  conflict: boolean
+}
+
+/** What the user settled on; whatever is left out is taken as it was sent. */
+export interface HubAcceptance {
+  person_id?: number | null
+  existing_person_id?: number | null
+  new_person?: Record<string, string>
+  title?: string
+  text?: string
+  value?: string
+  replaces?: string
 }
 
 /** `share.json` from an incoming archive. Absent from a plain project export. */

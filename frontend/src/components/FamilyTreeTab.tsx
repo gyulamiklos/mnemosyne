@@ -1,11 +1,16 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Avatar, Button, Dialog, EmptyState, Field, Icon, IconButton, Input, Menu, PageHeader, SearchField, Segmented, Select, Tag, Toolbar } from '../ui'
+import { LineKeyRow, LineLetters, RingAvatar, useLines } from '../lineMarks'
+import { FamilyContextLines, personLifeSummary, personMatches, useFamilyContext } from '../familyContext'
 import { api, downloadViaBrowser } from '../api'
+import { useAbilities } from '../abilities'
 import type { PersonFull, Relation } from '../types'
 import TreeView from './TreeView'
 import PersonPanel from './PersonPanel'
 import ExportModal from './ExportModal'
 import ShareModal from './ShareModal'
+import LockIcon from './LockIcon'
 import StatisticsView from './StatisticsView'
 import GedcomImportModal from './GedcomImportModal'
 import NameEditor, { NameParts, deriveDisplayName } from './NameEditor'
@@ -57,8 +62,7 @@ function GedcomExportModal({ onExport, onClose }: { onExport: (opts: GedcomOpts)
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" {...backdrop}>
       <form
         onSubmit={submit}
-        className="rounded-2xl p-6 w-full max-w-sm shadow-2xl"
-        style={{ background: '#111117', border: '1px solid rgba(255,255,255,0.08)' }}
+        className="rounded-2xl p-6 w-full max-w-sm shadow-2xl bg-sheet border border-veil/8"
         onClick={e => e.stopPropagation()}
       >
         <h2 className="text-sm font-semibold text-zinc-100 mb-1">{t('gedcomExport.heading')}</h2>
@@ -89,7 +93,7 @@ function GedcomExportModal({ onExport, onClose }: { onExport: (opts: GedcomOpts)
           </div>
 
           {/* Content toggles */}
-          <div className="pt-4 space-y-3" style={{ borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+          <div className="pt-4 space-y-3 border-t border-veil/7">
             <p className="text-xs text-zinc-400">{t('gedcomExport.include')}</p>
             {includeOpts.map(({ id, label, checked, setter }) => (
               <label key={id} className={optionLabel}>
@@ -123,20 +127,6 @@ function GedcomExportModal({ onExport, onClose }: { onExport: (opts: GedcomOpts)
       </form>
     </div>
   )
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function initials(name: string | null) {
-  if (!name) return '?'
-  return name.trim().split(/\s+/).map(w => w[0]).join('').toUpperCase().slice(0, 2)
-}
-
-function lifespan(p: PersonFull) {
-  if (!p.birth_year && !p.death_year) return null
-  const b = p.birth_year ?? '?'
-  const d = p.death_year ?? ''
-  return p.death_year ? `${b}–${d}` : `* ${b}`
 }
 
 // ── Connected components ──────────────────────────────────────────────────────
@@ -193,7 +183,7 @@ function FamilyDropdown({
   selectedKey: string | null
   allCount: number
   onSelect: (key: string | null) => void
-  onRename: (key: string, name: string) => void
+  onRename?: (key: string, name: string) => void
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -221,7 +211,7 @@ function FamilyDropdown({
     <div ref={ref} className="relative shrink-0">
       <button
         onClick={() => setOpen(o => !o)}
-        className={`h-7 pl-3 pr-2 flex items-center gap-1.5 rounded-full text-xs font-medium border transition-colors ${open ? 'bg-zinc-700 border-zinc-600 text-zinc-100' : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:text-zinc-100 hover:bg-zinc-700'}`}
+        className={`tree-family h-7 pl-3 pr-2 flex items-center gap-1.5 rounded-full text-xs font-medium border transition-colors ${open ? 'bg-zinc-700 border-zinc-600 text-zinc-100' : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:text-zinc-100 hover:bg-zinc-700'}`}
       >
         <span className="max-w-[140px] truncate">{currentLabel}</span>
         <svg width="10" height="6" viewBox="0 0 10 6" fill="none" className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}>
@@ -254,10 +244,10 @@ function FamilyDropdown({
                       value={renameVal}
                       onChange={e => setRenameVal(e.target.value)}
                       onKeyDown={e => {
-                        if (e.key === 'Enter') { onRename(g.key, renameVal.trim() || name); setRenamingKey(null) }
+                        if (e.key === 'Enter') { onRename?.(g.key, renameVal.trim() || name); setRenamingKey(null) }
                         if (e.key === 'Escape') setRenamingKey(null)
                       }}
-                      onBlur={() => { onRename(g.key, renameVal.trim() || name); setRenamingKey(null) }}
+                      onBlur={() => { onRename?.(g.key, renameVal.trim() || name); setRenamingKey(null) }}
                       className="w-full bg-zinc-700 border border-brand-400/60 rounded-lg px-2.5 py-1 text-sm text-zinc-100 outline-none"
                     />
                   </div>
@@ -270,11 +260,11 @@ function FamilyDropdown({
                       <span className="truncate max-w-[130px]">{name}</span>
                       <span className="text-xs text-zinc-500 tabular-nums ml-3 shrink-0">{g.persons.length}</span>
                     </button>
-                    <button
+                    {onRename && <button
                       onClick={() => { setRenamingKey(g.key); setRenameVal(name) }}
                       className="pr-3 py-2 opacity-0 group-hover/row:opacity-100 text-zinc-500 hover:text-zinc-200 transition-opacity text-xs shrink-0"
                       title={t('tree.rename')}
-                    >✎</button>
+                    >✎</button>}
                   </>
                 )}
               </div>
@@ -289,33 +279,14 @@ function FamilyDropdown({
 // ── PersonAvatar ──────────────────────────────────────────────────────────────
 
 function PersonAvatar({ person, size = 36 }: { person: PersonFull; size?: number }) {
-  const [err, setErr] = useState(false)
-  if (person.thumbnail_face_id && !err) {
-    return (
-      <img
-        src={api.faceThumbnailUrl(person.thumbnail_face_id, size * 2)}
-        alt=""
-        className="rounded-full object-cover shrink-0"
-        style={{ width: size, height: size }}
-        onError={() => setErr(true)}
-      />
-    )
-  }
-  return (
-    <div
-      className="rounded-full bg-zinc-700 flex items-center justify-center shrink-0 text-zinc-300 font-semibold"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }}
-    >
-      {displayInitials(person)}
-    </div>
-  )
+  return <Avatar faceId={person.thumbnail_face_id} initials={displayInitials(person)} size={size} />
 }
 
 // ── NewPersonModal ────────────────────────────────────────────────────────────
 
 const EMPTY_NAME: NameParts = { title: '', first_name: '', last_name: '', middle_name: '', nickname: '' }
 
-function NewPersonModal({ onClose, onCreated }: { onClose: () => void; onCreated: (p: PersonFull) => void }) {
+export function NewPersonModal({ onClose, onCreated }: { onClose: () => void; onCreated: (p: PersonFull) => void }) {
   const t = useT()
   const [nameParts, setNameParts] = useState<NameParts>(EMPTY_NAME)
   const [sex, setSex]             = useState<'' | 'M' | 'F'>('')
@@ -347,81 +318,46 @@ function NewPersonModal({ onClose, onCreated }: { onClose: () => void; onCreated
     },
   })
 
-  const INPUT = 'w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-brand-400'
-  const LABEL = 'block text-xs text-zinc-400 mb-1'
-  const backdrop = useBackdropClose(onClose)
+  const nameField = (key: 'first_name' | 'last_name' | 'middle_name' | 'title', label: string, placeholder: string, autoFocus = false) => (
+    <Field label={label}>
+      {ids => <Input {...ids} autoFocus={autoFocus} value={nameParts[key]} placeholder={placeholder}
+        onChange={e => setNameParts(p => ({ ...p, [key]: e.target.value }))} />}
+    </Field>
+  )
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" {...backdrop}>
-      <div className="rounded-2xl shadow-2xl w-[420px] max-w-[92vw] p-5" style={{ background: '#111117', border: '1px solid rgba(255,255,255,0.08)' }} onClick={e => e.stopPropagation()}>
-        <h3 className="text-sm font-semibold text-zinc-100 mb-4">{t('newPerson.heading')}</h3>
-
-        {/* Name fields */}
-        <div className="space-y-2 mb-4">
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className={LABEL}>{t('newPerson.firstName')}</label>
-              <input autoFocus value={nameParts.first_name} onChange={e => setNameParts(p => ({ ...p, first_name: e.target.value }))}
-                placeholder={t('newPerson.firstNamePh')} className={INPUT} />
-            </div>
-            <div>
-              <label className={LABEL}>{t('newPerson.lastName')}</label>
-              <input value={nameParts.last_name} onChange={e => setNameParts(p => ({ ...p, last_name: e.target.value }))}
-                placeholder={t('newPerson.lastNamePh')} className={INPUT} />
-            </div>
-            <div>
-              <label className={LABEL}>{t('newPerson.middleName')}</label>
-              <input value={nameParts.middle_name} onChange={e => setNameParts(p => ({ ...p, middle_name: e.target.value }))}
-                placeholder={t('newPerson.middleNamePh')} className={INPUT} />
-            </div>
-            <div>
-              <label className={LABEL}>{t('newPerson.titleSuffix')}</label>
-              <input value={nameParts.title} onChange={e => setNameParts(p => ({ ...p, title: e.target.value }))}
-                placeholder={t('newPerson.titlePh')} className={INPUT} />
-            </div>
-          </div>
-
-          {/* Preview */}
-          {displayName && (
-            <p className="text-xs text-zinc-500">
-              {t('newPerson.displayedAs')} <span className="text-zinc-300 font-medium">{displayName}</span>
-            </p>
-          )}
-        </div>
-
-        {/* Birth, death, sex */}
-        <div className="grid grid-cols-3 gap-2 mb-4">
-          <div>
-            <label className={LABEL}>{t('newPerson.birthYear')}</label>
-            <input type="number" value={birthYear} onChange={e => setBirthYear(e.target.value)}
-              placeholder={t('newPerson.birthYearPh')} className={INPUT} />
-          </div>
-          <div>
-            <label className={LABEL}>{t('newPerson.deathYear')}</label>
-            <input type="number" value={deathYear} onChange={e => setDeathYear(e.target.value)}
-              placeholder={t('newPerson.deathYearPh')} className={INPUT} />
-          </div>
-          <div>
-            <label className={LABEL}>{t('newPerson.sex')}</label>
-            <select value={sex} onChange={e => setSex(e.target.value as '' | 'M' | 'F')}
-              className={INPUT}>
+    <Dialog title={t('newPerson.heading')} onClose={onClose} footer={<>
+      <Button size="md" onClick={onClose}>{t('newPerson.cancel')}</Button>
+      <Button size="md" variant="primary" onClick={() => mut.mutate()} busy={mut.isPending} disabled={!canSubmit}>{mut.isPending ? t('newPerson.saving') : t('newPerson.create')}</Button>
+    </>}>
+      <div className="grid grid-cols-2 gap-3">
+        {nameField('first_name', t('newPerson.firstName'), t('newPerson.firstNamePh'), true)}
+        {nameField('last_name', t('newPerson.lastName'), t('newPerson.lastNamePh'))}
+        {nameField('middle_name', t('newPerson.middleName'), t('newPerson.middleNamePh'))}
+        {nameField('title', t('newPerson.titleSuffix'), t('newPerson.titlePh'))}
+      </div>
+      {displayName && (
+        <p className="mt-2 text-xs text-soft">{t('newPerson.displayedAs')} <span className="text-ink font-medium">{displayName}</span></p>
+      )}
+      <div className="grid grid-cols-3 gap-3 mt-4">
+        <Field label={t('newPerson.birthYear')}>
+          {ids => <Input {...ids} type="number" value={birthYear} onChange={e => setBirthYear(e.target.value)} placeholder={t('newPerson.birthYearPh')} />}
+        </Field>
+        <Field label={t('newPerson.deathYear')}>
+          {ids => <Input {...ids} type="number" value={deathYear} onChange={e => setDeathYear(e.target.value)} placeholder={t('newPerson.deathYearPh')} />}
+        </Field>
+        <Field label={t('newPerson.sex')}>
+          {ids => (
+            <Select {...ids} size="md" value={sex} onChange={e => setSex(e.target.value as '' | 'M' | 'F')} className="w-full">
               <option value="">{t('newPerson.sexNone')}</option>
               <option value="M">{t('newPerson.sexMale')}</option>
               <option value="F">{t('newPerson.sexFemale')}</option>
-            </select>
-          </div>
-        </div>
-
-        {mut.error && <p className="mb-3 text-xs text-red-400">{String(mut.error)}</p>}
-        <div className="flex gap-2">
-          <button onClick={onClose} className="flex-1 px-3 py-2 text-sm text-zinc-400 hover:text-zinc-200 bg-zinc-800 rounded-lg transition-colors">{t('newPerson.cancel')}</button>
-          <button onClick={() => mut.mutate()} disabled={!canSubmit || mut.isPending}
-            className="flex-1 px-3 py-2 text-sm font-medium bg-brand-500 hover:bg-brand-600 disabled:opacity-40 text-white rounded-lg transition-colors">
-            {mut.isPending ? t('newPerson.saving') : t('newPerson.create')}
-          </button>
-        </div>
+            </Select>
+          )}
+        </Field>
       </div>
-    </div>
+      {mut.error && <p className="mt-3 text-xs text-red-300">{String(mut.error)}</p>}
+    </Dialog>
   )
 }
 
@@ -434,7 +370,9 @@ export default function FamilyTreeTab({
   onNavConsumed,
   onNavToEvent,
   onNavToDocument,
-  onPersonPanelOpenChange,
+  personId = null,
+  onPerson,
+  title,
 }: {
   onExportStart?: (cancelFn: () => void) => void
   onExportEnd?: (error?: string) => void
@@ -442,9 +380,15 @@ export default function FamilyTreeTab({
   onNavConsumed?: () => void
   onNavToEvent?: (eventId: number) => void
   onNavToDocument?: (docId: number, editMode?: boolean) => void
-  onPersonPanelOpenChange?: (open: boolean) => void
+  /** The person chosen for every tab (`branches`). With `onPerson` the shell shows them, and this tab has no panel. */
+  personId?: number | null
+  onPerson?: (id: number | null) => void
+  /** Where the page has another name than here. */
+  title?: string
 }) {
   const { nameOrder } = useSettings()
+  const can = useAbilities()
+  const lines = useLines()
   const t = useT()
   const [activeView, setActiveView] = useState<'tree' | 'stats'>('tree')
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -468,7 +412,8 @@ export default function FamilyTreeTab({
     try { return JSON.parse(localStorage.getItem('mnemosyne_group_names') ?? '{}') }
     catch { return {} }
   })
-  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [ownId, setOwnId] = useState<number | null>(null)
+  const [selectedId, setSelectedId] = onPerson ? [personId, onPerson] : [ownId, setOwnId]
 
   useEffect(() => {
     if (!navTarget) return
@@ -483,6 +428,7 @@ export default function FamilyTreeTab({
   const queryClient = useQueryClient()
   const { data: persons = [], isLoading } = useQuery({ queryKey: ['persons'], queryFn: api.persons.list })
   const { data: relations = [] } = useQuery({ queryKey: ['relations'], queryFn: api.relations.list })
+  const familyMap = useFamilyContext(persons, relations, nameOrder)
 
   const groups = useMemo(() => computeGroups(persons, relations), [persons, relations])
 
@@ -511,13 +457,13 @@ export default function FamilyTreeTab({
   const sidebarPersons = (selectedGroupKey ? displayPersons : persons)
     .filter(p => !showOnlyUnlinked || !linkedIds.has(p.id))
     .filter(p => !personFilter || personFilter.ids.has(p.id))
-    .filter(p => (p.name ?? '').toLowerCase().includes(search.toLowerCase()))
+    .filter(p => !search.trim() || personMatches(p, search, nameOrder))
 
   // Statistics → clicking a stat bar/row jumps here with the matching people isolated
   function applyStatsFilter(ids: number[], label: string) {
-    setPersonFilter({ ids: new Set(ids), label })
     setSearch('')
     setActiveView('tree')
+    setPersonFilter({ ids: new Set(ids), label })
     setSidebarOpen(true)
   }
   // A share profile's preview, isolated on the tree so the selection can be
@@ -536,13 +482,8 @@ export default function FamilyTreeTab({
     setSidebarOpen(true)
   }
 
-  const selected = persons.find(p => p.id === selectedId) ?? null
-
-  // Lets App.tsx know when the person panel covers the right edge of the
-  // tree, so it can slide the floating assistant launcher out of the way.
-  useEffect(() => {
-    onPersonPanelOpenChange?.(activeView === 'tree' && !!selectedId && !!selected)
-  }, [activeView, selectedId, selected, onPersonPanelOpenChange])
+  // A placeholder can stand in the tree but has no profile to open.
+  const selected = persons.find(p => p.id === selectedId && !p.is_placeholder) ?? null
 
   function renameGroup(key: string, name: string) {
     const next = { ...groupNames, [key]: name }
@@ -586,7 +527,7 @@ export default function FamilyTreeTab({
       queryClient.invalidateQueries({ queryKey: ['relations'] })
       setSelectedId(null)
     } catch (e) {
-      alert(`Visszavonás sikertelen: ${e}`)
+      alert(`${t('merge.undoFailed')} (${e})`)
     } finally {
       setRollingBack(false)
     }
@@ -621,11 +562,27 @@ export default function FamilyTreeTab({
     }
   }
 
+  const personPanel = !onPerson && activeView === 'tree' && selectedId && selected && (
+    <PersonPanel
+      key={selectedId}
+      person={selected}
+      persons={persons}
+      relations={relations}
+      onClose={() => setSelectedId(null)}
+      onNavigateTo={id => setSelectedId(id)}
+      onNavToEvent={onNavToEvent}
+      onNavToDocument={onNavToDocument}
+      onDeleted={() => setSelectedId(null)}
+    />
+  )
+
   return (
-    <div className="h-full flex flex-col">
+    // Beside the tree the panel is as high as the page: the tools belong to the column of the tree.
+    <div className="h-full relative flex overflow-hidden">
+    <div className="flex-1 min-w-0 h-full flex flex-col">
 
       {/* ── Rollback banner ── */}
-      {gedcomRollbackExpiry && gedcomRollbackExpiry > Date.now() && (
+      {can.transfer && gedcomRollbackExpiry && gedcomRollbackExpiry > Date.now() && (
         <div className="shrink-0 flex items-center gap-3 px-4 py-2 bg-amber-950/60 border-b border-amber-800/50 text-xs">
           <span className="text-amber-300 font-medium">{t('tree.rollbackTitle')}</span>
           <span className="text-amber-500">{t('tree.rollbackDesc')}</span>
@@ -641,125 +598,51 @@ export default function FamilyTreeTab({
               onClick={() => setRollbackExpiry(null)}
               className="text-amber-600 hover:text-amber-400 transition-colors"
               title={t('common.close')}
-            >✕</button>
+            ><Icon name="close" className="w-3 h-3" /></button>
           </div>
         </div>
       )}
 
-      {/* ── Toolbar ── */}
-      <div className="shrink-0 h-11 flex items-center gap-2 px-3" style={{ background: '#111117', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-
-        {/* Sidebar toggle */}
-        <button
-          onClick={() => setSidebarOpen(o => !o)}
-          className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors shrink-0 ${sidebarOpen ? 'bg-zinc-700 text-zinc-100' : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'}`}
-          title={t('tree.personList')}
-        >
-          <svg width="16" height="12" viewBox="0 0 16 12" fill="none">
-            <rect x="0" y="0" width="16" height="2" rx="1" fill="currentColor"/>
-            <rect x="0" y="5" width="16" height="2" rx="1" fill="currentColor"/>
-            <rect x="0" y="10" width="16" height="2" rx="1" fill="currentColor"/>
-          </svg>
-        </button>
-
-        {/* New person */}
-        <button
-          onClick={() => setShowNew(true)}
-          className="h-7 px-3 text-xs font-medium bg-brand-500 hover:bg-brand-600 text-white rounded-full transition-colors shrink-0"
-        >{t('tree.newPerson')}</button>
-
-        {/* Family dropdown — only if there are multi-person groups */}
-        {groups.length > 0 && (
-          <>
-            <div className="w-px h-5 bg-zinc-700 shrink-0" />
+      <div className="shrink-0 flex flex-col gap-3 px-(--page-pad) pb-2 empty:hidden">
+        <PageHeader title={title ?? t('tab.genealogy')} className="mb-0!"
+          meta={t('tree.statsLine', { persons: displayPersons.length, relations: displayRelations.length })}
+          actions={can.transfer && <>
+            {persons.length > 0 && <Button icon="share" onClick={() => setShowShareModal(true)} title={t('share.title')}>{t('share.button')}</Button>}
+            <Menu label={t('ui.more')} busy={exporting || exportingGedcom} items={[
+              // Only a chosen family can be exported as a picture.
+              ...(activeGroup ? [{ icon: 'photo' as const, label: exporting ? t('tree.exportingPng') : t('tree.exportPng'), hint: t('tree.exportTreeTooltip'), disabled: exporting, onSelect: () => setShowExportModal(true) }] : []),
+              ...(persons.length > 0 ? [{ icon: 'download' as const, label: exportingGedcom ? t('tree.exportGedcomBusy') : t('tree.exportGedcom'), hint: t('tree.exportGedcomTooltip'), disabled: exportingGedcom, onSelect: () => setShowGedcomModal(true) }] : []),
+              { icon: 'upload' as const, label: t('tree.importGedcom'), hint: t('tree.importGedcomTooltip'), onSelect: () => setShowGedcomImport(true) },
+            ]} />
+          </>}
+          primary={can.edit && <Button variant="primary" icon="plus" onClick={() => setShowNew(true)}>{t('tree.newPerson')}</Button>} />
+        <Toolbar label={t('ui.tools')} end={lines && activeView === 'tree' && persons.length > 0 && <LineKeyRow />}>
+          <IconButton icon="sidebar" active={sidebarOpen} label={t('tree.personList')} onClick={() => setSidebarOpen(o => !o)} />
+          {persons.length > 0 && (
+            <Segmented<'tree' | 'stats'> label={t('ui.view')} value={activeView} onChange={setActiveView}
+              options={[{ value: 'tree', label: t('tree.viewTree'), icon: 'tree', withText: true }, { value: 'stats', label: t('tree.viewStats'), icon: 'chart', withText: true }]} />
+          )}
+          {/* Only if there are groups of more than one person */}
+          {groups.length > 0 && (
             <FamilyDropdown
               groups={groups}
               groupNames={groupNames}
               selectedKey={selectedGroupKey}
               allCount={persons.length}
               onSelect={key => { setSelectedGroupKey(key); setSelectedId(null); setPersonFilter(null) }}
-              onRename={renameGroup}
+              onRename={can.project ? renameGroup : undefined}
             />
-          </>
-        )}
-
-        {/* Export tree — only when a specific family group is selected */}
-        {activeGroup && (
-          <button
-            onClick={() => setShowExportModal(true)}
-            disabled={exporting}
-            className="h-7 px-3 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 border border-zinc-700 hover:border-zinc-600 rounded-full transition-colors shrink-0 disabled:opacity-40"
-            title={t('tree.exportTreeTooltip')}
-          >
-            {exporting ? t('tree.exportingPng') : t('tree.exportPng')}
-          </button>
-        )}
-
-        {/* Share with a relative — a saved, re-runnable selection */}
-        {persons.length > 0 && (
-          <button
-            onClick={() => setShowShareModal(true)}
-            className="h-7 px-3 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 border border-zinc-700 hover:border-zinc-600 rounded-full transition-colors shrink-0"
-            title={t('share.title')}
-          >
-            {t('share.button')}
-          </button>
-        )}
-
-        {/* GEDCOM export/import */}
-        {persons.length > 0 && (
-          <button
-            onClick={() => setShowGedcomModal(true)}
-            disabled={exportingGedcom}
-            className="h-7 px-3 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 border border-zinc-700 hover:border-zinc-600 rounded-full transition-colors shrink-0 disabled:opacity-40"
-            title={t('tree.exportGedcomTooltip')}
-          >
-            {exportingGedcom ? t('tree.exportGedcomBusy') : t('tree.exportGedcom')}
-          </button>
-        )}
-        <button
-          onClick={() => setShowGedcomImport(true)}
-          className="h-7 px-3 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 border border-zinc-700 hover:border-zinc-600 rounded-full transition-colors shrink-0"
-          title={t('tree.importGedcomTooltip')}
-        >
-          {t('tree.importGedcom')}
-        </button>
-
-        {/* View toggle */}
-        {persons.length > 0 && (
-          <>
-            <div className="w-px h-5 bg-zinc-700 shrink-0" />
-            <div className="flex rounded-lg border border-zinc-700/80 overflow-hidden shrink-0">
-              <button
-                onClick={() => setActiveView('tree')}
-                className={`h-7 px-3 text-xs font-medium transition-all ${activeView === 'tree' ? 'bg-brand-500/10 text-brand-300 ring-inset ring-1 ring-brand-500/20' : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'}`}
-              >{t('tree.viewTree')}</button>
-              <button
-                onClick={() => setActiveView('stats')}
-                className={`h-7 px-3 text-xs font-medium transition-all ${activeView === 'stats' ? 'bg-brand-500/10 text-brand-300 ring-inset ring-1 ring-brand-500/20' : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'}`}
-              >{t('tree.viewStats')}</button>
-            </div>
-          </>
-        )}
-
-        {/* Stats */}
-        <div className="ml-auto text-xs text-zinc-600 shrink-0 tabular-nums">
-          {t('tree.statsLine', { persons: displayPersons.length, relations: displayRelations.length })}
-        </div>
+          )}
+        </Toolbar>
       </div>
 
       {/* ── Content ── */}
       <div className="flex flex-1 min-h-0">
 
         {/* Sidebar */}
-        <div className={`flex flex-col overflow-hidden transition-all duration-300 shrink-0 ${sidebarOpen && activeView === 'tree' ? 'w-56' : 'w-0'}`} style={{ background: '#0f0e15', borderRight: '1px solid rgba(255,255,255,0.06)' }}>
-          <div className="p-2 space-y-1.5" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder={t('tree.search')}
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-brand-400"
-            />
+        <div inert={!sidebarOpen || activeView !== 'tree'} className={`person-list flex flex-col overflow-hidden transition-all duration-300 shrink-0 ${sidebarOpen && activeView === 'tree' ? 'w-64' : 'w-0'} bg-rail`}>
+          <div className="p-2 space-y-1.5 border-b border-veil/6">
+            <SearchField size="md" label={t('tree.search')} value={search} onChange={setSearch} />
             {/* Unlinked filter — always show if unlinked persons exist */}
             {!selectedGroupKey && unlinkedCount > 0 && (
               <button
@@ -776,7 +659,7 @@ export default function FamilyTreeTab({
                 <span className="truncate" title={personFilter.label}>{personFilter.label}</span>
                 <span className="flex items-center gap-1.5 shrink-0">
                   <span className="tabular-nums">{personFilter.ids.size}</span>
-                  <button onClick={() => setPersonFilter(null)} title={t('common.close')} className="text-brand-400 hover:text-brand-100 transition-colors">✕</button>
+                  <button onClick={() => setPersonFilter(null)} title={t('common.close')} className="text-brand-400 hover:text-brand-100 transition-colors"><Icon name="close" className="w-3 h-3" /></button>
                 </span>
               </div>
             )}
@@ -791,14 +674,26 @@ export default function FamilyTreeTab({
             {sidebarPersons.map(p => (
               <button
                 key={p.id}
+                data-person={p.id}
                 onClick={() => setSelectedId(p.id)}
-                className={`w-full flex items-center gap-2.5 py-2 text-left transition-all ${selectedId === p.id ? 'bg-brand-500/10 border-l-2 border-brand-400 pl-[10px] pr-3' : 'border-l-2 border-transparent pl-[10px] pr-3 hover:bg-zinc-800/70'}`}
+                disabled={p.is_placeholder}
+                title={p.is_placeholder ? t('person.privatePerson') : undefined}
+                aria-current={selectedId === p.id || undefined}
+                className={`tree-person w-full flex items-start gap-2.5 py-2 text-left transition-all ${selectedId === p.id ? 'bg-brand-500/10 border-l-2 border-brand-400 pl-[10px] pr-3' : 'border-l-2 border-transparent pl-[10px] pr-3 hover:bg-zinc-800/70'}`}
               >
-                <PersonAvatar person={p} size={32} />
+                {lines ? <RingAvatar person={p} size={36} /> : <PersonAvatar person={p} size={32} />}
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm text-zinc-100 truncate font-medium">{displayPersonName(p, nameOrder)}</div>
-                  <div className="text-xs text-zinc-500 truncate">{lifespan(p) ?? (p.face_count > 0 ? t('tree.photos', { n: p.face_count }) : t('tree.noPhotos'))}</div>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="flex-1 min-w-0 text-sm text-ink truncate font-medium" title={displayPersonName(p, nameOrder)}>{displayPersonName(p, nameOrder)}</span>
+                    <LineLetters lines={lines?.of.get(p.id) ?? []} className="shrink-0 text-xs" />
+                  </div>
+                  <div className="text-xs text-soft truncate">{personLifeSummary(p) || (p.face_count > 0 ? t('tree.photos', { n: p.face_count }) : p.is_placeholder ? t('person.privatePerson') : t('tree.noPhotos'))}</div>
+                  <FamilyContextLines fam={familyMap.get(p.id)} />
+                  {can.changed.has(p.id) && <Tag tone="accent" icon="edit" className="mt-1">{t('hub.person.changed')}</Tag>}
                 </div>
+                {p.is_private && (
+                  <span className="text-amber-400 shrink-0" title={t('person.privateMark')}><LockIcon className="w-3 h-3" /></span>
+                )}
               </button>
             ))}
           </div>
@@ -814,14 +709,8 @@ export default function FamilyTreeTab({
               onSelectPerson={selectPersonFromStats}
             />
           ) : displayPersons.length === 0 && !isLoading ? (
-            <div className="h-full flex flex-col items-center justify-center gap-3 text-center">
-              <div className="text-5xl opacity-15">🌳</div>
-              <p className="text-zinc-500 text-sm">{t('tree.empty')}</p>
-              <button onClick={() => setShowNew(true)}
-                className="px-4 py-2 text-sm bg-brand-500 hover:bg-brand-600 text-white rounded-lg transition-colors">
-                {t('tree.addNew')}
-              </button>
-            </div>
+            <EmptyState icon="tree" className="h-full" title={t('tree.empty')}
+              action={can.edit && <Button size="md" onClick={() => setShowNew(true)}>{t('tree.newPerson')}</Button>} />
           ) : (
             <TreeView
               key={selectedGroupKey ?? '__all__'}
@@ -829,21 +718,7 @@ export default function FamilyTreeTab({
               relations={displayRelations}
               selectedId={selectedId}
               onSelect={id => setSelectedId(id)}
-              panelOpen={!!selectedId}
-            />
-          )}
-
-          {activeView === 'tree' && selectedId && selected && (
-            <PersonPanel
-              key={selectedId}
-              person={selected}
-              persons={persons}
-              relations={relations}
-              onClose={() => setSelectedId(null)}
-              onNavigateTo={id => setSelectedId(id)}
-              onNavToEvent={onNavToEvent}
-              onNavToDocument={onNavToDocument}
-              onDeleted={() => setSelectedId(null)}
+              onClear={() => setSelectedId(null)}
             />
           )}
         </div>
@@ -896,6 +771,8 @@ export default function FamilyTreeTab({
         />
       )}
 
+    </div>
+    {personPanel}
     </div>
   )
 }

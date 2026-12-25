@@ -17,8 +17,8 @@ Two conventions that are easy to get wrong:
   Same reason `_doc_person_dict` in main.py exists.
 * **Privacy.** Everything filters `COALESCE(is_private,0)=0` unless the user
   turned on `allow_private`. `COALESCE` because databases predating the v5
-  migration have NULLs there. Note `persons` has no `is_private` column — a
-  person is never private, only their relations/notes/documents/events are.
+  migration have NULLs there. Private *people*, and what hangs on them, are
+  hidden below the tools by `private_view.py`, which `execute` puts in force.
 """
 
 from __future__ import annotations
@@ -52,6 +52,7 @@ from ..database import (
 )
 from .pdf_text import has_text_layer, is_pdf, text_layer as pdf_text_layer
 from .primer import PROFILE_FIELDS
+from .private_view import private_view
 
 MAX_RESULTS = 50
 
@@ -107,7 +108,11 @@ class ToolRegistry:
         tool = self._tools.get(name)
         if tool is None:
             raise KeyError(f"Unknown tool: {name}")
-        return tool.handler(ctx, args or {})
+        if ctx is None or getattr(ctx, "db", None) is None:
+            return tool.handler(ctx, args or {})
+        with private_view(ctx.db, ctx.allow_private) as view:
+            result = tool.handler(ctx, args or {})
+            return view.scrub(result) if view else result
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -127,6 +132,13 @@ def _norm(s: str | None) -> str:
     return stripped.casefold().strip()
 
 
+def _shown(ctx: ToolContext, text: str | None) -> str:
+    """The text without the names of held-back people. `execute` does this to every result, but a
+    text that is cut first can lose the end of a mention, and the name before it is then just a name."""
+    view = ctx.db.info.get("private_view")
+    return view.scrub(text or "") if view else text or ""
+
+
 def _priv_ok(ctx: ToolContext, obj: Any) -> bool:
     if ctx.allow_private:
         return True
@@ -135,6 +147,8 @@ def _priv_ok(ctx: ToolContext, obj: Any) -> bool:
 
 def _person_stub(p: DBPerson) -> dict[str, Any]:
     """Name parts, not the composed name — see module docstring."""
+    if p.is_placeholder or (p.is_private and p.name is None):
+        return {"id": p.id, "name": "?", "note": "A private person; nothing else may be said about them."}
     return {
         "id": p.id,
         "title": p.title,
@@ -393,13 +407,13 @@ def _document_body(ctx: ToolContext, d: DBDocument) -> tuple[str, str]:
     whether the same document can be opened.
     """
     if bool(d.is_text):
-        return _text_body(ctx, d), "text"
+        return _shown(ctx, _text_body(ctx, d)), "text"
     body = _transcript_body(d)
     if body:
-        return body, "transcript"
+        return _shown(ctx, body), "transcript"
     body, _others = _pdf_body(ctx, d)
     if has_text_layer(body):
-        return body, "pdf"
+        return _shown(ctx, body), "pdf"
     return "", ""
 
 
@@ -1180,18 +1194,18 @@ def _t_search_text(ctx: ToolContext, a: dict[str, Any]) -> Any:
     for n in ctx.db.query(DBPersonNote).order_by(DBPersonNote.id).all():
         if not _priv_ok(ctx, n):
             continue
-        body = f"{n.title or ''}\n{n.content or ''}"
-        if q in _norm(body):
+        content = _shown(ctx, n.content)
+        if q in _norm(f"{n.title or ''}\n{content}"):
             hits.append({
                 "kind": "note", "id": n.id, "person_id": n.person_id,
-                "title": n.title, "excerpt": _excerpt(n.content or ""),
+                "title": n.title, "excerpt": _excerpt(content),
             })
 
     for d in ctx.db.query(DBDocument).order_by(DBDocument.id).all():
         if not _priv_ok(ctx, d):
             continue
         text_body, _kind = _document_body(ctx, d)
-        body = "\n".join(filter(None, [d.title, d.description, text_body]))
+        body = "\n".join(filter(None, [d.title, _shown(ctx, d.description), text_body]))
         if q in _norm(body):
             hits.append({
                 "kind": "document", "id": d.id, "title": d.title,
@@ -1202,22 +1216,23 @@ def _t_search_text(ctx: ToolContext, a: dict[str, Any]) -> Any:
         doc = ctx.db.get(DBDocument, dn.document_id)
         if doc is not None and not _priv_ok(ctx, doc):
             continue
-        body = f"{dn.title or ''}\n{dn.content or ''}"
-        if q in _norm(body):
+        content = _shown(ctx, dn.content)
+        if q in _norm(f"{dn.title or ''}\n{content}"):
             hits.append({
                 "kind": "document_note", "id": dn.id, "document_id": dn.document_id,
-                "title": dn.title, "excerpt": _excerpt(dn.content or ""),
+                "title": dn.title, "excerpt": _excerpt(content),
             })
 
     for pr in ctx.db.query(DBPerson).order_by(DBPerson.id).all():
-        if (pr.notes or "").strip() and q in _norm(pr.notes):
+        notes = _shown(ctx, pr.notes)
+        if notes.strip() and q in _norm(notes):
             hits.append({
                 "kind": "profile_note", "id": pr.id, "person_id": pr.id,
-                "excerpt": _excerpt(pr.notes or ""),
+                "excerpt": _excerpt(notes),
             })
 
     for s in ctx.db.query(DBSource).order_by(DBSource.id).all():
-        body = "\n".join(filter(None, [s.title, s.author, s.publisher, s.description]))
+        body = "\n".join(filter(None, [s.title, s.author, s.publisher, _shown(ctx, s.description)]))
         if q in _norm(body):
             hits.append({
                 "kind": "source", "id": s.id, "title": s.title,
@@ -1246,7 +1261,7 @@ def _t_list_written_material(ctx: ToolContext, limit: int) -> Any:
     items: list[dict[str, Any]] = []
 
     def opening(body: str) -> str:
-        text = " ".join((body or "").split())
+        text = " ".join(_shown(ctx, body).split())
         return text[:180] + ("…" if len(text) > 180 else "")
 
     for n in ctx.db.query(DBPersonNote).order_by(DBPersonNote.person_id, DBPersonNote.id).all():

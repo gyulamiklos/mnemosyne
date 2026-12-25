@@ -319,6 +319,84 @@ class ShareRulesPreview(BaseModel):
     # like the rules do, because the profile may not be saved yet and a preview
     # computed without it would disagree with the archive.
     photo_kinship: Optional[dict] = None
+    # The whole option set of the profile, content switches included. Wins over
+    # the three fields above, which older callers send on their own.
+    options: Optional[dict] = None
+
+
+class ShareContentsRequest(BaseModel):
+    """A profile, saved or not, whose archive should be listed item by item."""
+    rules: dict = {}
+    options: dict = {}
+
+
+class HubSettingsUpdate(BaseModel):
+    """Omitted fields keep their value; "" clears them."""
+    url: Optional[str] = None
+    key: Optional[str] = None
+
+
+class HubConnect(BaseModel):
+    """The code from the hub's page, or the address and the key by hand. `open_network`: the user
+    accepts that this address is not encrypted."""
+    code: str = ""
+    url: str = ""
+    key: str = ""
+    open_network: bool = False
+
+
+class HubPublishRequest(BaseModel):
+    profile_id: int
+    digest: str    # of the package the user reviewed
+    first: bool = False    # it becomes the tree of an empty hub, as the review said
+
+
+class HubMemberCreate(BaseModel):
+    name: str
+    can_download: bool = False
+
+
+class HubBranchConnect(BaseModel):
+    code: str    # a member link that may download
+    open_network: bool = False
+
+
+class HubPullApply(BaseModel):
+    """What the user chose of a comparison. Records are named by the ids of `hub_pull.pull`."""
+    token: str
+    persons: dict[str, str] = {}                      # create / merge / skip
+    take: dict[str, list[str]] = {}                   # {kind: new records}
+    fields: dict[str, dict[str, list[str]]] = {}      # {kind: {record: fields to take over}}
+    # Only with the hub's live tree, `hub_home.py`:
+    send: dict[str, list[str]] = {}                   # {kind: records of this computer to send}
+    send_fields: dict[str, dict[str, list[str]]] = {}
+    remove: dict[str, list[str]] = {}                 # {kind: records that are gone there, to delete here}
+
+
+class HubEventCreate(BaseModel):
+    name: str
+    expires_at: str    # ISO, with a time zone
+
+
+class HubQrRequest(BaseModel):
+    text: str
+
+
+class HubAccept(BaseModel):
+    """What the user settled on. Whatever is omitted is taken as it was sent."""
+    person_id: Optional[int] = None             # who it is about, or who is on the photo
+    existing_person_id: Optional[int] = None    # `relative`: somebody the tree already has
+    new_person: Optional[dict] = None           # name parts, dates, places
+    person_ids: Optional[list[int]] = None      # whom a document made from it belongs to
+    title: Optional[str] = None
+    text: Optional[str] = None
+    value: Optional[str] = None
+    replaces: Optional[str] = None              # the present value the user agreed to replace
+
+
+class AppPageReport(BaseModel):
+    id: str
+    open: bool
 
 
 class ShareProfileCreate(BaseModel):

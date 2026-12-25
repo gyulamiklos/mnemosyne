@@ -1,12 +1,21 @@
-import { useState, useRef, useMemo, useEffect } from 'react'
+import { useState, useRef, useMemo, useEffect, useLayoutEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PersonFull, Relation } from '../types'
 import { api } from '../api'
+import { useAbilities, useArrangement } from '../abilities'
+import { Button, Icon, IconButton } from '../ui'
 import TreeExportModal from './TreeExportModal'
 import { useSettings, displayPersonName, displayInitials, useT } from '../SettingsContext'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-import { NW, NH, HG, VG, PAD } from '../treeGeometry'
+import { onlyChildPath, spouseAnchor, treeGeometry, type TreeGeometry } from '../treeGeometry'
+import { layoutBranches } from '../branchLayout'
+import { assignGenerations, buildRelationMaps, treePeople } from '../treePeople'
+import { CASING, ribbons, STRAND, stations, strands, type Station } from '../lineStrands'
+import { LineLetters, lineColour, RingAvatar, useLines } from '../lineMarks'
+import type { FamilyLines } from '../familyLines'
+
+const NO_LINES: FamilyLines['of'] = new Map()
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface LayoutNode {
@@ -17,178 +26,13 @@ interface LayoutNode {
   y: number
 }
 
-interface RelationMaps {
-  childrenOf: Map<number, number[]>
-  parentsOf:  Map<number, number[]>
-  spousesOf:  Map<number, number[]>
-  siblingOf:  Map<number, number[]>
-}
-
 type EdgeType = 'spouse' | 'couple-stem' | 'couple-bar' | 'child-drop' | 'child-single'
-interface EdgeSpec { key: string; type: EdgeType; x1: number; y1: number; x2: number; y2: number }
+interface EdgeSpec { key: string; type: EdgeType; x1: number; y1: number; x2: number; y2: number; /** The two of a marriage. */ couple?: [number, number] }
+
+/** Height of the bar with the tools of the portrait tree. */
+const TOOLS = 60
 
 function clamp(v: number, lo: number, hi: number) { return Math.max(lo, Math.min(hi, v)) }
-
-// ── Relation maps ─────────────────────────────────────────────────────────────
-function buildRelationMaps(relations: Relation[], visibleIds: Set<number>): RelationMaps {
-  const childrenOf = new Map<number, number[]>()
-  const parentsOf  = new Map<number, number[]>()
-  const spousesOf  = new Map<number, number[]>()
-  const siblingOf  = new Map<number, number[]>()
-  for (const r of relations) {
-    if (!visibleIds.has(r.person_a_id) || !visibleIds.has(r.person_b_id)) continue
-    if (r.type === 'parent') {
-      if (!childrenOf.has(r.person_a_id)) childrenOf.set(r.person_a_id, [])
-      childrenOf.get(r.person_a_id)!.push(r.person_b_id)
-      if (!parentsOf.has(r.person_b_id)) parentsOf.set(r.person_b_id, [])
-      parentsOf.get(r.person_b_id)!.push(r.person_a_id)
-    } else if (r.type === 'spouse') {
-      if (!spousesOf.has(r.person_a_id)) spousesOf.set(r.person_a_id, [])
-      spousesOf.get(r.person_a_id)!.push(r.person_b_id)
-      if (!spousesOf.has(r.person_b_id)) spousesOf.set(r.person_b_id, [])
-      spousesOf.get(r.person_b_id)!.push(r.person_a_id)
-    } else if (r.type === 'sibling') {
-      if (!siblingOf.has(r.person_a_id)) siblingOf.set(r.person_a_id, [])
-      siblingOf.get(r.person_a_id)!.push(r.person_b_id)
-      if (!siblingOf.has(r.person_b_id)) siblingOf.set(r.person_b_id, [])
-      siblingOf.get(r.person_b_id)!.push(r.person_a_id)
-    }
-  }
-  // Derive implicit siblings: children who share both parents are siblings
-  for (const [, children] of childrenOf) {
-    for (let i = 0; i < children.length; i++) {
-      for (let j = i + 1; j < children.length; j++) {
-        const a = children[i], b = children[j]
-        const aParents = parentsOf.get(a) ?? []
-        const bParents = parentsOf.get(b) ?? []
-        if (aParents.length < 2 || bParents.length < 2) continue
-        const aSet = new Set(aParents)
-        if (bParents.every(p => aSet.has(p))) {
-          if (!siblingOf.has(a)) siblingOf.set(a, [])
-          if (!siblingOf.get(a)!.includes(b)) siblingOf.get(a)!.push(b)
-          if (!siblingOf.has(b)) siblingOf.set(b, [])
-          if (!siblingOf.get(b)!.includes(a)) siblingOf.get(b)!.push(a)
-        }
-      }
-    }
-  }
-  // Derive implicit spouses: co-parents (persons sharing a common child) are implicitly spouses
-  for (const [, parents] of parentsOf) {
-    for (let i = 0; i < parents.length; i++) {
-      for (let j = i + 1; j < parents.length; j++) {
-        const a = parents[i], b = parents[j]
-        if (!spousesOf.has(a)) spousesOf.set(a, [])
-        if (!spousesOf.get(a)!.includes(b)) spousesOf.get(a)!.push(b)
-        if (!spousesOf.has(b)) spousesOf.set(b, [])
-        if (!spousesOf.get(b)!.includes(a)) spousesOf.get(b)!.push(a)
-      }
-    }
-  }
-  return { childrenOf, parentsOf, spousesOf, siblingOf }
-}
-
-// ── Proband context extraction ─────────────────────────────────────────────────
-// lateralDepth: how many generations DOWN to follow from each ancestor
-// (0 = off, 1 = aunts/uncles, 2 = aunts/uncles + cousins, ...)
-function extractProbandContext(
-  probandId: number,
-  allPersons: PersonFull[],
-  allRelations: Relation[],
-  ancestorDepth: number,
-  descendantDepth: number,
-  lateralDepth: number,
-): Set<number> {
-  const allIds = new Set(allPersons.map(p => p.id))
-  const maps = buildRelationMaps(allRelations, allIds)
-  const visible = new Set<number>([probandId])
-
-  // BFS up: collect direct ancestors, track by level for cousin-depth expansion
-  const ancestorIds = new Set<number>()
-  const ancestorsByLevel = new Map<number, Set<number>>()
-  const ancQueue: Array<[number, number]> = [[probandId, 0]]
-  while (ancQueue.length) {
-    const [id, depth] = ancQueue.shift()!
-    if (depth >= ancestorDepth) continue
-    for (const pid of maps.parentsOf.get(id) ?? []) {
-      if (!visible.has(pid)) {
-        visible.add(pid)
-        ancestorIds.add(pid)
-        const lvl = depth + 1
-        if (!ancestorsByLevel.has(lvl)) ancestorsByLevel.set(lvl, new Set())
-        ancestorsByLevel.get(lvl)!.add(pid)
-        ancQueue.push([pid, depth + 1])
-      }
-    }
-  }
-
-  // BFS down: direct descendants
-  const descQueue: Array<[number, number]> = [[probandId, 0]]
-  while (descQueue.length) {
-    const [id, depth] = descQueue.shift()!
-    if (depth >= descendantDepth) continue
-    for (const cid of maps.childrenOf.get(id) ?? []) {
-      if (!visible.has(cid)) { visible.add(cid); descQueue.push([cid, depth + 1]) }
-    }
-  }
-
-  // Cousin-depth expansion (proband-centric semantics):
-  //   j=1: proband's siblings (parents' other children)
-  //   j=2: aunts/uncles (gen-1) + first cousins (gen-0)
-  //   j=3: great-aunts/uncles (gen-2) + second cousins chain
-  for (let j = 1; j <= Math.min(lateralDepth, ancestorDepth); j++) {
-    for (const ancId of ancestorsByLevel.get(j) ?? []) {
-      for (const child of maps.childrenOf.get(ancId) ?? []) {
-        if (ancestorIds.has(child) || child === probandId) continue
-        if (!allIds.has(child)) continue
-        const q: [number, number][] = [[child, 0]]
-        const seen = new Set<number>([child])
-        while (q.length) {
-          const [lid, d] = q.shift()!
-          if (!visible.has(lid)) visible.add(lid)
-          if (d < j - 1) {
-            for (const cid of maps.childrenOf.get(lid) ?? []) {
-              if (!seen.has(cid) && allIds.has(cid)) { seen.add(cid); q.push([cid, d + 1]) }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  // Include persons connected via direct sibling relations (fixpoint).
-  // Only for siblings whose parents are NOT tracked in this dataset — persons
-  // with known ancestors are reached via the cousin-depth loop above, which
-  // correctly respects lateralDepth.
-  let sibChanged = true
-  while (sibChanged) {
-    sibChanged = false
-    for (const r of allRelations) {
-      if (r.type !== 'sibling') continue
-      const tryAdd = (newId: number) => {
-        if (!allIds.has(newId) || visible.has(newId)) return
-        // Skip if any of the person's parents is a known ancestor — they will be
-        // added (at the right lateralDepth) by the cousin-depth loop instead.
-        if ((maps.parentsOf.get(newId) ?? []).some(pid => ancestorIds.has(pid))) return
-        visible.add(newId); sibChanged = true
-      }
-      if (visible.has(r.person_a_id)) tryAdd(r.person_b_id)
-      if (visible.has(r.person_b_id)) tryAdd(r.person_a_id)
-    }
-  }
-
-  // Add spouses of all visible persons (fixpoint)
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const id of [...visible]) {
-      for (const sid of maps.spousesOf.get(id) ?? []) {
-        if (!visible.has(sid)) { visible.add(sid); changed = true }
-      }
-    }
-  }
-
-  return visible
-}
 
 // ── Collapse helpers ───────────────────────────────────────────────────────────
 function applyCollapse(
@@ -220,520 +64,32 @@ function countSubtreeDescendants(rootId: number, childrenOf: Map<number, number[
   return count
 }
 
-// ── Generation assignment ──────────────────────────────────────────────────────
-function assignGenerations(
-  probandId: number,
-  visibleIds: Set<number>,
-  maps: RelationMaps,
-): Map<number, number> {
-  const genMap = new Map<number, number>()
-  genMap.set(probandId, 0)
-  const queue: number[] = [probandId]
-  const visited = new Set<number>([probandId])
-
-  while (queue.length) {
-    const id = queue.shift()!
-    const g = genMap.get(id)!
-    for (const pid of maps.parentsOf.get(id) ?? []) {
-      if (!visibleIds.has(pid) || visited.has(pid)) continue
-      visited.add(pid); genMap.set(pid, g - 1); queue.push(pid)
-    }
-    for (const cid of maps.childrenOf.get(id) ?? []) {
-      if (!visibleIds.has(cid) || visited.has(cid)) continue
-      visited.add(cid); genMap.set(cid, g + 1); queue.push(cid)
-    }
-    for (const sid of maps.spousesOf.get(id) ?? []) {
-      if (!visibleIds.has(sid) || visited.has(sid)) continue
-      visited.add(sid); genMap.set(sid, g); queue.push(sid)
-    }
-    for (const sid of maps.siblingOf.get(id) ?? []) {
-      if (!visibleIds.has(sid) || visited.has(sid)) continue
-      visited.add(sid); genMap.set(sid, g); queue.push(sid)
-    }
-  }
-
-  for (const id of visibleIds) { if (!genMap.has(id)) genMap.set(id, 0) }
-
-  let changed = true
-  for (let i = 0; i < 10 && changed; i++) {
-    changed = false
-    for (const id of visibleIds) {
-      for (const sid of maps.spousesOf.get(id) ?? []) {
-        if (!visibleIds.has(sid)) continue
-        const ga = genMap.get(id) ?? 0, gb = genMap.get(sid) ?? 0
-        if (ga !== gb) {
-          const g = Math.abs(ga) <= Math.abs(gb) ? ga : gb
-          genMap.set(id, g); genMap.set(sid, g); changed = true
-        }
-      }
-      for (const cid of maps.childrenOf.get(id) ?? []) {
-        if (!visibleIds.has(cid)) continue
-        const gp = genMap.get(id) ?? 0, gc = genMap.get(cid) ?? 0
-        if (gc <= gp) { genMap.set(cid, gp + 1); changed = true }
-      }
-    }
-  }
-
-  return genMap
-}
-
-// ── Descendant layout (Reingold-Tilford, cluster-aware) ───────────────────────
-// Each person + their same-generation spouses form one "cluster". Width is
-// computed per cluster so spouses are never interleaved between siblings.
-function layoutDescendants(
-  probandId: number,
-  visibleIds: Set<number>,
-  maps: RelationMaps,
-  genMap: Map<number, number>,
-): Map<number, number> {
-  const probandGen = genMap.get(probandId) ?? 0
-  const isDesc = (id: number) => visibleIds.has(id) && (genMap.get(id) ?? 0) > probandGen
-
-  // Assign each descendant to a cluster (person + their same-gen spouses).
-  // The smallest ID in the group becomes the primary (cluster representative).
-  const primaryOf = new Map<number, number>()
-  const clusterSpouses = new Map<number, number[]>()
-
-  const descendants = [...visibleIds]
-    .filter(isDesc)
-    .sort((a, b) => ((genMap.get(a) ?? 0) - (genMap.get(b) ?? 0)) || (a - b))
-
-  for (const id of descendants) {
-    if (primaryOf.has(id)) continue
-    const myGen = genMap.get(id) ?? 0
-    const spHere = (maps.spousesOf.get(id) ?? [])
-      .filter(s => isDesc(s) && !primaryOf.has(s) && (genMap.get(s) ?? 0) === myGen)
-      .sort((a, b) => a - b)
-    primaryOf.set(id, id)
-    clusterSpouses.set(id, spHere)
-    for (const s of spHere) primaryOf.set(s, id)
-  }
-
-  const getChildClusters = (primary: number): number[] => {
-    const members = [primary, ...(clusterSpouses.get(primary) ?? [])]
-    const seen = new Set<number>()
-    for (const m of members) {
-      for (const cid of (maps.childrenOf.get(m) ?? []).filter(isDesc)) {
-        seen.add(primaryOf.get(cid) ?? cid)
-      }
-    }
-    return [...seen]
-  }
-
-  // Compute width bottom-up: cluster width = max(personal slots, children total)
-  const widthMap = new Map<number, number>()
-  const proc1 = new Set<number>()
-
-  function computeWidth(primary: number): number {
-    if (proc1.has(primary)) return widthMap.get(primary) ?? (NW + HG)
-    proc1.add(primary)
-    const step = NW + HG
-    const personalW = (1 + (clusterSpouses.get(primary) ?? []).length) * step
-    const childCs = getChildClusters(primary)
-    if (!childCs.length) { widthMap.set(primary, personalW); return personalW }
-    const childTotal = childCs.reduce((s, c) => s + computeWidth(c), 0)
-    const w = Math.max(personalW, childTotal)
-    widthMap.set(primary, w); return w
-  }
-
-  // Assign x positions top-down: couple centered above their children
-  const xMap = new Map<number, number>()
-  const proc2 = new Set<number>()
-
-  function assignX(primary: number, left: number) {
-    if (proc2.has(primary)) return
-    proc2.add(primary)
-    const w = widthMap.get(primary) ?? (NW + HG)
-    const center = left + w / 2
-    const spouses = clusterSpouses.get(primary) ?? []
-    const n = 1 + spouses.length
-    const step = NW + HG
-
-    // Sort spouses by shared-children count (desc): most-children spouse goes left of primary
-    const myChildSet = new Set(maps.childrenOf.get(primary) ?? [])
-    const sharedKids = (sid: number) =>
-      (maps.childrenOf.get(sid) ?? []).filter(c => myChildSet.has(c)).length
-    const sorted = [...spouses].sort((a, b) => sharedKids(b) - sharedKids(a))
-
-    // Spread symmetrically around primary: left half left, right half right.
-    // 1 spouse → same as before (left=0, primary at 0, spouse at 1).
-    // 2 spouses → [spouse0] [primary] [spouse1] — primary centred between them.
-    const leftCount = Math.floor(sorted.length / 2)
-    // Span of cards without trailing gap: n*step - HG
-    const clusterLeft = center - (n * step - HG) / 2
-    xMap.set(primary, clusterLeft + leftCount * step + NW / 2)
-    sorted.slice(0, leftCount).forEach((sid, i) =>
-      xMap.set(sid, clusterLeft + (leftCount - 1 - i) * step + NW / 2))
-    sorted.slice(leftCount).forEach((sid, i) =>
-      xMap.set(sid, clusterLeft + (leftCount + 1 + i) * step + NW / 2))
-    // Place child clusters left-to-right
-    let cursor = left
-    for (const c of getChildClusters(primary)) {
-      if (!proc2.has(c)) { assignX(c, cursor); cursor += widthMap.get(c) ?? step }
-    }
-  }
-
-  // Root clusters: direct descendants of proband (and proband's gen-0 spouses)
-  const rootClusters = new Set<number>()
-  for (const cid of (maps.childrenOf.get(probandId) ?? []).filter(isDesc)) {
-    rootClusters.add(primaryOf.get(cid) ?? cid)
-  }
-  for (const sid of (maps.spousesOf.get(probandId) ?? []).filter(
-    s => visibleIds.has(s) && (genMap.get(s) ?? 0) === probandGen,
-  )) {
-    for (const cid of (maps.childrenOf.get(sid) ?? []).filter(isDesc)) {
-      rootClusters.add(primaryOf.get(cid) ?? cid)
-    }
-  }
-
-  for (const p of rootClusters) computeWidth(p)
-  let cursor = 0
-  for (const p of rootClusters) {
-    if (!proc2.has(p)) { assignX(p, cursor); cursor += widthMap.get(p) ?? (NW + HG) }
-  }
-
-  return xMap
-}
-
-// ── Ancestor layout (Ahnentafel pedigree slots) ────────────────────────────────
-function layoutAncestors(
-  probandId: number,
-  visibleIds: Set<number>,
-  maps: RelationMaps,
-  genMap: Map<number, number>,
-  centerX: number,
-): Map<number, number> {
-  const xMap = new Map<number, number>()
-  const probandGen = genMap.get(probandId) ?? 0
-  const ahnIndex = new Map<number, number>([[probandId, 1]])
-  const queue = [probandId]
-  const visited = new Set<number>([probandId])
-
-  while (queue.length) {
-    const id = queue.shift()!
-    const idx = ahnIndex.get(id)!
-    const parents = (maps.parentsOf.get(id) ?? [])
-      .filter(pid => visibleIds.has(pid) && (genMap.get(pid) ?? 0) < probandGen)
-      .sort((a, b) => a - b)
-    if (parents[0] && !visited.has(parents[0])) {
-      visited.add(parents[0]); ahnIndex.set(parents[0], idx * 2); queue.push(parents[0])
-    }
-    if (parents[1] && !visited.has(parents[1])) {
-      visited.add(parents[1]); ahnIndex.set(parents[1], idx * 2 + 1); queue.push(parents[1])
-    }
-  }
-
-  const genGroups = new Map<number, Array<{ id: number; ahn: number }>>()
-  for (const [id, ahn] of ahnIndex) {
-    const g = genMap.get(id) ?? 0
-    if (g >= probandGen) continue
-    if (!genGroups.has(g)) genGroups.set(g, [])
-    genGroups.get(g)!.push({ id, ahn })
-  }
-
-  for (const persons of genGroups.values()) {
-    persons.sort((a, b) => a.ahn - b.ahn)
-    const step = 2 * (NW + HG)
-    persons.forEach(({ id }, i) =>
-      xMap.set(id, centerX + (i - (persons.length - 1) / 2) * step)
-    )
-  }
-
-  return xMap
-}
-
-// ── Gen-0 row layout ───────────────────────────────────────────────────────────
-function layoutGen0Row(
-  probandId: number,
-  probandX: number,
-  visibleIds: Set<number>,
-  maps: RelationMaps,
-  genMap: Map<number, number>,
-): Map<number, number> {
-  const xMap = new Map<number, number>()
-  const probandGen = genMap.get(probandId) ?? 0
-  const step = NW + HG
-
-  const probandSpouses = (maps.spousesOf.get(probandId) ?? []).filter(
-    sid => visibleIds.has(sid) && (genMap.get(sid) ?? 0) === probandGen,
-  )
-  const probandParents = maps.parentsOf.get(probandId) ?? []
-  const siblings = new Set<number>()
-  for (const pid of probandParents) {
-    for (const sibId of maps.childrenOf.get(pid) ?? []) {
-      if (sibId !== probandId && visibleIds.has(sibId) && (genMap.get(sibId) ?? 0) === probandGen) {
-        siblings.add(sibId)
-      }
-    }
-  }
-  // Also include persons connected via direct sibling relations
-  for (const sibId of maps.siblingOf.get(probandId) ?? []) {
-    if (visibleIds.has(sibId) && (genMap.get(sibId) ?? 0) === probandGen) siblings.add(sibId)
-  }
-
-  xMap.set(probandId, probandX)
-  probandSpouses.forEach((sid, i) => xMap.set(sid, probandX + (i + 1) * step))
-
-  const nucleusLeft  = probandX - NW / 2
-  const nucleusRight = probandX + probandSpouses.length * step + NW / 2
-
-  // Classify siblings by which side of the proband's ancestry they belong to.
-  // Sorted proband parents: lower ID = Ahnentafel-2 = left, higher ID = Ahnentafel-3 = right.
-  const probandParentsSorted = [...probandParents].sort((a, b) => a - b)
-  const leftParent  = probandParentsSorted[0] ?? null
-  const rightParent = probandParentsSorted[1] ?? null
-  const probandParentSet = new Set(probandParents)
-
-  const leftOnlySibs:  number[] = []
-  const rightOnlySibs: number[] = []
-  const neutralSibs:   number[] = []
-
-  for (const sid of siblings) {
-    const sidParents    = maps.parentsOf.get(sid) ?? []
-    const sharedParents = sidParents.filter(p => probandParentSet.has(p))
-    const extraParents  = sidParents.filter(p => !probandParentSet.has(p))
-
-    if (rightParent == null) {
-      // Proband has one known parent. Siblings with additional (outside) parents
-      // go right; pure half-siblings via the same single parent go left.
-      if (extraParents.length > 0) rightOnlySibs.push(sid)
-      else                          leftOnlySibs.push(sid)
-    } else {
-      const fromLeft  = sharedParents.includes(leftParent!)
-      const fromRight = sharedParents.includes(rightParent!)
-      if      (fromLeft && !fromRight) leftOnlySibs.push(sid)
-      else if (fromRight && !fromLeft) rightOnlySibs.push(sid)
-      else                              neutralSibs.push(sid)
-    }
-  }
-
-  const leftSibs  = [...leftOnlySibs,  ...neutralSibs.slice(0, Math.floor(neutralSibs.length / 2))]
-  const rightSibs = [...rightOnlySibs, ...neutralSibs.slice(Math.floor(neutralSibs.length / 2))]
-
-  let leftCursor = nucleusLeft - HG
-  for (let i = leftSibs.length - 1; i >= 0; i--) {
-    const sid = leftSibs[i]
-    const sibSpouses = (maps.spousesOf.get(sid) ?? []).filter(
-      s => visibleIds.has(s) && (genMap.get(s) ?? 0) === probandGen && s !== probandId,
-    )
-    const totalW = (1 + sibSpouses.length) * step - HG
-    const sibX = leftCursor - totalW + NW / 2
-    xMap.set(sid, sibX)
-    sibSpouses.forEach((s, j) => xMap.set(s, sibX + (j + 1) * step))
-    leftCursor -= totalW + HG
-  }
-
-  let rightCursor = nucleusRight + HG
-  for (const sid of rightSibs) {
-    const sibSpouses = (maps.spousesOf.get(sid) ?? []).filter(
-      s => visibleIds.has(s) && (genMap.get(s) ?? 0) === probandGen && s !== probandId,
-    )
-    xMap.set(sid, rightCursor + NW / 2)
-    sibSpouses.forEach((s, j) => xMap.set(s, rightCursor + NW / 2 + (j + 1) * step))
-    rightCursor += (1 + sibSpouses.length) * step + HG
-  }
-
-  return xMap
-}
-
 // ── Full proband layout ────────────────────────────────────────────────────────
 function buildProbandLayout(
   probandId: number,
   allPersons: PersonFull[],
   allRelations: Relation[],
-  ancestorDepth: number,
-  descendantDepth: number,
-  lateralDepth: number,
+  rawVisible: Set<number>,
   collapsedIds: Set<number>,
-  activeSpouseOf: Map<number, number> = new Map(),
+  g: TreeGeometry,
 ): LayoutNode[] {
-  const rawVisible = extractProbandContext(probandId, allPersons, allRelations, ancestorDepth, descendantDepth, lateralDepth)
-
-  // Remove inactive spouses from rawVisible BEFORE buildRelationMaps — the implicit
-  // co-parent derivation inside buildRelationMaps would otherwise re-add them as
-  // implicit spouses (co-parents of shared children), bypassing filteredRelations.
-  for (const [pid, activeSpouseId] of activeSpouseOf) {
-    if (!rawVisible.has(pid)) continue
-    for (const r of allRelations) {
-      if (r.type !== 'spouse') continue
-      const otherId = r.person_a_id === pid ? r.person_b_id
-                    : r.person_b_id === pid ? r.person_a_id
-                    : null
-      if (otherId != null && otherId !== activeSpouseId) rawVisible.delete(otherId)
-    }
-  }
-
+  const { NH, VG } = g
   const rawMaps    = buildRelationMaps(allRelations, rawVisible)
   const visibleIds = applyCollapse(rawVisible, collapsedIds, rawMaps.childrenOf)
   const maps       = buildRelationMaps(allRelations, visibleIds)
   const genMap     = assignGenerations(probandId, visibleIds, maps)
-  const probandGen = genMap.get(probandId) ?? 0
-
-  // Descendant positions
-  const descXMap = layoutDescendants(probandId, visibleIds, maps, genMap)
-
-  // Proband's ideal X = center of its gen+1 children
-  const spouses0 = (maps.spousesOf.get(probandId) ?? []).filter(
-    sid => visibleIds.has(sid) && (genMap.get(sid) ?? 0) === probandGen,
-  )
-  const childrenGen1 = new Set((maps.childrenOf.get(probandId) ?? []).filter(
-    cid => visibleIds.has(cid) && (genMap.get(cid) ?? 0) === probandGen + 1,
-  ))
-  for (const sid of spouses0) {
-    for (const cid of maps.childrenOf.get(sid) ?? []) {
-      if (visibleIds.has(cid) && (genMap.get(cid) ?? 0) === probandGen + 1) childrenGen1.add(cid)
-    }
-  }
-  const probandIdealX = childrenGen1.size > 0
-    ? [...childrenGen1].reduce((s, cid) => s + (descXMap.get(cid) ?? 0), 0) / childrenGen1.size
-    : 0
-
-  const ancXMap  = layoutAncestors(probandId, visibleIds, maps, genMap, probandIdealX)
-  const gen0XMap = layoutGen0Row(probandId, probandIdealX, visibleIds, maps, genMap)
-
-  // Merge: gen0 overrides others for gen-0 positions
-  const combinedX = new Map<number, number>()
-  for (const [id, x] of descXMap) combinedX.set(id, x)
-  for (const [id, x] of ancXMap)  combinedX.set(id, x)
-  for (const [id, x] of gen0XMap) combinedX.set(id, x)
-
-  // Unified fallback — three anchors, loop to convergence.
-  // KEY INVARIANT: when any person is placed via sibling or parent anchor,
-  // their unpositioned same-gen spouses are placed IMMEDIATELY in the same step
-  // so no third party can be inserted between a couple.
-  //
-  // genOcc(gen): returns only x-values occupied by nodes in that generation.
-  // Cross-generation x-collisions (e.g. proband at x=0 blocking an ancestor's
-  // spouse from taking x=0 in a different row) caused spouses to be pushed
-  // arbitrarily far left/right. Always filter by generation.
-  const genOcc = (gen: number): Set<number> => {
-    const s = new Set<number>()
-    for (const [oid, ox] of combinedX) {
-      if ((genMap.get(oid) ?? 0) === gen) s.add(ox)
-    }
-    return s
-  }
-
-  let passN = true
-  while (passN) {
-    passN = false
-    for (const id of visibleIds) {
-      if (combinedX.has(id)) continue
-      const myGen = genMap.get(id) ?? 0
-
-      // Place `id` at `pos`, then immediately place any unpositioned same-gen
-      // spouses at their nearest free slot — prevents any person from slipping
-      // between a couple and avoids piling spouses on one side when the other
-      // direction has closer open positions.
-      const placeWithSpouses = (pos: number) => {
-        combinedX.set(id, pos)
-        passN = true
-        const step = NW + HG
-        for (const spId of maps.spousesOf.get(id) ?? []) {
-          if (combinedX.has(spId) || (genMap.get(spId) ?? 0) !== myGen) continue
-          const occ = genOcc(myGen)
-          let leftX = pos - step
-          while (occ.has(leftX)) leftX -= step
-          let rightX = pos + step
-          while (occ.has(rightX)) rightX += step
-          combinedX.set(spId, Math.abs(leftX - pos) <= Math.abs(rightX - pos) ? leftX : rightX)
-        }
-      }
-
-      // A: spouse anchor — place at nearest free slot on EITHER side of partner.
-      // Do NOT fix direction by sign of partnerX: an ancestor at x<0 may still
-      // have its nearest free slot to the right (between it and the tree center).
-      let placed = false
-      for (const sid of maps.spousesOf.get(id) ?? []) {
-        if (!combinedX.has(sid) || (genMap.get(sid) ?? 0) !== myGen) continue
-        const partnerX = combinedX.get(sid)!
-        const occ = genOcc(myGen)
-        const step = NW + HG
-        let leftX = partnerX - step
-        while (occ.has(leftX)) leftX -= step
-        let rightX = partnerX + step
-        while (occ.has(rightX)) rightX += step
-        // Pick the closer free slot; left wins ties (preserves spouse-left convention)
-        const targetX = Math.abs(leftX - partnerX) <= Math.abs(rightX - partnerX) ? leftX : rightX
-        combinedX.set(id, targetX)
-        placed = true; passN = true; break
-      }
-      if (placed) continue
-
-      // B: sibling anchor — direction based on parent position for half-siblings.
-      // If this person has fewer parents than a positioned sibling, they are a
-      // half-sibling: aim them toward their OWN parent(s) rather than following
-      // the sibling cluster (which may be on the opposite side of the tree).
-      const myParents = maps.parentsOf.get(id) ?? []
-      const sibXs: number[] = []
-      let maxSibParentCount = 0
-      for (const pid of myParents) {
-        for (const sibId of maps.childrenOf.get(pid) ?? []) {
-          if (sibId === id || !combinedX.has(sibId) || (genMap.get(sibId) ?? 0) !== myGen) continue
-          sibXs.push(combinedX.get(sibId)!)
-          const cnt = (maps.parentsOf.get(sibId) ?? []).length
-          if (cnt > maxSibParentCount) maxSibParentCount = cnt
-        }
-      }
-      for (const sibId of maps.siblingOf.get(id) ?? []) {
-        if (!combinedX.has(sibId) || (genMap.get(sibId) ?? 0) !== myGen) continue
-        sibXs.push(combinedX.get(sibId)!)
-      }
-      if (sibXs.length > 0) {
-        const sibCenter = sibXs.reduce((a, b) => a + b, 0) / sibXs.length
-        // Half-sibling: fewer parents than the sibling → use own parents as direction ref.
-        const isHalfSibling = myParents.length < maxSibParentCount
-        const myParentXs = myParents.filter(p => combinedX.has(p)).map(p => combinedX.get(p)!)
-        const dirRef = isHalfSibling && myParentXs.length > 0
-          ? myParentXs.reduce((a, b) => a + b, 0) / myParentXs.length
-          : sibCenter
-        const dir = dirRef <= 0 ? -1 : 1
-        let targetX = sibCenter + dir * (NW + HG)
-        const occ = genOcc(myGen)
-        while (occ.has(targetX)) targetX += dir * (NW + HG)
-        placeWithSpouses(targetX)
-        continue
-      }
-
-      // C: parent anchor — place directly below parent, not at generation extreme.
-      // Children of lateral relatives stay visually under their own parent cluster.
-      const posParentXs = myParents.filter(pid => combinedX.has(pid)).map(pid => combinedX.get(pid)!)
-      if (posParentXs.length > 0) {
-        const pc = posParentXs.reduce((a, b) => a + b, 0) / posParentXs.length
-        const dir = pc <= 0 ? -1 : 1
-        let targetX = pc
-        const occ = genOcc(myGen)
-        while (occ.has(targetX)) targetX += dir * (NW + HG)
-        placeWithSpouses(targetX)
-      }
-    }
-  }
-  // Final fallback: truly orphaned persons with no anchor — place rightmost in gen
-  for (const id of visibleIds) {
-    if (combinedX.has(id)) continue
-    const g = genMap.get(id) ?? 0
-    let rightmost = -Infinity
-    for (const [oid, ox] of combinedX) { if ((genMap.get(oid) ?? 0) === g) rightmost = Math.max(rightmost, ox) }
-    combinedX.set(id, rightmost > -Infinity ? rightmost + NW + HG : 0)
-  }
-
-  // Normalize: proband at x = 0
-  const probandFinalX = combinedX.get(probandId) ?? 0
-  for (const [id, x] of combinedX) combinedX.set(id, x - probandFinalX)
-
   const byId = new Map(allPersons.map(p => [p.id, p]))
-  const nodes: LayoutNode[] = []
-  for (const id of visibleIds) {
-    const person = byId.get(id)
-    if (!person) continue
-    const gen = genMap.get(id) ?? 0
-    nodes.push({ id, person, gen, x: combinedX.get(id) ?? 0, y: gen * (NH + VG) })
-  }
-  return nodes
+  const toNodes = (xOf: Map<number, number>): LayoutNode[] => [...visibleIds].flatMap(id => {
+    const person = byId.get(id), gen = genMap.get(id) ?? 0
+    return person ? [{ id, person, gen, x: xOf.get(id) ?? 0, y: gen * (NH + VG) }] : []
+  })
+  return toNodes(layoutBranches({ probandId, visibleIds, maps, genMap, sexOf: id => byId.get(id)?.sex, geometry: g }))
 }
 
 // ── Edge drawing ───────────────────────────────────────────────────────────────
-function buildEdges(nodes: LayoutNode[], relations: Relation[], groupRelations: Relation[], minX: number, minY: number): EdgeSpec[] {
+function buildEdges(nodes: LayoutNode[], relations: Relation[], groupRelations: Relation[], minX: number, minY: number, geometry: TreeGeometry): EdgeSpec[] {
+  const { NH } = geometry
+  const { reach, dy } = spouseAnchor(geometry)
   const nodeMap = new Map(nodes.map(n => [n.id, n]))
   const edges: EdgeSpec[] = []
 
@@ -776,10 +132,10 @@ function buildEdges(nodes: LayoutNode[], relations: Relation[], groupRelations: 
     if (!an || !bn) continue
     const leftN  = an.x <= bn.x ? an : bn
     const rightN = an.x <= bn.x ? bn : an
-    const x1 = leftN.x  + NW / 2 - minX
-    const x2 = rightN.x - NW / 2 - minX
-    const y  = (leftN.y + rightN.y) / 2 - minY
-    if (x1 < x2) edges.push({ key: `sp-${key}`, type: 'spouse', x1, y1: y, x2, y2: y })
+    const x1 = leftN.x  + reach - minX
+    const x2 = rightN.x - reach - minX
+    const y  = (leftN.y + rightN.y) / 2 + dy - minY
+    if (x1 < x2) edges.push({ key: `sp-${key}`, type: 'spouse', x1, y1: y, x2, y2: y, couple: [aId, bId] })
   }
 
   // Parent-child edges grouped by couple
@@ -816,8 +172,8 @@ function buildEdges(nodes: LayoutNode[], relations: Relation[], groupRelations: 
       const leftP = sorted[0], rightP = sorted[sorted.length - 1]
       const spouseKey = [leftP.id, rightP.id].sort().join('-')
       if (spouseSet.has(spouseKey)) {
-        junctionX = (leftP.x + NW / 2 - minX + (rightP.x - NW / 2 - minX)) / 2
-        junctionY = parentNodes[0].y - minY
+        junctionX = (leftP.x + rightP.x) / 2 - minX
+        junctionY = parentNodes[0].y + dy - minY
       } else {
         junctionX = parentNodes.reduce((s, p) => s + p.x, 0) / parentNodes.length - minX
         junctionY = Math.max(...parentNodes.map(p => p.y)) + NH / 2 - minY
@@ -869,60 +225,217 @@ function buildEdges(nodes: LayoutNode[], relations: Relation[], groupRelations: 
   return edges
 }
 
-// ── PersonCard ─────────────────────────────────────────────────────────────────
-function PersonCard({ person, selected, isProband }: {
+// ── People ────────────────────────────────────────────────────────────────────
+
+/**
+ * The size of a name under or beside a portrait: about 13 px on the screen while the tree is zoomed
+ * out, but never so large that a given name is cut off. `height` is the room for the name and the
+ * years, `letter` the width of an average letter of the font, in em.
+ */
+function nameSize(name: string, zoom: number, { min, max, rows, width, height, letter }: { min: number; max: number; rows: number; width: number; height: number; letter: number }) {
+  const words = name.split(/\s+/)
+  for (let size = clamp(Math.round(13 / zoom), min, max); size > min; size--) {
+    const fits = Math.floor(width / (size * letter))
+    let lines = 1, used = 0
+    for (const w of words) {
+      if (used && used + 1 + w.length > fits) { lines++; used = w.length } else used += (used ? 1 : 0) + w.length
+    }
+    // The name at a line height of 1.15, and one line of years a little smaller than the name.
+    if (lines <= rows && words.every(w => w.length <= fits) && lines * size * 1.15 + size * 1.15 <= height) return size
+  }
+  return min
+}
+
+/**
+ * The person as a print: the face as wide as the card, the name on the same sheet under it.
+ * As the tree is zoomed out the name grows, and only the years stay with it.
+ */
+function PortraitCard({ person, selected, isProband, zoom, face, width }: {
   person: PersonFull
   selected: boolean
-  isProband?: boolean
+  isProband: boolean
+  zoom: number
+  face: number
+  width: number
 }) {
   const t = useT()
-  const [imgErr, setImgErr] = useState(false)
+  const [failed, setFailed] = useState(false)
   const { nameOrder } = useSettings()
-  const span = person.birth_year
+  const years = person.birth_year
     ? person.death_year ? `${person.birth_year}–${person.death_year}` : `* ${person.birth_year}`
     : null
-  const fullName = displayPersonName(person, nameOrder)
-  const meta = [span, person.face_count > 0 ? t('treeView.photos', { n: person.face_count }) : null]
-    .filter(Boolean).join(' · ')
+  const photos = person.face_count > 0 ? t('treeView.photos', { n: person.face_count }) : null
+  const name = displayPersonName(person, nameOrder)
+  const tooltip = person.is_placeholder ? t('person.privatePerson')
+    : [person.nickname ? `${name} „${person.nickname}”` : name, years, photos].filter(Boolean).join('\n')
+
+  const changed = useAbilities().changed.has(person.id)
+  const size = nameSize(name, zoom, { min: 16, max: 25, rows: 3, width: width - 16, height: 84, letter: 0.56 })
+  const far = zoom < 0.7
 
   return (
-    <div className={[
-      'absolute inset-0 rounded-xl flex items-center gap-2.5 px-2.5 transition-all overflow-hidden py-1',
-      selected
-        ? 'bg-brand-700 border-2 border-brand-400 shadow-lg shadow-brand-900/60'
-        : 'bg-zinc-800/90 border border-zinc-700/80 hover:border-brand-500/30 hover:bg-zinc-800 hover:shadow-md hover:shadow-brand-950/40',
-    ].join(' ')}>
-      {isProband && (
-        <div className="absolute top-1 right-1 text-xs text-amber-400 leading-none" title={t('treeView.focusPerson')}>★</div>
-      )}
-      {person.thumbnail_face_id && !imgErr ? (
-        <img src={api.faceThumbnailUrl(person.thumbnail_face_id, 96)} alt=""
-          className="w-10 h-10 rounded-full object-cover shrink-0"
-          onError={() => setImgErr(true)} />
-      ) : (
-        <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-xs font-bold ${selected ? 'bg-brand-500 text-white' : 'bg-zinc-700 text-zinc-300'}`}>
-          {displayInitials(person)}
-        </div>
-      )}
-      {/* Four text lines fit (see treeGeometry.ts). The name gets two of them,
-          clipped rather than allowed to push the rest out of the card; the full
-          name stays available in the tooltip. Life span and photo count share
-          the last line — separately they cost a row each and overflowed. */}
-      <div className="min-w-0 flex-1 py-1.5">
-        <div
-          title={fullName}
-          className={`text-xs font-semibold leading-snug break-words line-clamp-2 ${selected ? 'text-white' : 'text-zinc-100'}`}
-        >
-          {fullName}
-        </div>
-        {person.nickname && (
-          <div className={`text-xs leading-snug italic truncate ${selected ? 'text-brand-200/80' : 'text-zinc-400'}`}
-               title={person.nickname}>„{person.nickname}"</div>
+    <button type="button" title={tooltip} aria-pressed={selected}
+      className={`tree-print absolute inset-0 flex flex-col overflow-hidden rounded-lg text-left cursor-pointer ${person.is_placeholder ? 'border border-dashed border-edge' : 'bg-(--print) shadow-(--print-shadow)'}`}>
+      <span className="relative block w-full shrink-0 bg-zinc-700" style={{ height: face }}>
+        {person.thumbnail_face_id && !failed
+          ? <img src={api.faceThumbnailUrl(person.thumbnail_face_id, 320)} alt="" draggable={false} className="w-full h-full object-cover" onError={() => setFailed(true)} />
+          : <span aria-hidden="true" className="w-full h-full flex items-center justify-center text-[2.6rem] font-medium text-soft">{person.is_placeholder ? <Icon name="lock" className="w-10 h-10" /> : displayInitials(person)}</span>}
+        <span className="on-photo absolute top-1.5 right-1.5 flex gap-1">
+          {changed && <span data-changed className="p-1 rounded-md bg-black/75 text-white" title={t('hub.person.changed')}><Icon name="edit" /></span>}
+          {person.is_private && <span className="on-photo p-1 rounded-md bg-black/70 text-amber-300" title={t('person.privateMark')}><Icon name="lock" /></span>}
+          {isProband && <span className="p-1 rounded-md bg-action text-on-action" title={t('treeView.focusPerson')}><Icon name="star" /></span>}
+        </span>
+      </span>
+      <span className="block w-full px-2 pt-1.5">
+        {/* The padding keeps the accents of the first line, which the clamp would cut off. */}
+        <span className={`font-semibold break-words text-ink ${!far && person.nickname ? 'line-clamp-2' : 'line-clamp-3'}`} style={{ fontSize: size, lineHeight: 1.15, paddingTop: '0.12em' }}>{name}</span>
+        {!far && person.nickname && <span className="block text-[14px] leading-[18px] text-soft truncate">„{person.nickname}”</span>}
+        {far
+          ? years && <span className="block text-soft tabular-nums" style={{ fontSize: Math.max(14, size * 0.85), lineHeight: 1.2 }}>{years}</span>
+          : (years || photos) && <span className="block text-[14px] leading-[18px] text-soft tabular-nums truncate">{[years, photos].filter(Boolean).join(' · ')}</span>}
+      </span>
+    </button>
+  )
+}
+
+/**
+ * The person as an oval portrait with a white edge, the name centred under it, and no card.
+ * The name grows as the tree is zoomed out.
+ */
+function OvalPortrait({ person, selected, isProband, zoom, face, oval }: {
+  person: PersonFull
+  selected: boolean
+  isProband: boolean
+  zoom: number
+  face: number
+  oval: number
+}) {
+  const t = useT()
+  const [failed, setFailed] = useState(false)
+  const { nameOrder } = useSettings()
+  const years = person.birth_year
+    ? person.death_year ? `${person.birth_year}–${person.death_year}` : `* ${person.birth_year}`
+    : null
+  const photos = person.face_count > 0 ? t('treeView.photos', { n: person.face_count }) : null
+  const name = displayPersonName(person, nameOrder)
+  const tooltip = person.is_placeholder ? t('person.privatePerson')
+    : [person.nickname ? `${name} „${person.nickname}”` : name, years, photos].filter(Boolean).join('\n')
+  const size = nameSize(name, zoom, { min: 17, max: 25, rows: 2, width: 200, height: 86, letter: 0.54 })
+  const far = zoom < 0.7
+
+  return (
+    <button type="button" title={tooltip} aria-pressed={selected}
+      className="tree-oval absolute inset-0 flex flex-col items-center text-center cursor-pointer outline-none!">
+      <span className="tree-mount relative block shrink-0" style={{ height: face, width: oval }}>
+        <span className="block w-full h-full rounded-[50%] overflow-hidden bg-zinc-700">
+          {person.thumbnail_face_id && !failed
+            ? <img src={api.faceThumbnailUrl(person.thumbnail_face_id, 320)} alt="" draggable={false} className="w-full h-full object-cover" onError={() => setFailed(true)} />
+            : <span aria-hidden="true" className="w-full h-full flex items-center justify-center font-display text-[2.2rem] text-soft">{person.is_placeholder ? <Icon name="lock" className="w-9 h-9" /> : displayInitials(person)}</span>}
+        </span>
+        {(isProband || person.is_private) && (
+          <span className="absolute bottom-0 -right-1 flex gap-1">
+            {person.is_private && <span className="p-1 rounded-full bg-sheet border border-edge text-amber-300" title={t('person.privateMark')}><Icon name="lock" /></span>}
+            {isProband && <span className="p-1 rounded-full bg-action text-on-action" title={t('treeView.focusPerson')}><Icon name="star" /></span>}
+          </span>
         )}
-        {meta && (
-          <div className={`text-xs leading-snug truncate ${selected ? 'text-brand-200' : 'text-zinc-500'}`}>{meta}</div>
+      </span>
+      <span className="block w-full pt-2">
+        <span className={`tree-name font-display font-medium break-words text-ink ${far || person.nickname ? 'line-clamp-2' : 'line-clamp-3'}`} style={{ fontSize: size, lineHeight: 1.15, paddingBottom: '0.1em' }}>{name}</span>
+        {!far && person.nickname && <span className="block text-[14px] leading-[18px] text-soft truncate">„{person.nickname}”</span>}
+        {years && <span className="block text-soft tabular-nums" style={{ fontSize: Math.max(14, size * 0.9), lineHeight: 1.25 }}>{years}</span>}
+      </span>
+    </button>
+  )
+}
+
+/**
+ * The person as a station on the lines: a round portrait with its ring, the name on the outer side.
+ * The name grows as the tree is zoomed out, as far as its longest word leaves room.
+ */
+function StationPerson({ person, selected, isProband, zoom, label, geometry }: {
+  person: PersonFull
+  selected: boolean
+  isProband: boolean
+  zoom: number
+  label: Station['label']
+  geometry: TreeGeometry
+}) {
+  const t = useT()
+  const { nameOrder } = useSettings()
+  const own = useLines()?.of.get(person.id) ?? []
+  const years = person.birth_year
+    ? person.death_year ? `${person.birth_year}–${person.death_year}` : `* ${person.birth_year}`
+    : null
+  const photos = person.face_count > 0 ? t('treeView.photos', { n: person.face_count }) : null
+  const name = displayPersonName(person, nameOrder)
+  const tooltip = person.is_placeholder ? t('person.privatePerson')
+    : [person.nickname ? `${name} „${person.nickname}”` : name, years, photos].filter(Boolean).join('\n')
+  const room = geometry.NW - geometry.NH - 10
+  const size = nameSize(name, zoom, { min: 15, max: 22, rows: 3, width: room, height: geometry.NH, letter: 0.6 })
+
+  return (
+    <button type="button" title={tooltip} aria-pressed={selected}
+      className={`tree-station absolute inset-0 flex items-center gap-2.5 cursor-pointer outline-none! ${label === 'left' ? 'flex-row-reverse text-right' : 'text-left'}`}>
+      <span className="station-face relative shrink-0 rounded-full bg-page">
+        <RingAvatar person={person} size={geometry.NH} />
+        {(isProband || person.is_private) && (
+          <span className={`absolute -bottom-1 flex gap-1 ${label === 'left' ? '-left-1' : '-right-1'}`}>
+            {person.is_private && <span className="p-1 rounded-full bg-sheet border border-edge text-amber-300" title={t('person.privateMark')}><Icon name="lock" /></span>}
+            {isProband && <span className="p-1 rounded-full bg-action text-on-action" title={t('treeView.focusPerson')}><Icon name="star" /></span>}
+          </span>
         )}
-      </div>
+      </span>
+      <span className="station-label block min-w-0 flex-1">
+        <span className="line-clamp-3 font-semibold text-ink break-words" style={{ fontSize: size, lineHeight: 1.12 }}>{name}</span>
+        <span className={`flex flex-wrap gap-x-1.5 text-soft tabular-nums ${label === 'left' ? 'justify-end' : ''}`} style={{ fontSize: clamp(size * 0.88, 13, 17), lineHeight: 1.2 }}>
+          {years && <span className="whitespace-nowrap">{years}</span>}<LineLetters lines={own} />
+        </span>
+      </span>
+    </button>
+  )
+}
+
+/** The tools of the tree in one place: how much of it, how large, and what to do with it. */
+function TreeTools({ zoom, onZoom, onActualSize, onFit, onExport, pinned, onPin, ancestors, onAncestors, descendants, onDescendants }: {
+  zoom: number
+  onZoom: (factor: number) => void
+  onActualSize: () => void
+  onFit: () => void
+  /** Nothing: it cannot be saved as a picture here. */
+  onExport?: () => void
+  pinned: boolean
+  /** Nothing: the person it opens on is chosen elsewhere. */
+  onPin?: () => void
+  ancestors: number
+  onAncestors: (step: 1 | -1) => void
+  descendants: number
+  onDescendants: (step: 1 | -1) => void
+}) {
+  const t = useT()
+  const depth = (label: string, value: number, onStep: (step: 1 | -1) => void) => (
+    <span role="group" aria-label={label} className="flex items-center">
+      <span className="pl-2 pr-1 text-xs text-soft">{label}</span>
+      <IconButton icon="minus" label={t('treeView.lessOf', { what: label })} onClick={() => onStep(-1)} disabled={value <= 1} />
+      <span className="w-4 text-center text-xs font-medium tabular-nums">{value}</span>
+      <IconButton icon="plus" label={t('treeView.moreOf', { what: label })} onClick={() => onStep(1)} disabled={value >= 6} />
+    </span>
+  )
+  return (
+    <div role="group" aria-label={t('ui.tools')} className="tree-tools ml-auto pointer-events-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 p-1 rounded-xl bg-popover shadow-xl">
+      <span className="flex flex-wrap items-center">
+        {depth(t('treeView.ancestors'), ancestors, onAncestors)}
+        {depth(t('treeView.descendants'), descendants, onDescendants)}
+      </span>
+      <span className="flex items-center">
+        <IconButton icon="minus" label={t('treeView.zoomOut')} onClick={() => onZoom(0.8)} />
+        <Button variant="quiet" title={t('treeView.actualSize')} onClick={onActualSize} className="min-w-13 px-1! tabular-nums">{Math.round(zoom * 100)}%</Button>
+        <IconButton icon="plus" label={t('treeView.zoomIn')} onClick={() => onZoom(1.2)} />
+        <Button variant="quiet" onClick={onFit}>{t('treeView.reset')}</Button>
+      </span>
+      {(onPin || onExport) && <span className="flex items-center">
+        {onPin && <IconButton icon="pin" active={pinned} label={pinned ? t('treeView.unpinProbandTitle') : t('treeView.pinProbandTitle')} onClick={onPin} />}
+        {onExport && <Button variant="quiet" icon="download" title={t('treeView.exportTitle')} onClick={onExport}>{t('treeView.export')}</Button>}
+      </span>}
     </div>
   )
 }
@@ -933,23 +446,31 @@ export default function TreeView({
   relations,
   selectedId,
   onSelect,
-  panelOpen = false,
+  onClear,
 }: {
   persons: PersonFull[]
   relations: Relation[]
   selectedId: number | null
   onSelect: (id: number) => void
-  panelOpen?: boolean
+  /** A click on the empty table. */
+  onClear?: () => void
 }) {
   const { nameOrder } = useSettings()
+  const can = useAbilities()
   const t = useT()
+  const geometry = treeGeometry(useArrangement())
+  const { NW, NH, PAD, face, oval, station } = geometry
+  const lines = useLines()
   const containerRef = useRef<HTMLDivElement>(null)
   const [pan,  setPan]  = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
   const dragOrigin = useRef<{ mx: number; my: number; px: number; py: number } | null>(null)
   const isDragging = useRef(false)
 
-  const [probandId,       setProbandId]       = useState<number | null>(null)
+  const [ownFocus,        setOwnFocus]        = useState<number | null>(null)
+  // The person the tree stands around. Where the four lines have their colours, tree and lines share one start.
+  const probandId = lines ? lines.start?.id ?? null : ownFocus
+  const setProbandId = lines ? lines.startFrom : setOwnFocus
   const [ancestorDepth,   setAncestorDepth]   = useState(3)
   const [descendantDepth, setDescendantDepth] = useState(3)
   const lateralDepth = 1
@@ -994,7 +515,7 @@ export default function TreeView({
 
   // Auto-set proband when selection changes
   useEffect(() => {
-    if (selectedId !== null) setProbandId(selectedId)
+    if (selectedId !== null) setOwnFocus(selectedId)
   }, [selectedId])
 
   // Reset collapse + active-spouse selection when proband changes
@@ -1024,41 +545,13 @@ export default function TreeView({
     return m
   }, [relations])
 
-  // For each multi-spouse person: which spouse is currently shown.
-  // Default = the one with the most shared children; overridden by activeSpouseOf.
-  const effectiveActiveSpouseOf = useMemo(() => {
-    const result = new Map<number, number>(activeSpouseOf)
-    for (const [pid, spouseIds] of fullSpousesOf) {
-      if (spouseIds.length <= 1 || result.has(pid)) continue
-      const myChildren = new Set(
-        relations.filter(r => r.type === 'parent' && r.person_a_id === pid).map(r => r.person_b_id),
-      )
-      const sorted = [...spouseIds].sort((a, b) => {
-        const ca = relations.filter(r => r.type === 'parent' && r.person_a_id === a && myChildren.has(r.person_b_id)).length
-        const cb = relations.filter(r => r.type === 'parent' && r.person_a_id === b && myChildren.has(r.person_b_id)).length
-        return cb - ca
-      })
-      result.set(pid, sorted[0])
-    }
-    return result
-  }, [fullSpousesOf, activeSpouseOf, relations])
-
-  // Relations with inactive spouses filtered out — fed to the layout engine so
-  // each multi-spouse person appears with exactly one partner at a time.
-  const filteredRelations = useMemo(() => relations.filter(r => {
-    if (r.type !== 'spouse') return true
-    const { person_a_id: a, person_b_id: b } = r
-    if ((fullSpousesOf.get(a) ?? []).length > 1 && effectiveActiveSpouseOf.get(a) !== b) return false
-    if ((fullSpousesOf.get(b) ?? []).length > 1 && effectiveActiveSpouseOf.get(b) !== a) return false
-    return true
-  }), [relations, fullSpousesOf, effectiveActiveSpouseOf])
-
   // Pinned choice wins over the arbitrary "first in the list" fallback, but an
   // explicit in-session selection still wins over both. Validate against the
   // loaded set so a pin left over from a deleted person degrades gracefully.
   const pinnedIsPresent = pinnedProbandId != null && persons.some(p => p.id === pinnedProbandId)
+  const firstNamed = persons.find(p => !p.is_placeholder) ?? persons[0]
   const effectiveProbandId =
-    probandId ?? (pinnedIsPresent ? pinnedProbandId : null) ?? persons[0]?.id ?? null
+    (lines && !persons.some(p => p.id === probandId) ? null : probandId) ?? (pinnedIsPresent ? pinnedProbandId : null) ?? firstNamed?.id ?? null
 
   const probandIsPinned = effectiveProbandId != null && effectiveProbandId === pinnedProbandId
 
@@ -1093,20 +586,20 @@ export default function TreeView({
     return ids
   }, [effectiveProbandId, relations])
 
-  const nodes = useMemo(() => {
-    if (!effectiveProbandId || !persons.length) return []
-    return buildProbandLayout(
-      effectiveProbandId, persons, relations,
-      ancestorDepth, descendantDepth, lateralDepth, collapsedIds, effectiveActiveSpouseOf,
-    )
-  }, [effectiveProbandId, persons, relations, ancestorDepth, descendantDepth, lateralDepth, collapsedIds, effectiveActiveSpouseOf])
+  const people = useMemo(() => effectiveProbandId && persons.length
+    ? treePeople(effectiveProbandId, new Set(persons.map(p => p.id)), relations, { ancestors: ancestorDepth, descendants: descendantDepth, lateral: lateralDepth }, activeSpouseOf)
+    : null, [effectiveProbandId, persons, relations, ancestorDepth, descendantDepth, lateralDepth, activeSpouseOf])
+
+  const nodes = useMemo(() => effectiveProbandId && people
+    ? buildProbandLayout(effectiveProbandId, persons, relations, people.ids, collapsedIds, geometry)
+    : [], [effectiveProbandId, people, persons, relations, collapsedIds, geometry])
 
   const nodeMap = useMemo(() => new Map(nodes.map(n => [n.id, n])), [nodes])
 
   const layoutRelations = useMemo(() => {
     const vis = new Set(nodes.map(n => n.id))
-    return filteredRelations.filter(r => vis.has(r.person_a_id) && vis.has(r.person_b_id))
-  }, [nodes, filteredRelations])
+    return relations.filter(r => vis.has(r.person_a_id) && vis.has(r.person_b_id))
+  }, [nodes, relations])
 
   const bounds = useMemo(() => {
     if (!nodes.length) return { minX: 0, minY: 0, canvasW: 800, canvasH: 500 }
@@ -1118,41 +611,79 @@ export default function TreeView({
       canvasW: Math.max(...xs) + NW / 2 + PAD - minX,
       canvasH: Math.max(...ys) + NH / 2 + PAD - minY,
     }
-  }, [nodes])
+  }, [nodes, NW, NH, PAD])
 
   const edges = useMemo(
-    () => buildEdges(nodes, layoutRelations, filteredRelations, bounds.minX, bounds.minY),
-    [nodes, layoutRelations, filteredRelations, bounds],
+    () => buildEdges(nodes, layoutRelations, relations, bounds.minX, bounds.minY, geometry),
+    [nodes, layoutRelations, relations, bounds, geometry],
   )
+
+  // The look with the four lines: where each portrait stands, and the streams between them.
+  const places = useMemo(() => station
+    ? stations(nodes.map(n => ({ id: n.id, x: n.x - bounds.minX, y: n.y - bounds.minY })), edges.flatMap(e => e.couple ? [e.couple] : []), geometry)
+    : undefined, [station, nodes, bounds, edges, geometry])
+  const streams = useMemo(() => {
+    if (!places) return undefined
+    const parentsOf = new Map<number, number[]>()
+    for (const r of layoutRelations) if (r.type === 'parent') parentsOf.set(r.person_b_id, [...(parentsOf.get(r.person_b_id) ?? []), r.person_a_id])
+    return strands(places, parentsOf, lines?.of ?? NO_LINES, geometry)
+  }, [places, layoutRelations, lines, geometry])
 
   function resetView() {
     if (!containerRef.current || !nodes.length) return
     const { width, height } = containerRef.current.getBoundingClientRect()
-    const fitZoom = Math.min((width - 40) / bounds.canvasW, (height - 40) / bounds.canvasH, 1.2) * 0.9
-    setZoom(Math.max(0.15, fitZoom))
-    setPan({ x: 0, y: 0 })
+    // The padding of the picture is margin enough; the tools below are left free.
+    setZoom(clamp(Math.min(width / bounds.canvasW, (height - TOOLS) / bounds.canvasH), 0.15, 1.2))
+    setPan({ x: 0, y: -TOOLS / 2 })
   }
 
   useEffect(() => { resetView() }, []) // eslint-disable-line
 
+  // Portraits: the whole tree stays fitted to the window, while the people and then their relations
+  // arrive and when the window changes, until the user moves it or chooses somebody. The chosen
+  // person comes to the middle only as far as the tree reaches: no empty window on one side while
+  // relatives are cut off on the other.
+  const moved = useRef(false)
+  const drawn = nodes.length > 0
+  const fit = useRef(resetView)
+  useLayoutEffect(() => { fit.current = () => { if (!moved.current && !selectedId) resetView() } })
+  // Back at the pinned person the tree is shown whole again, wherever it was moved before.
+  useLayoutEffect(() => { if (station && !selectedId) moved.current = false }, [station, selectedId, effectiveProbandId])
+  useLayoutEffect(() => { fit.current() }, [bounds])
   useEffect(() => {
-    if (!selectedId) return
-    const node = nodeMap.get(selectedId)
+    if (!drawn) return
+    const resized = new ResizeObserver(() => fit.current())
+    resized.observe(containerRef.current!)
+    return () => resized.disconnect()
+  }, [drawn])
+  useEffect(() => {
+    const node = selectedId ? nodeMap.get(selectedId) : undefined
     if (!node) return
     const { minX, minY, canvasW, canvasH } = bounds
-    setPan({ x: -(node.x - minX - canvasW / 2), y: -(node.y - minY - canvasH / 2) })
-  }, [selectedId]) // eslint-disable-line
+    const scale = Math.max(zoom, 0.44)     // the names grow as far as this, so they stay readable
+    const { width, height } = containerRef.current!.getBoundingClientRect()
+    const overX = Math.max(0, (canvasW * scale - width) / 2), overY = Math.max(0, (canvasH * scale - (height - TOOLS)) / 2)
+    setZoom(scale)
+    setPan({
+      x: clamp(-(node.x - minX - canvasW / 2) * scale, -overX, overX),
+      y: clamp(-(node.y - minY - canvasH / 2) * scale, -overY, overY) - TOOLS / 2,
+    })
+  }, [geometry, selectedId, effectiveProbandId]) // eslint-disable-line
 
   if (!nodes.length) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-2">
-        <div className="text-4xl opacity-20">🌳</div>
+        <Icon name="tree" className="w-9 h-9 text-soft" />
         <p className="text-zinc-500 text-sm">{t('treeView.empty')}</p>
       </div>
     )
   }
 
   const { minX, minY, canvasW, canvasH } = bounds
+  /** The small handles at a card keep a size that can be hit. */
+  const handle = zoom < 0.8 ? 1.5 : 1
+  /** Thin lines keep their width on the screen. */
+  const line = oval ? clamp(1.25 / zoom, 1.25, 3) : 2.5
 
   return (
     <div
@@ -1160,85 +691,37 @@ export default function TreeView({
       className="relative overflow-hidden bg-transparent select-none"
       style={{ height: '100%', cursor: dragOrigin.current ? 'grabbing' : 'grab' }}
       onMouseDown={e => {
-        if ((e.target as HTMLElement).closest('[data-node]')) return
+        if ((e.target as HTMLElement).closest('[data-node], [data-tools]')) return
         dragOrigin.current = { mx: e.clientX, my: e.clientY, px: pan.x, py: pan.y }
         isDragging.current = false
       }}
       onMouseMove={e => {
         if (!dragOrigin.current) return
-        isDragging.current = true
+        isDragging.current = true; moved.current = true
         setPan({ x: dragOrigin.current.px + e.clientX - dragOrigin.current.mx, y: dragOrigin.current.py + e.clientY - dragOrigin.current.my })
       }}
-      onMouseUp={() => { dragOrigin.current = null; isDragging.current = false }}
+      onMouseUp={() => {
+        if (dragOrigin.current && !isDragging.current) onClear?.()
+        dragOrigin.current = null; isDragging.current = false
+      }}
       onMouseLeave={() => { dragOrigin.current = null; isDragging.current = false }}
-      onWheel={e => { e.preventDefault(); setZoom(z => clamp(z * (e.deltaY > 0 ? 0.9 : 1.1), 0.15, 3)) }}
+      onWheel={e => { e.preventDefault(); moved.current = true; setZoom(z => clamp(z * (e.deltaY > 0 ? 0.9 : 1.1), 0.15, 3)) }}
     >
-      {!panelOpen && (
-        <>
-          {/* Bottom-right: export + zoom + depth controls */}
-          <div className="absolute bottom-3 right-3 z-10 flex gap-1.5 flex-wrap justify-end">
-            <button onClick={() => setExportOpen(true)}
-              className="h-7 px-2.5 rounded-lg bg-zinc-800/90 border border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-700 text-xs flex items-center gap-1.5"
-              title={t('treeView.exportTitle')}>
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
-              </svg>
-              {t('treeView.export')}
-            </button>
-            <button onClick={() => setZoom(z => clamp(z * 1.2, 0.15, 3))}
-              className="w-7 h-7 rounded-lg bg-zinc-800/90 border border-zinc-700 text-zinc-300 hover:bg-zinc-700 flex items-center justify-center text-sm font-bold">+</button>
-            <button onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }}
-              className="h-7 px-2 rounded-lg bg-zinc-800/90 border border-zinc-700 text-zinc-400 hover:bg-zinc-700 text-xs tabular-nums">{Math.round(zoom * 100)}%</button>
-            <button onClick={() => setZoom(z => clamp(z * 0.8, 0.15, 3))}
-              className="w-7 h-7 rounded-lg bg-zinc-800/90 border border-zinc-700 text-zinc-300 hover:bg-zinc-700 flex items-center justify-center text-sm font-bold">−</button>
-            <button onClick={resetView}
-              className="h-7 px-2.5 rounded-lg bg-zinc-800/90 border border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-700 text-xs">{t('treeView.reset')}</button>
-            <button
-              onClick={toggleProbandPin}
-              disabled={effectiveProbandId == null}
-              title={probandIsPinned ? t('treeView.unpinProbandTitle') : t('treeView.pinProbandTitle')}
-              className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors disabled:opacity-40 ${
-                probandIsPinned
-                  ? 'bg-amber-500/15 border-amber-600/50 text-amber-400 hover:bg-amber-500/25'
-                  : 'bg-zinc-800/90 border-zinc-700 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-700'
-              }`}
-            >
-              <svg className="w-3.5 h-3.5" fill={probandIsPinned ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 4h6l-1 6 4 3v2H6v-2l4-3-1-6z" />
-                <path strokeLinecap="round" d="M12 15v5" />
-              </svg>
-            </button>
-            <div className="flex items-center gap-1 ml-1 bg-zinc-800/90 border border-zinc-700 rounded-lg px-2 h-7">
-              <span className="text-xs text-zinc-500">{t('treeView.anc')}</span>
-              <button onClick={() => setAncestorDepth(d => Math.max(1, d - 1))}
-                className="text-zinc-400 hover:text-zinc-200 text-xs px-0.5">◄</button>
-              <span className="text-xs text-zinc-300 tabular-nums w-3 text-center">{ancestorDepth}</span>
-              <button onClick={() => setAncestorDepth(d => Math.min(6, d + 1))}
-                className="text-zinc-400 hover:text-zinc-200 text-xs px-0.5">►</button>
-            </div>
-            <div className="flex items-center gap-1 bg-zinc-800/90 border border-zinc-700 rounded-lg px-2 h-7">
-              <span className="text-xs text-zinc-500">{t('treeView.desc')}</span>
-              <button onClick={() => setDescendantDepth(d => Math.max(1, d - 1))}
-                className="text-zinc-400 hover:text-zinc-200 text-xs px-0.5">◄</button>
-              <span className="text-xs text-zinc-300 tabular-nums w-3 text-center">{descendantDepth}</span>
-              <button onClick={() => setDescendantDepth(d => Math.min(6, d + 1))}
-                className="text-zinc-400 hover:text-zinc-200 text-xs px-0.5">►</button>
-            </div>
-          </div>
-          {/* Bottom-left: legend */}
-          <div className="absolute bottom-3 left-3 z-10 flex items-center gap-4 text-xs text-zinc-600">
-            <span className="flex items-center gap-1.5">
-              <svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" stroke="#a1a1aa" strokeWidth="2.5"/></svg>
-              {t('treeView.legendParent')}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" stroke="#a855f7" strokeWidth="3" strokeDasharray="6 3"/></svg>
-              {t('treeView.legendSpouse')}
-            </span>
-            <span>{t('treeView.dragHint')}</span>
-          </div>
-        </>
-      )}
+        <div data-tools className="@container absolute bottom-3 inset-x-3 z-30 pointer-events-none cursor-default">
+         <div className="flex flex-wrap items-end justify-end @2xl:justify-between gap-x-4 gap-y-2">
+          {/* Where the lines have their colours, the key stands above the tree. */}
+          {!station && <p className={`hidden ${oval ? '@5xl:flex' : '@2xl:flex'} items-center gap-4 h-9 px-3 rounded-xl bg-popover shadow-xl text-xs text-soft`}>
+            <span className="flex items-center gap-1.5"><svg width="22" height="8" aria-hidden="true"><path d="M0 4h22" stroke="var(--tree-descent)" strokeWidth={oval ? 1.25 : 2} /></svg>{t('treeView.legendParent')}</span>
+            <span className="flex items-center gap-1.5"><svg width="22" height="8" aria-hidden="true">{oval ? <path d="M0 2.5h22M0 5.5h22" stroke="var(--tree-marriage)" strokeWidth="1.25" /> : <path d="M0 4h22" stroke="var(--tree-marriage)" strokeWidth="3" strokeDasharray="4 3" />}</svg>{t('treeView.legendSpouse')}</span>
+            <span className="hidden @6xl:inline">{t('treeView.dragHint')}</span>
+          </p>}
+          <TreeTools zoom={zoom} onZoom={f => { moved.current = true; setZoom(z => clamp(z * f, 0.15, 3)) }}
+            onActualSize={() => { moved.current = true; setZoom(1); setPan({ x: 0, y: 0 }) }}
+            onFit={() => { moved.current = false; resetView() }} onExport={can.transfer ? () => setExportOpen(true) : undefined} pinned={probandIsPinned} onPin={can.project ? toggleProbandPin : undefined}
+            ancestors={ancestorDepth} onAncestors={d => setAncestorDepth(n => clamp(n + d, 1, 6))}
+            descendants={descendantDepth} onDescendants={d => setDescendantDepth(n => clamp(n + d, 1, 6))} />
+         </div>
+        </div>
 
       <div style={{
         position: 'absolute', left: '50%', top: '50%',
@@ -1248,28 +731,37 @@ export default function TreeView({
       }}>
         <svg className="absolute inset-0 pointer-events-none" width={canvasW} height={canvasH} overflow="visible">
           {edges.map(e => {
+            if (places) {
+              const [a, b] = e.couple ?? []
+              if (a === undefined || b === undefined) return null
+              return <line key={e.key} x1={places.get(a)!.x} y1={places.get(a)!.y} x2={places.get(b)!.x} y2={places.get(b)!.y} stroke="var(--tree-marriage)" strokeWidth={3} />
+            }
             switch (e.type) {
               case 'spouse':
+                // The double line of a printed family tree.
+                if (oval) return <path key={e.key} d={`M${e.x1} ${e.y1 - 2.5}H${e.x2}M${e.x1} ${e.y1 + 2.5}H${e.x2}`} stroke="var(--tree-marriage)" strokeWidth={line} />
                 return <line key={e.key} x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2}
-                  stroke="#a855f7" strokeWidth={3} strokeDasharray="6 3" opacity={0.85} />
+                  stroke="var(--tree-marriage)" strokeWidth={3} strokeDasharray="4 3" opacity={0.85} />
               case 'couple-stem':
               case 'couple-bar':
               case 'child-drop':
                 return <line key={e.key} x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2}
-                  stroke="#a1a1aa" strokeWidth={2.5} />
-              case 'child-single': {
-                const midY = (e.y1 + e.y2) / 2
-                return (
-                  <path key={e.key}
-                    d={`M ${e.x1} ${e.y1} C ${e.x1} ${midY}, ${e.x2} ${midY}, ${e.x2} ${e.y2}`}
-                    stroke="#a1a1aa" strokeWidth={2.5} fill="none" />
-                )
-              }
+                  stroke="var(--tree-descent)" strokeWidth={line} />
+              case 'child-single':
+                return <path key={e.key} d={onlyChildPath(e, geometry)} stroke="var(--tree-descent)" strokeWidth={line} fill="none" />
             }
           })}
+          {streams && ribbons(streams).map(ribbon => (
+            <g key={ribbon[0].ribbon} fill="none">
+              {ribbon[0].over && ribbon.map(s => <path key={s.key} d={s.d} stroke="var(--color-page)" strokeWidth={CASING} />)}
+              {ribbon.map(s => <path key={s.key} className="line-mark" d={s.d} stroke={lineColour(s.line)} strokeWidth={s.line === null ? 4 : STRAND} />)}
+            </g>
+          ))}
         </svg>
 
         {nodes.map(node => {
+          const place = places?.get(node.id)
+          const faceX = place ? place.x - (node.x - minX - NW / 2) : NW / 2
           const isCollapsed = collapsedIds.has(node.id)
           const visibleChildCount = (fullChildrenOf.get(node.id) ?? []).filter(cid => nodeMap.has(cid)).length
           const hasCollapsibleChildren = visibleChildCount > 0
@@ -1283,18 +775,21 @@ export default function TreeView({
               width: NW, height: NH,
             }} onClick={e => {
               if (isDragging.current) return
-              if (e.shiftKey || e.ctrlKey) {
-                // Shift/Ctrl+click: set as focus without opening the detail panel
+              if (e.shiftKey || e.ctrlKey || node.person.is_placeholder) {
+                // Shift/Ctrl+click: set as focus without opening the detail panel.
+                // A placeholder has no profile to open, so a plain click does the same.
                 setProbandId(node.id)
               } else {
                 onSelect(node.id)
               }
             }}>
-              <PersonCard
-                person={node.person}
-                selected={node.id === selectedId}
-                isProband={node.id === effectiveProbandId}
-              />
+              {place ? (
+                <StationPerson person={node.person} selected={node.id === selectedId} isProband={node.id === effectiveProbandId} zoom={zoom} label={place.label} geometry={geometry} />
+              ) : oval ? (
+                <OvalPortrait person={node.person} selected={node.id === selectedId} isProband={node.id === effectiveProbandId} zoom={zoom} face={face} oval={oval} />
+              ) : (
+                <PortraitCard person={node.person} selected={node.id === selectedId} isProband={node.id === effectiveProbandId} zoom={zoom} face={face} width={NW} />
+              )}
 
               {/* Collapse button: visible below nodes that have visible children, but not on direct ancestors */}
               {hasCollapsibleChildren && !isCollapsed && !directAncestorIds.has(node.id) && (
@@ -1303,10 +798,10 @@ export default function TreeView({
                     e.stopPropagation()
                     setCollapsedIds(prev => new Set([...prev, node.id]))
                   }}
-                  className="absolute left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-zinc-800 border border-zinc-600 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200 text-xs flex items-center justify-center transition-colors cursor-pointer"
-                  style={{ top: NH + 4, zIndex: 20 }}
+                  className="absolute -translate-x-1/2 w-5 h-5 rounded-full bg-zinc-800 border border-zinc-600 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200 text-xs flex items-center justify-center transition-colors cursor-pointer"
+                  style={{ top: NH + 4, left: faceX, zIndex: 20, scale: handle, transformOrigin: 'top' }}
                   title={t('treeView.collapse')}
-                >▼</button>
+                ><Icon name="chevron-down" className="w-3.5 h-3.5" /></button>
               )}
 
               {/* Expand button: visible on collapsed nodes */}
@@ -1316,17 +811,17 @@ export default function TreeView({
                     e.stopPropagation()
                     setCollapsedIds(prev => { const s = new Set(prev); s.delete(node.id); return s })
                   }}
-                  className="absolute left-1/2 -translate-x-1/2 h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full font-bold text-xs bg-brand-800 border border-brand-500 text-brand-300 hover:bg-brand-700 transition-colors cursor-pointer select-none"
-                  style={{ top: NH + 4, zIndex: 20 }}
+                  className="absolute -translate-x-1/2 h-5 min-w-[20px] px-1.5 flex items-center justify-center rounded-full font-bold text-xs bg-brand-800 border border-brand-500 text-brand-300 hover:bg-brand-700 transition-colors cursor-pointer select-none"
+                  style={{ top: NH + 4, left: faceX, zIndex: 20, scale: handle, transformOrigin: 'top' }}
                   title={t('treeView.expand', { n: hiddenCount })}
-                >▶ +{hiddenCount}</button>
+                >+{hiddenCount}</button>
               )}
 
               {/* Spouse cycling badge — shown when this person has 2+ explicit spouses */}
               {(() => {
                 const allSpouses = fullSpousesOf.get(node.id) ?? []
                 if (allSpouses.length <= 1) return null
-                const activeId = effectiveActiveSpouseOf.get(node.id)
+                const activeId = people?.shownWith.get(node.id)
                 const activePerson = persons.find(p => p.id === activeId)
                 const idx = activeId != null ? allSpouses.indexOf(activeId) : 0
                 const firstName = activePerson
@@ -1343,15 +838,15 @@ export default function TreeView({
                 return (
                   <div
                     data-node
-                    style={{ position: 'absolute', top: -26, left: '50%', transform: 'translateX(-50%)', zIndex: 20 }}
-                    className="flex items-center h-6 rounded-full bg-zinc-900 border border-violet-600/70 text-violet-300 shadow-lg whitespace-nowrap select-none"
+                    style={{ position: 'absolute', top: -26, left: place ? NW - faceX : '50%', transform: `translateX(-50%) scale(${handle})`, transformOrigin: 'bottom', zIndex: 20 }}
+                    className="flex items-center h-6 rounded-full whitespace-nowrap select-none tree-spouses bg-popover border border-edge text-ink"
                   >
                     <button onClick={goPrev} title={t('treeView.prevSpouse')}
-                      className="px-1.5 h-full flex items-center text-xs hover:text-white transition-colors cursor-pointer rounded-l-full hover:bg-violet-900/50">←</button>
+                      className="px-1.5 h-full flex items-center text-xs hover:text-ink-strong transition-colors cursor-pointer rounded-l-full hover:bg-violet-900/50"><Icon name="chevron-left" className="w-3.5 h-3.5" /></button>
                     <span className="text-xs font-medium px-0.5">{firstName}</span>
-                    <span className="text-xs text-violet-500 pr-0.5">{idx + 1}/{allSpouses.length}</span>
+                    <span className="text-xs pr-0.5 text-soft">{idx + 1}/{allSpouses.length}</span>
                     <button onClick={goNext} title={t('treeView.nextSpouse')}
-                      className="px-1.5 h-full flex items-center text-xs hover:text-white transition-colors cursor-pointer rounded-r-full hover:bg-violet-900/50">→</button>
+                      className="px-1.5 h-full flex items-center text-xs hover:text-ink-strong transition-colors cursor-pointer rounded-r-full hover:bg-violet-900/50"><Icon name="chevron-right" className="w-3.5 h-3.5" /></button>
                   </div>
                 )
               })()}
@@ -1360,8 +855,9 @@ export default function TreeView({
         })}
       </div>
 
+      {/* The tree must not take what is done in the window for a click or a drag on itself. */}
       {exportOpen && (
-        <TreeExportModal
+        <div className="contents" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}><TreeExportModal
           nodes={nodes}
           edges={edges}
           minX={bounds.minX}
@@ -1369,8 +865,10 @@ export default function TreeView({
           canvasW={bounds.canvasW}
           canvasH={bounds.canvasH}
           probandId={effectiveProbandId}
+          places={places}
+          streams={streams}
           onClose={() => setExportOpen(false)}
-        />
+        /></div>
       )}
     </div>
   )

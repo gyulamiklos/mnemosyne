@@ -1,35 +1,37 @@
-import { useState, useCallback } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { PersonFull } from '../types'
 import { api } from '../api'
 import { useSettings, displayPersonName, displayInitials, useT } from '../SettingsContext'
 import type { NameOrder } from '../SettingsContext'
 import { useBackdropClose } from '../modalBackdrop'
+import { useEscape } from '../ui/overlay'
 
-import { NW, NH } from '../treeGeometry'
+import { onlyChildPath, treeGeometry, type TreeGeometry } from '../treeGeometry'
+import { token } from '../look'
+import { CASING, ribbons, ringParts, STRAND, type Station, type Strand } from '../lineStrands'
+import { LINE_LETTERS, type FamilyLines, type Line } from '../familyLines'
+import { useLines } from '../lineMarks'
 
 interface ExportNode { id: number; person: PersonFull; x: number; y: number }
 interface ExportEdge {
   key: string
   type: 'spouse' | 'couple-stem' | 'couple-bar' | 'child-drop' | 'child-single'
   x1: number; y1: number; x2: number; y2: number
+  couple?: [number, number]
 }
 
 type Theme = 'dark' | 'light'
 type Scale = 1 | 2
 
-const DARK = {
-  bg: '#09090b', cardFill: '#27272a', cardStroke: '#3f3f46',
-  probandFill: '#1e1b4b', probandStroke: '#7c3aed',
-  avatarFill: '#3f3f46', avatarText: '#a1a1aa',
-  nameFill: '#f4f4f5', dateFill: '#71717a',
-  edgeStroke: '#52525b', spouseStroke: '#7c3aed', star: '#fbbf24',
-}
-const LIGHT = {
-  bg: '#f1f5f9', cardFill: '#ffffff', cardStroke: '#d4d4d8',
-  probandFill: '#ede9fe', probandStroke: '#7c3aed',
-  avatarFill: '#e4e4e7', avatarText: '#52525b',
-  nameFill: '#18181b', dateFill: '#71717a',
-  edgeStroke: '#a1a1aa', spouseStroke: '#7c3aed', star: '#d97706',
+const COLOURS = [
+  'bg', 'cardFill', 'cardStroke', 'probandStroke', 'avatarFill', 'avatarText',
+  'nameFill', 'dateFill', 'edgeStroke', 'spouseStroke',
+] as const
+
+// The picture stands alone, so it gets the values and not the variables: --export-dark-bg and
+// so on in index.css. Dark or light is the user's choice here; the look sets the shades.
+function pictureColours(theme: Theme) {
+  return Object.fromEntries(COLOURS.map(c => [c, token(`--export-${theme}-${c}`)])) as Record<typeof COLOURS[number], string>
 }
 
 function xe(s: string) {
@@ -50,14 +52,16 @@ async function toDataUri(url: string): Promise<string | null> {
   } catch { return null }
 }
 
-// Cache so we only fetch once per session
-let _fontStyleCache: string | null = null
+// Cache so we only fetch once per session and font
+const _fontStyleCache = new Map<string, string>()
 
-async function loadFontsForExport(): Promise<string> {
-  if (_fontStyleCache !== null) return _fontStyleCache
+async function loadFontsForExport(font: '--font-sans' | '--font-display'): Promise<string> {
+  const family = token(font).split(',')[0].replace(/['"]/g, '').trim()
+  const cached = _fontStyleCache.get(family)
+  if (cached !== undefined) return cached
   try {
     const css = await fetch(
-      'https://fonts.googleapis.com/css2?family=Geist:wght@400;600&display=swap'
+      `https://fonts.googleapis.com/css2?family=${family.replace(/ /g, '+')}:wght@400;600&display=swap`
     ).then(r => r.text())
 
     // Replace every url(...) in the CSS with an embedded base64 data URI
@@ -70,13 +74,28 @@ async function loadFontsForExport(): Promise<string> {
     for (const { orig, uri } of pairs) {
       if (uri) embedded = embedded.split(orig).join(`url(${uri})`)
     }
-    _fontStyleCache = embedded
+    _fontStyleCache.set(family, embedded)
     return embedded
   } catch {
-    _fontStyleCache = ''
+    _fontStyleCache.set(family, '')
     return ''
   }
 }
+
+/** Two lines at most, broken between words; what does not fit is cut with an ellipsis. */
+function nameLines(name: string, perLine = 17): string[] {
+  const lines = ['']
+  for (const word of name.trim().split(/\s+/)) {
+    const last = lines[lines.length - 1]
+    if (!last) lines[lines.length - 1] = word
+    else if (last.length + 1 + word.length <= perLine) lines[lines.length - 1] = `${last} ${word}`
+    else lines.push(word)
+  }
+  if (lines.length > 2) lines[1] += '…'
+  return lines.slice(0, 2)
+}
+
+const cut = (text: string, max: number) => text.length > max ? `${text.slice(0, max - 1)}…` : text
 
 function buildSvg(
   nodes: ExportNode[], edges: ExportEdge[],
@@ -84,8 +103,14 @@ function buildSvg(
   probandId: number | null, theme: Theme, uris: Map<number, string>,
   nameOrder: NameOrder,
   fontStyle: string,
+  geometry: TreeGeometry,
+  map?: { places: Map<number, Station>; streams: Strand[]; of: FamilyLines['of'] },
 ): string {
-  const C = theme === 'dark' ? DARK : LIGHT
+  const { NW, NH, face, oval } = geometry
+  const C = pictureColours(theme)
+  const serif = xe(token('--font-display')).replace(/"/g, "'")
+  const font = xe(token('--font-sans')).replace(/"/g, "'")
+  const lineFill = (line: Line | null) => token(`--export-${theme}-line-${line === null ? 0 : line + 1}`)
   const out: string[] = []
 
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${canvasW}" height="${canvasH}" viewBox="0 0 ${canvasW} ${canvasH}">`)
@@ -93,23 +118,40 @@ function buildSvg(
   if (fontStyle) out.push(`<style>${fontStyle}</style>`)
   for (const n of nodes) {
     const cx = n.x - minX, cy = n.y - minY
-    const avx = cx - NW / 2 + 30
-    out.push(`<clipPath id="av${n.id}"><circle cx="${avx}" cy="${cy}" r="20"/></clipPath>`)
-    out.push(`<clipPath id="tx${n.id}"><rect x="${cx - NW / 2 + 60}" y="${cy - NH / 2}" width="${NW - 62}" height="${NH}"/></clipPath>`)
+    if (map) {
+      out.push(`<clipPath id="av${n.id}"><circle cx="${map.places.get(n.id)!.x}" cy="${cy}" r="${NH / 2 - 9}"/></clipPath>`)
+      continue
+    }
+    if (oval) {
+      out.push(`<clipPath id="av${n.id}"><ellipse cx="${cx}" cy="${cy - NH / 2 + face / 2}" rx="${oval / 2}" ry="${face / 2}"/></clipPath>`)
+      continue
+    }
+    const lx = cx - NW / 2, ty = cy - NH / 2
+    out.push(`<clipPath id="av${n.id}"><path d="M${lx} ${ty + face}V${ty + 6}q0 -6 6 -6h${NW - 12}q6 0 6 6V${ty + face}z"/></clipPath>`)
+    out.push(`<clipPath id="tx${n.id}"><rect x="${lx}" y="${ty}" width="${NW - 4}" height="${NH}"/></clipPath>`)
   }
   out.push('</defs>')
 
   out.push(`<rect width="${canvasW}" height="${canvasH}" fill="${C.bg}"/>`)
 
   for (const e of edges) {
-    if (e.type === 'spouse') {
+    if (map) {
+      const [a, b] = (e.couple ?? []).map(id => map.places.get(id)!)
+      if (a && b) out.push(`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${C.edgeStroke}" stroke-width="3"/>`)
+    } else if (e.type === 'spouse' && oval) {
+      out.push(`<path d="M${e.x1} ${e.y1 - 2}H${e.x2}M${e.x1} ${e.y1 + 2}H${e.x2}" stroke="${C.edgeStroke}" stroke-width="1.25"/>`)
+    } else if (e.type === 'spouse') {
       out.push(`<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${C.spouseStroke}" stroke-width="2" stroke-dasharray="5 3" opacity="0.65"/>`)
     } else if (e.type === 'child-single') {
-      const my = (e.y1 + e.y2) / 2
-      out.push(`<path d="M ${e.x1} ${e.y1} C ${e.x1} ${my},${e.x2} ${my},${e.x2} ${e.y2}" stroke="${C.edgeStroke}" stroke-width="1.5" fill="none"/>`)
+      out.push(`<path d="${onlyChildPath(e, geometry)}" stroke="${C.edgeStroke}" stroke-width="1.5" fill="none"/>`)
     } else {
       out.push(`<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${C.edgeStroke}" stroke-width="1.5"/>`)
     }
+  }
+
+  for (const ribbon of ribbons(map?.streams ?? [])) {
+    if (ribbon[0].over) for (const s of ribbon) out.push(`<path d="${s.d}" stroke="${C.bg}" stroke-width="${CASING}" fill="none"/>`)
+    for (const s of ribbon) out.push(`<path d="${s.d}" stroke="${lineFill(s.line)}" stroke-width="${s.line === null ? 4 : STRAND}" fill="none"/>`)
   }
 
   for (const n of nodes) {
@@ -119,56 +161,61 @@ function buildSvg(
     const p = n.person
     const initials = displayInitials(p)
     const span = p.birth_year ? (p.death_year ? `${p.birth_year}–${p.death_year}` : `* ${p.birth_year}`) : null
-    const avx = lx + 30, tx = lx + 60
     const uri = uris.get(n.id)
 
-    out.push('<g>')
-    out.push(`<rect x="${lx}" y="${ty}" width="${NW}" height="${NH}" rx="10" fill="${proband ? C.probandFill : C.cardFill}" stroke="${proband ? C.probandStroke : C.cardStroke}" stroke-width="${proband ? 2 : 1}"/>`)
-
-    if (uri) {
-      out.push(`<image href="${uri}" x="${avx - 20}" y="${cy - 20}" width="40" height="40" clip-path="url(#av${n.id})" preserveAspectRatio="xMidYMid slice"/>`)
-    } else {
-      out.push(`<circle cx="${avx}" cy="${cy}" r="20" fill="${C.avatarFill}"/>`)
-      out.push(`<text x="${avx}" y="${cy + 5}" text-anchor="middle" fill="${C.avatarText}" font-size="12" font-weight="700" font-family="Geist,system-ui,sans-serif">${xe(initials)}</text>`)
+    if (map) {
+      const { x: px, label } = map.places.get(n.id)!, r = NH / 2, own = map.of.get(n.id) ?? []
+      out.push(`<g font-family="${font}"><circle cx="${px}" cy="${cy}" r="${r}" fill="${C.bg}"/>`)
+      if (proband) out.push(`<circle cx="${px}" cy="${cy}" r="${r + 4}" fill="none" stroke="${C.probandStroke}" stroke-width="3"/>`)
+      if (own.length) for (const part of ringParts(own, px, cy, r - 3)) out.push(`<path d="${part.d}" stroke="${lineFill(part.line)}" stroke-width="6" fill="none"/>`)
+      else out.push(`<circle cx="${px}" cy="${cy}" r="${r - 1}" fill="none" stroke="${lineFill(null)}" stroke-width="1.5"/>`)
+      if (uri) out.push(`<image href="${uri}" x="${px - r}" y="${cy - r}" width="${NH}" height="${NH}" clip-path="url(#av${n.id})" preserveAspectRatio="xMidYMid slice"/>`)
+      else {
+        out.push(`<circle cx="${px}" cy="${cy}" r="${r - 9}" fill="${C.avatarFill}"/>`)
+        out.push(`<text x="${px}" y="${cy + 9}" text-anchor="middle" fill="${C.avatarText}" font-size="26">${xe(initials)}</text>`)
+      }
+      const at = label === 'left' ? px - r - 10 : px + r + 10, anchor = label === 'left' ? 'end' : 'start'
+      const names = nameLines(displayPersonName(p, nameOrder), 14)
+      let y = cy - names.length * 9 + 5
+      for (const line of names) { out.push(`<text x="${at}" y="${y}" text-anchor="${anchor}" fill="${C.nameFill}" font-size="16" font-weight="600">${xe(cut(line, 15))}</text>`); y += 18 }
+      const letters = own.map(l => `<tspan fill="${lineFill(l)}" font-weight="600">${LINE_LETTERS[l]}</tspan>`).join('')
+      out.push(`<text x="${at}" y="${y}" text-anchor="${anchor}" fill="${C.dateFill}" font-size="14">${xe(span ?? '')} ${letters}</text></g>`)
+      continue
     }
 
-    // Split display name into 2 lines if it has multiple words
-    const displayName = displayPersonName(p, nameOrder)
-    const words = displayName.trim().split(/\s+/).filter(Boolean)
-    const mid = Math.ceil(words.length / 2)
-    const line1 = words.slice(0, mid).join(' ')
-    const line2 = words.length > 1 ? words.slice(mid).join(' ') : null
-    const twoLines = line2 !== null && line2.length > 0
-    const hasNick = !!p.nickname
-    const nfs = twoLines ? '10' : '11.5'
+    if (oval) {
+      const oy = ty + face / 2
+      out.push(`<g><ellipse cx="${cx}" cy="${oy}" rx="${oval / 2 + 5}" ry="${face / 2 + 5}" fill="${C.cardFill}" stroke="${proband ? C.probandStroke : C.cardStroke}" stroke-width="${proband ? 3 : 1}"/>`)
+      if (uri) out.push(`<image href="${uri}" x="${cx - oval / 2}" y="${ty}" width="${oval}" height="${face}" clip-path="url(#av${n.id})" preserveAspectRatio="xMidYMid slice"/>`)
+      else {
+        out.push(`<ellipse cx="${cx}" cy="${oy}" rx="${oval / 2}" ry="${face / 2}" fill="${C.avatarFill}"/>`)
+        out.push(`<text x="${cx}" y="${oy + 13}" text-anchor="middle" fill="${C.avatarText}" font-size="38" font-family="${serif}">${xe(initials)}</text>`)
+      }
+      let y = ty + face + 25
+      for (const line of nameLines(displayPersonName(p, nameOrder), 21)) {
+        out.push(`<text x="${cx}" y="${y}" text-anchor="middle" fill="${C.nameFill}" font-size="17" font-weight="600" font-family="${serif}">${xe(cut(line, 23))}</text>`); y += 20
+      }
+      if (p.nickname) { out.push(`<text x="${cx}" y="${y}" text-anchor="middle" fill="${C.dateFill}" font-size="14" font-family="${font}">„${xe(cut(p.nickname, 26))}”</text>`); y += 18 }
+      if (span) out.push(`<text x="${cx}" y="${y}" text-anchor="middle" fill="${C.dateFill}" font-size="14" font-family="${font}">${xe(span)}</text>`)
+      out.push('</g>')
+      continue
+    }
 
-    // Baseline y-positions — NH=82, card center=cy, top=cy-41, bottom=cy+41
-    let ny1: number, ny2: number | null, nickY: number | null, dy: number | null
-    if (twoLines && span && hasNick)       { ny1 = cy-17; ny2 = cy-4;  nickY = cy+9;  dy = cy+22 }
-    else if (twoLines && span)             { ny1 = cy-11; ny2 = cy+2;  nickY = null;  dy = cy+15 }
-    else if (twoLines && hasNick)          { ny1 = cy-13; ny2 = cy;    nickY = cy+14; dy = null  }
-    else if (twoLines)                     { ny1 = cy-5;  ny2 = cy+8;  nickY = null;  dy = null  }
-    else if (span && hasNick)              { ny1 = cy-11; ny2 = null;  nickY = cy+2;  dy = cy+16 }
-    else if (span)                         { ny1 = cy-5;  ny2 = null;  nickY = null;  dy = cy+9  }
-    else if (hasNick)                      { ny1 = cy-5;  ny2 = null;  nickY = cy+8;  dy = null  }
-    else                                   { ny1 = cy+4;  ny2 = null;  nickY = null;  dy = null  }
-
-    out.push(`<g clip-path="url(#tx${n.id})">`)
-    out.push(`<text x="${tx}" y="${ny1}" fill="${C.nameFill}" font-size="${nfs}" font-weight="600" font-family="Geist,system-ui,sans-serif">${xe(line1)}</text>`)
-    if (twoLines && ny2 !== null) {
-      out.push(`<text x="${tx}" y="${ny2}" fill="${C.nameFill}" font-size="${nfs}" font-weight="600" font-family="Geist,system-ui,sans-serif">${xe(line2!)}</text>`)
+    out.push(`<g><rect x="${lx}" y="${ty}" width="${NW}" height="${NH}" rx="6" fill="${C.cardFill}"/>`)
+    if (uri) out.push(`<image href="${uri}" x="${lx}" y="${ty}" width="${NW}" height="${face}" clip-path="url(#av${n.id})" preserveAspectRatio="xMidYMid slice"/>`)
+    else {
+      out.push(`<rect x="${lx}" y="${ty}" width="${NW}" height="${face}" clip-path="url(#av${n.id})" fill="${C.avatarFill}"/>`)
+      out.push(`<text x="${cx}" y="${ty + face / 2 + 15}" text-anchor="middle" fill="${C.avatarText}" font-size="44" font-family="${font}">${xe(initials)}</text>`)
     }
-    if (nickY !== null && p.nickname) {
-      out.push(`<text x="${tx}" y="${nickY}" fill="${C.dateFill}" font-size="9" font-style="italic" font-family="Geist,system-ui,sans-serif">„${xe(p.nickname)}"</text>`)
+    out.push(`<g clip-path="url(#tx${n.id})" font-family="${font}">`)
+    let y = ty + face + 21
+    for (const line of nameLines(displayPersonName(p, nameOrder))) {
+      out.push(`<text x="${lx + 8}" y="${y}" fill="${C.nameFill}" font-size="16" font-weight="600">${xe(line)}</text>`); y += 19
     }
-    if (dy !== null) {
-      out.push(`<text x="${tx}" y="${dy}" fill="${C.dateFill}" font-size="9.5" font-family="Geist,system-ui,sans-serif">${xe(span!)}</text>`)
-    }
+    if (p.nickname) { out.push(`<text x="${lx + 8}" y="${y}" fill="${C.dateFill}" font-size="14">„${xe(p.nickname)}”</text>`); y += 18 }
+    if (span) out.push(`<text x="${lx + 8}" y="${y}" fill="${C.dateFill}" font-size="14">${xe(span)}</text>`)
     out.push('</g>')
-
-    if (proband) {
-      out.push(`<text x="${lx + NW - 7}" y="${ty + 13}" fill="${C.star}" font-size="10" text-anchor="middle">★</text>`)
-    }
+    if (proband) out.push(`<rect x="${lx - 2}" y="${ty - 2}" width="${NW + 4}" height="${NH + 4}" rx="8" fill="none" stroke="${C.probandStroke}" stroke-width="3"/>`)
     out.push('</g>')
   }
 
@@ -204,13 +251,20 @@ interface Props {
   minX: number; minY: number
   canvasW: number; canvasH: number
   probandId: number | null
+  /** Only where the tree is drawn with the four lines. */
+  places?: Map<number, Station>
+  streams?: Strand[]
   onClose: () => void
 }
 
-export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, canvasH, probandId, onClose }: Props) {
-  const { nameOrder } = useSettings()
+export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, canvasH, probandId, places, streams, onClose }: Props) {
+  const lines = useLines()
+  const { nameOrder, look } = useSettings()
+  const geometry = treeGeometry(look)
   const t = useT()
   const backdrop = useBackdropClose(onClose)
+  const panel = useRef<HTMLDivElement>(null)
+  useEscape(panel, onClose)
   const [scale,  setScale]  = useState<Scale>(2)
   const [theme,  setTheme]  = useState<Theme>('dark')
   const [photos, setPhotos] = useState(true)
@@ -224,20 +278,22 @@ export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, can
     setBusy(true); setErr(null)
     try {
       const [fontStyle, uris] = await Promise.all([
-        loadFontsForExport(),
+        // The names of the ovals are in the serif of the look.
+        Promise.all((geometry.oval ? ['--font-sans', '--font-display'] as const : ['--font-sans'] as const).map(loadFontsForExport)).then(css => css.join('\n')),
         (async () => {
           const m = new Map<number, string>()
           if (photos) {
             await Promise.all(nodes.map(async n => {
               if (!n.person.thumbnail_face_id) return
-              const uri = await toDataUri(api.faceThumbnailUrl(n.person.thumbnail_face_id, 96))
+              const uri = await toDataUri(api.faceThumbnailUrl(n.person.thumbnail_face_id, 320))
               if (uri) m.set(n.id, uri)
             }))
           }
           return m
         })(),
       ])
-      const svg = buildSvg(nodes, edges, minX, minY, canvasW, canvasH, probandId, theme, uris, nameOrder, fontStyle)
+      const svg = buildSvg(nodes, edges, minX, minY, canvasW, canvasH, probandId, theme, uris, nameOrder, fontStyle, geometry,
+        places && streams && { places, streams, of: lines?.of ?? new Map() })
       const png = await svgToPng(svg, canvasW, canvasH, scale)
       const url = URL.createObjectURL(png)
       const a = document.createElement('a')
@@ -248,14 +304,14 @@ export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, can
     } finally {
       setBusy(false)
     }
-  }, [nodes, edges, minX, minY, canvasW, canvasH, probandId, theme, scale, photos, nameOrder])
+  }, [nodes, edges, minX, minY, canvasW, canvasH, probandId, theme, scale, photos, nameOrder, geometry, places, streams, lines])
 
   return (
     <div
       className="fixed inset-0 z-[500] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
       {...backdrop}
     >
-      <div
+      <div ref={panel}
         className="bg-zinc-900 border border-zinc-700/80 rounded-2xl shadow-2xl overflow-hidden"
         style={{ width: 400, maxWidth: '92vw' }}
         onClick={e => e.stopPropagation()}
@@ -266,7 +322,7 @@ export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, can
             <p className="text-xs text-zinc-500 uppercase tracking-widest font-semibold mb-1">{t('treeExport.family')}</p>
             <h2 className="text-sm font-semibold text-zinc-100">{t('treeExport.heading')}</h2>
           </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors shrink-0">
+          <button onClick={onClose} className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-ink-strong transition-colors shrink-0">
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
               <path strokeLinecap="round" d="M6 6l12 12M6 18L18 6"/>
             </svg>
@@ -305,7 +361,7 @@ export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, can
                       ? 'bg-violet-600/20 border-violet-500/60 text-violet-300'
                       : 'bg-zinc-800/50 border-zinc-700 text-zinc-400 hover:border-zinc-600 hover:text-zinc-300',
                   ].join(' ')}>
-                  <span className={`w-3 h-3 rounded-sm border shrink-0 ${thm === 'dark' ? 'bg-zinc-950 border-zinc-600' : 'bg-white border-zinc-300'}`}/>
+                  <span className={`w-3 h-3 rounded-sm border shrink-0 ${thm === 'dark' ? 'bg-(--export-dark-bg) border-zinc-600' : 'bg-white border-zinc-300'}`}/>
                   {thm === 'dark' ? t('treeExport.dark') : t('treeExport.light')}
                 </button>
               ))}

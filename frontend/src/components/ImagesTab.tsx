@@ -1,24 +1,22 @@
-﻿import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { createPortal } from 'react-dom'
 import { api, downloadViaBrowser } from '../api'
 import type { Cluster, ImageItem, ImagePerson, PersonEvent, PersonFull } from '../types'
 import { EventEditor, EventIcon, EVENT_TYPE_OPTIONS, formatEventDate } from './EventTimeline'
 import { useT, useDateLocale, useSettings, displayPersonName } from '../SettingsContext'
+import { useNameOf } from './PersonSelect'
+import { useAbilities, useArrangement } from '../abilities'
 import { ImagePreviewModal } from './ImagePreviewModal'
-import { useBackdropClose } from '../modalBackdrop'
 import { plainMentions } from '../markdown'
+import { unitedLines } from '../familyLines'
+import { LineBand, LineLetters, useLines } from '../lineMarks'
+import { Button, Checkbox, Dialog, EmptyState, Icon, IconButton, PageHeader, PhotoGrid, SearchField, Segmented, Select, SelectionBar, SkeletonList, Tag, Toolbar, type Tone } from '../ui'
 
 type FilterType = 'all' | 'done' | 'no_face' | 'error' | 'pending' | 'private' | 'missing'
 type SortOrder = 'id_desc' | 'exif_date_desc' | 'exif_date_asc' | 'filename_asc'
 type ViewMode = 'list' | 'grid'
 
-const STATUS_CLS: Record<string, string> = {
-  done:    'bg-green-900/50 text-green-400 border-green-800',
-  no_face: 'bg-zinc-800 text-zinc-500 border-zinc-700',
-  error:   'bg-red-900/50 text-red-400 border-red-800',
-  pending: 'bg-amber-900/40 text-amber-400 border-amber-800',
-}
+const STATUS_TONE: Record<string, Tone> = { done: 'success', no_face: 'neutral', error: 'danger', pending: 'warning' }
 const STATUS_KEY: Record<string, string> = {
   done:    'images.statusDone',
   no_face: 'images.statusNoFace',
@@ -37,6 +35,7 @@ function parseMeta(metaJson: string | null): { width?: number; height?: number; 
 }
 
 export default function ImagesTab({
+  title,
   navFilter,
   openImageTarget,
   onImageTargetConsumed,
@@ -45,6 +44,8 @@ export default function ImagesTab({
   onExportStart,
   onExportEnd,
 }: {
+  /** The name of the page, where it is called something else. */
+  title?: string
   navFilter?: { personIds: number[]; status?: 'missing'; key: number } | null
   openImageTarget?: { imageId: number; personIds: number[]; key: number } | null
   onImageTargetConsumed?: () => void
@@ -57,6 +58,7 @@ export default function ImagesTab({
   const t = useT()
   const [filter, setFilter] = useState<FilterType>('all')
   const [search, setSearch] = useState('')
+  const lines = useLines()
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [bulkDeleting, setBulkDeleting] = useState(false)
@@ -77,7 +79,8 @@ export default function ImagesTab({
     setIncludePersonIds(new Set(navFilter.personIds))
     setExcludePersonIds(new Set())
     setIncludeMode('and')
-    setShowPersonFilter(navFilter.personIds.length > 0)
+    // Where the person stands beside the gallery, their name in the toolbar is enough.
+    setShowPersonFilter(navFilter.personIds.length > 0 && !lines)
     setFilter(navFilter.status ?? 'all')
     setPage(1)
     setSelected(new Set())
@@ -121,9 +124,11 @@ export default function ImagesTab({
   const [exportingZip, setExportingZip] = useState(false)
   const [exportingSelected, setExportingSelected] = useState(false)
 
-  const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    (localStorage.getItem('img_view_mode') as ViewMode) ?? 'list'
-  )
+  const { nameOrder } = useSettings()
+  const look = useArrangement(), can = useAbilities()
+  const [ownViewMode, setViewMode] = useState(() => (localStorage.getItem('img_view_mode') as ViewMode | null) ?? 'grid')
+  // The list is one of files.
+  const viewMode = can.files ? ownViewMode : 'grid'
   const [pageSize, setPageSize] = useState<number>(() =>
     Number(localStorage.getItem('img_page_size')) || 50
   )
@@ -198,7 +203,7 @@ export default function ImagesTab({
       setSelected(new Set())
       invalidate()
     } catch (e) {
-      alert(t('images.deleteFailed', { e: String(e) }))
+      can.report(t('images.deleteFailed', { e: String(e) }))
     } finally {
       setRemovingMissing(false)
     }
@@ -210,21 +215,21 @@ export default function ImagesTab({
       setSelected(prev => { const n = new Set(prev); n.delete(id); return n })
       invalidate()
     } catch (e) {
-      alert(t('images.deleteFailed', { e: String(e) }))
+      can.report(t('images.deleteFailed', { e: String(e) }))
     }
   }
 
   async function deleteSelected() {
     if (!selected.size || bulkDeleting) return
     const n = selected.size
-    if (!confirm(t('images.deleteConfirm', { n }))) return
+    if (!confirm(t(can.files ? 'images.deleteConfirm' : 'images.deleteFromTree', { n }))) return
     setBulkDeleting(true)
     try {
       await api.images.bulkDelete([...selected])
       setSelected(new Set())
       invalidate()
     } catch (e) {
-      alert(t('images.deleteFailed', { e: String(e) }))
+      can.report(t('images.deleteFailed', { e: String(e) }))
     } finally {
       setBulkDeleting(false)
     }
@@ -243,6 +248,7 @@ export default function ImagesTab({
 
   async function togglePrivacySingle(id: number, isPrivate: boolean) {
     await api.images.togglePrivacy(id, isPrivate)
+    qc.invalidateQueries({ queryKey: ['image-detail', id] })     // the open photo shows it too
     invalidate()
   }
 
@@ -334,7 +340,28 @@ export default function ImagesTab({
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
   const pageItems = data?.items ?? []
+
+  // In Album the photo stands beside the list, which may change meanwhile: the page stays with its
+  // photo, and closes when the photo is no longer in the list.
+  const beside = look === 'album'
+  const openId = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (!beside || previewIdx === null) return
+    const at = pageItems.findIndex(i => i.id === openId.current)
+    if (at !== previewIdx) setPreviewIdx(at < 0 ? null : at)
+  }, [pageItems]) // eslint-disable-line
+  useEffect(() => { openId.current = previewIdx === null ? undefined : pageItems[previewIdx]?.id }, [previewIdx]) // eslint-disable-line
   const allPageSelected = pageItems.length > 0 && pageItems.every(i => selected.has(i.id))
+
+  const dateLocale = useDateLocale()
+  const gallery = useMemo(() => pageItems.map(img => {
+    const { width, height } = parseMeta(img.meta_json)
+    return {
+      id: img.id, img, ratio: width && height ? width / height : undefined,
+      label: [img.exif_date && fmtExifDate(img.exif_date, dateLocale), can.files && img.filename].filter(Boolean).join(', ') || t('images.noDate'),
+      stand: img.missing || img.unavailable ? <MissingThumb unavailable={img.unavailable} /> : undefined,
+    }
+  }), [data, dateLocale, can.files]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Once filtered images load, find the pending image and open it in the preview modal.
   // If it is not on this page, walk forward until it is: an unfiltered library
@@ -354,7 +381,7 @@ export default function ImagesTab({
 
   function handleDragMouseDown(id: number) {
     return (e: React.MouseEvent) => {
-      if (e.button !== 0) return
+      if (e.button !== 0 || !can.edit) return
       e.preventDefault()
       wasLongPress.current = false
       pressTimer.current = setTimeout(() => {
@@ -401,192 +428,81 @@ export default function ImagesTab({
       : []),
   ]
 
+  // It stands with the page numbers, so that the tools fit in one row.
+  const pageSizes = (
+    <Select value={pageSize} onChange={e => changePageSize(Number(e.target.value))} aria-label={t('ui.pageSize')}>
+      {[50, 100, 200].map(n => <option key={n} value={n}>{t('images.perPage', { n })}</option>)}
+    </Select>
+  )
+
   return (
     <div className={`space-y-4 ${selected.size > 0 ? 'pb-20' : ''}`}>
-      {/* Filter tabs + toolbar */}
-      <div className="flex items-center gap-1 flex-wrap">
-        {filterTabs.map(f => (
-          <button
-            key={f.key}
-            onClick={() => changeFilter(f.key)}
-            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 ${
-              f.amber
-                ? filter === f.key
-                  ? 'bg-amber-900/50 text-amber-300'
-                  : 'text-amber-600 hover:text-amber-400 hover:bg-amber-900/30'
-                : filter === f.key
-                  ? 'bg-zinc-700 text-zinc-100'
-                  : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
-            }`}
-          >
-            {f.amber && (
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-              </svg>
-            )}
-            {f.label}
-            {f.count != null && (
-              <span className={`text-xs tabular-nums ${
-                f.amber
-                  ? filter === f.key ? 'text-amber-500' : 'text-amber-700'
-                  : filter === f.key ? 'text-zinc-400' : 'text-zinc-600'
-              }`}>
-                {f.count.toLocaleString()}
-              </span>
-            )}
-          </button>
-        ))}
+      <PageHeader
+        title={title ?? t('tab.images')}
+        meta={counts && total.toLocaleString()}
+        primary={can.addPhotos && <Button variant="primary" icon="plus" onClick={can.addPhotos}>{t('images.add')}</Button>}
+        actions={can.transfer && total > 0 && (
+          <Button icon="download" onClick={exportZip} busy={exportingZip} title={t('images.exportTitle', { n: total.toLocaleString() })}>
+            {exportingZip ? t('images.buildingZip') : t('images.exportN', { n: total.toLocaleString() })}
+          </Button>
+        )}
+      />
 
-        <div className="ml-auto flex items-center gap-2 flex-wrap justify-end">
-          {isFetching && !isLoading && (
-            <span className="text-xs text-zinc-600">{t('images.refreshing')}</span>
-          )}
-
-          {/* Sort */}
-          <select
-            value={sort}
-            onChange={e => changeSort(e.target.value as SortOrder)}
-            className="bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-zinc-400 focus:outline-none focus:border-zinc-600 cursor-pointer"
-          >
-            <option value="id_desc">{t('images.sortRecentScanned')}</option>
-            <option value="exif_date_desc">{t('images.sortNewestFirst')}</option>
-            <option value="exif_date_asc">{t('images.sortOldestFirst')}</option>
-            <option value="filename_asc">{t('images.sortFilename')}</option>
-          </select>
-
-          {/* Page size */}
-          <select
-            value={pageSize}
-            onChange={e => changePageSize(Number(e.target.value))}
-            className="bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-zinc-400 focus:outline-none focus:border-zinc-600 cursor-pointer"
-          >
-            <option value={50}>{t('images.perPage', { n: 50 })}</option>
-            <option value={100}>{t('images.perPage', { n: 100 })}</option>
-            <option value={200}>{t('images.perPage', { n: 200 })}</option>
-          </select>
-
-          {/* Export ZIP */}
-          {total > 0 && (
-            <div className="flex flex-col items-stretch gap-0.5">
-              <button
-                onClick={exportZip}
-                disabled={exportingZip}
-                title={t('images.exportTitle', { n: total.toLocaleString() })}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-zinc-900 border border-zinc-800 hover:border-zinc-600 hover:text-zinc-200 rounded-lg text-xs text-zinc-500 transition-colors disabled:opacity-50 disabled:cursor-wait"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                </svg>
-                {exportingZip ? t('images.buildingZip') : t('images.exportN', { n: total.toLocaleString() })}
-              </button>
-              {exportingZip && (
-                <div className="h-0.5 rounded-full bg-zinc-800 overflow-hidden">
-                  <div className="h-full bg-brand-500 rounded-full"
-                       style={{ width: '40%', animation: 'indeterminate 1.4s ease-in-out infinite' }} />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* View mode toggle */}
-          <div className="flex items-center bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden">
-            <button
-              onClick={() => changeViewMode('list')}
-              title={t('images.listView')}
-              className={`p-1.5 transition-colors ${viewMode === 'list' ? 'bg-zinc-700 text-zinc-200' : 'text-zinc-600 hover:text-zinc-300'}`}
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            </button>
-            <button
-              onClick={() => changeViewMode('grid')}
-              title={t('images.gridView')}
-              className={`p-1.5 transition-colors ${viewMode === 'grid' ? 'bg-zinc-700 text-zinc-200' : 'text-zinc-600 hover:text-zinc-300'}`}
-            >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm10 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zm10 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z" />
-              </svg>
-            </button>
-          </div>
-
-          {/* Person filter button */}
-          {namedClusters.length > 0 && (
-            <button
-              onClick={() => setShowPersonFilter(s => !s)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
-                showPersonFilter || activePersonFilters > 0
-                  ? 'bg-brand-400/20 border-brand-400/40 text-brand-300'
-                  : 'bg-zinc-900 border-zinc-800 text-zinc-500 hover:text-zinc-300 hover:border-zinc-700'
-              }`}
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                  d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-              </svg>
-              {t('images.filterByPerson')}
-              {activePersonFilters > 0 && (
-                <span className="px-1.5 py-0.5 bg-brand-500 text-white rounded-full text-xs leading-none">
-                  {activePersonFilters}
-                </span>
-              )}
-            </button>
-          )}
-
-          <input
-            type="search"
-            value={search}
-            onChange={e => changeSearch(e.target.value)}
-            placeholder={t('images.searchPlaceholder')}
-            className="w-64 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5 text-sm text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-600 transition-colors"
-          />
-        </div>
-      </div>
+      <Toolbar label={t('ui.filters')} end={<>
+        {isFetching && !isLoading && <span className="text-xs text-soft">{t('images.refreshing')}</span>}
+        {namedClusters.length > 0 && (
+          <Button icon="people" active={showPersonFilter || activePersonFilters > 0} onClick={() => setShowPersonFilter(s => !s)}>
+            {t('images.filterByPerson')}{activePersonFilters > 0 && ` (${activePersonFilters})`}
+          </Button>
+        )}
+        <Select value={sort} onChange={e => changeSort(e.target.value as SortOrder)} aria-label={t('ui.sort')}>
+          <option value="id_desc">{t(can.files ? 'images.sortRecentScanned' : 'images.sortRecentAdded')}</option>
+          <option value="exif_date_desc">{t('images.sortNewestFirst')}</option>
+          <option value="exif_date_asc">{t('images.sortOldestFirst')}</option>
+          {can.files && <option value="filename_asc">{t('images.sortFilename')}</option>}
+        </Select>
+        {can.files && <Segmented<ViewMode> label={t('ui.view')} value={viewMode} onChange={changeViewMode}
+          options={[{ value: 'grid', label: t('images.gridView'), icon: 'grid' }, { value: 'list', label: t('images.listView'), icon: 'list' }]} />}
+        {can.files && <SearchField label={t('images.searchPlaceholder')} value={search} onChange={changeSearch} className={look === 'base' ? 'w-52' : 'w-36 min-[1500px]:w-56'} />}
+      </>}>
+        {lines && [...includePersonIds].map(id => {
+          const person = lines.personOf(id)
+          return person && (
+            <Button key={id} active iconEnd="close" title={t('images.clickToRemoveFilter')} onClick={() => { setIncludePersonIds(prev => new Set([...prev].filter(p => p !== id))); setPage(1); setSelected(new Set()) }}>
+              {displayPersonName(person, nameOrder)}
+            </Button>
+          )
+        })}
+        {can.files && <Segmented<FilterType> label={t('ui.filters')} variant="plain" value={filter} onChange={changeFilter}
+          options={filterTabs.map(f => ({ value: f.key, label: f.label, count: f.count, tone: f.amber ? 'warning' : undefined, icon: f.key === 'private' ? 'lock' : f.amber ? 'photo-off' : undefined, withText: true }))} />}
+      </Toolbar>
 
       {/* Person filter panel */}
       {showPersonFilter && namedClusters.length > 0 && (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2.5">
+        <div className="photo-people bg-sheet border border-line rounded-xl p-3 space-y-2.5">
           {/* Top row: instruction + AND/OR toggle + clear */}
           <div className="flex items-center gap-3 flex-wrap">
-            <p className="text-xs text-zinc-500 flex-1 min-w-0">
-              Click once to <span className="text-green-400">{t('images.personFilterHintInclude')}</span>, again to <span className="text-red-400">{t('images.personFilterHintExclude')}</span>{t('images.personFilterHintSuffix')}
+            <p className="text-xs text-soft flex-1 min-w-0">
+              {t('images.personFilterHintOnce')} <span className="text-green-400">{t('images.personFilterHintInclude')}</span>, {t('images.personFilterHintAgain')} <span className="text-red-400">{t('images.personFilterHintExclude')}</span>{t('images.personFilterHintSuffix')}
             </p>
             {namedClusters.length > 6 && (
-              <input
-                value={personFilterSearch}
-                onChange={e => setPersonFilterSearch(e.target.value)}
-                placeholder={t('images.searchByName')}
-                className="w-40 bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1 text-xs text-zinc-200 placeholder-zinc-600 outline-none focus:border-brand-400 transition-colors"
-              />
+              <SearchField label={t('images.searchByName')} value={personFilterSearch} onChange={setPersonFilterSearch} className="w-48" />
             )}
 
             {/* AND / OR toggle — only shown when persons are included */}
             {includePersonIds.size > 1 && (
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-xs text-zinc-600">{t('images.includedMatch')}</span>
-                <div className="flex items-center bg-zinc-800 border border-zinc-700 rounded-lg overflow-hidden text-xs font-medium">
-                  <button
-                    onClick={() => { setIncludeMode('or'); setPage(1) }}
-                    className={`px-2.5 py-1 transition-colors ${includeMode === 'or' ? 'bg-brand-500 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
-                    title={t('images.matchAnyTitle')}
-                  >
-                    {t('images.matchAny')}
-                  </button>
-                  <button
-                    onClick={() => { setIncludeMode('and'); setPage(1) }}
-                    className={`px-2.5 py-1 transition-colors ${includeMode === 'and' ? 'bg-brand-500 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
-                    title={t('images.matchAllTitle')}
-                  >
-                    {t('images.matchAll')}
-                  </button>
-                </div>
+                <span className="text-xs text-soft">{t('images.includedMatch')}</span>
+                <Segmented<'or' | 'and'> label={t('images.includedMatch')} value={includeMode} onChange={m => { setIncludeMode(m); setPage(1) }}
+                  options={[
+                    { value: 'or', label: t('images.matchAny'), title: t('images.matchAnyTitle') },
+                    { value: 'and', label: t('images.matchAll'), title: t('images.matchAllTitle') },
+                  ]} />
               </div>
             )}
 
             {activePersonFilters > 0 && (
-              <button onClick={clearPersonFilter} className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors shrink-0">
-                {t('images.clearAll')}
-              </button>
+              <Button variant="quiet" onClick={clearPersonFilter}>{t('images.clearAll')}</Button>
             )}
           </div>
 
@@ -612,9 +528,9 @@ export default function ImagesTab({
                   {c.preview_face_ids[0] != null && (
                     <img src={api.faceThumbnailUrl(c.preview_face_ids[0], 32)} className="w-4 h-4 rounded-full object-cover" alt="" />
                   )}
-                  {isInc && <span>✓</span>}
-                  {isExc && <span>✗</span>}
-                  {c.person_name}
+                  {isInc && <Icon name="check" className="w-3 h-3" />}
+                  {isExc && <Icon name="close" className="w-3 h-3" />}
+                  {c.person ? displayPersonName(c.person, nameOrder) : c.person_name}
                 </button>
               )
             })}
@@ -622,7 +538,7 @@ export default function ImagesTab({
 
           {/* Active filter hint */}
           {includePersonIds.size > 0 && (
-            <p className="text-xs text-zinc-700">
+            <p className="text-xs text-soft">
               {includeMode === 'and' && includePersonIds.size > 1
                 ? t('images.showImagesAll', { n: includePersonIds.size })
                 : t('images.showImagesAny')}
@@ -634,40 +550,26 @@ export default function ImagesTab({
       {/* Missing photos: what it means and what to do */}
       {filter === 'missing' && (
         <div className="flex items-start gap-3 px-4 py-3 rounded-xl bg-zinc-900 border border-amber-900/60 text-sm text-zinc-300">
-          <svg className="w-4 h-4 mt-0.5 text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-          </svg>
+          <Icon name="photo-off" className="w-4 h-4 mt-0.5 text-amber-400" />
           <p className="flex-1">{t('images.missingHint')}</p>
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={recheckMissing}
-              disabled={rechecking}
-              className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition-colors disabled:opacity-50"
-            >
-              {rechecking ? t('images.rechecking') : t('images.recheck')}
-            </button>
-            <button
-              onClick={removeAllMissing}
-              disabled={removingMissing || !data?.missing_count}
-              className="px-3 py-1.5 rounded-lg bg-red-900/40 hover:bg-red-900/70 text-red-300 text-xs font-medium transition-colors disabled:opacity-50"
-            >
+            <Button icon="refresh" onClick={recheckMissing} busy={rechecking}>{rechecking ? t('images.rechecking') : t('images.recheck')}</Button>
+            <Button variant="danger" onClick={removeAllMissing} busy={removingMissing} disabled={!data?.missing_count}>
               {t('images.removeAllMissing', { n: (data?.missing_count ?? 0).toLocaleString() })}
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
       {/* Content */}
-      {viewMode === 'list' ? (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
+      {isLoading ? <SkeletonList label={t('images.loading')} shape={viewMode === 'grid' ? 'photos' : 'rows'} count={12} />
+      : pageItems.length === 0 ? (
+        <EmptyState icon="photo" title={search.trim() ? t('images.noMatchSearch', { q: search }) : t('images.noMatchFilter')} />
+      ) : viewMode === 'list' ? (
+        <div className="bg-sheet border border-line rounded-xl overflow-hidden">
           {/* List header */}
-          <div className="flex items-center gap-3 px-4 py-2.5 border-b border-zinc-800 text-xs text-zinc-500 font-medium uppercase tracking-wide">
-            <input
-              type="checkbox"
-              checked={allPageSelected}
-              onChange={togglePageAll}
-              className="w-4 h-4 rounded accent-brand-400 shrink-0"
-            />
+          <div className="flex items-center gap-3 px-4 py-2.5 border-b border-line text-xs text-soft font-medium">
+            <Checkbox hideLabel label={t('ui.selectAll')} checked={allPageSelected} mixed={!allPageSelected && pageItems.some(i => selected.has(i.id))} onChange={togglePageAll} />
             <span className="w-24 shrink-0" />
             <span className="flex-1">{t('images.headerFile')}</span>
             <span className="w-24 text-center shrink-0">{t('images.headerStatus')}</span>
@@ -675,13 +577,6 @@ export default function ImagesTab({
             <span className="w-8 shrink-0" />
           </div>
 
-          {isLoading ? (
-            <div className="py-16 text-center text-zinc-600 text-sm">{t('images.loading')}</div>
-          ) : pageItems.length === 0 ? (
-            <div className="py-16 text-center text-zinc-600 text-sm">
-              {search.trim() ? t('images.noMatchSearch', { q: search }) : t('images.noMatchFilter')}
-            </div>
-          ) : (
             <div className="divide-y divide-zinc-800/70">
               {pageItems.map((img, i) => (
                 <ImageRow
@@ -698,40 +593,37 @@ export default function ImagesTab({
                 />
               ))}
             </div>
-          )}
         </div>
       ) : (
-        /* Grid view */
-        isLoading ? (
-          <div className="py-16 text-center text-zinc-600 text-sm">{t('images.loading')}</div>
-        ) : pageItems.length === 0 ? (
-          <div className="py-16 text-center text-zinc-600 text-sm">
-            {search.trim() ? t('images.noMatchSearch', { q: search }) : t('images.noMatchFilter')}
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2">
-            {pageItems.map((img, i) => (
-              <ImageCard
-                key={img.id}
-                img={img}
-                selected={selected.has(img.id)}
-                hasEvent={imagesWithEvents.has(img.id)}
-                onToggle={() => toggleItem(img.id)}
-                onDelete={() => deleteSingle(img.id)}
-                onPreview={dragPreview(() => setPreviewIdx(i))}
-                onDragMouseDown={handleDragMouseDown(img.id)}
-                onDragMouseEnter={() => handleDragMouseEnter(img.id)}
-                onTogglePrivacy={togglePrivacySingle}
-              />
-            ))}
-          </div>
-        )
+        <PhotoGrid
+          label={t('tab.images')}
+          photos={gallery}
+          selected={selected}
+          openId={beside && previewIdx !== null ? pageItems[previewIdx]?.id : undefined}
+          onOpen={i => dragPreview(() => setPreviewIdx(i))()}
+          photoProps={p => ({ onMouseDown: handleDragMouseDown(p.id), onMouseEnter: () => handleDragMouseEnter(p.id) })}
+          caption={look === 'album' ? p => p.img.exif_date && fmtExifDate(p.img.exif_date, dateLocale) : lines ? p => {
+            const shown = unitedLines(lines.of, p.img.person_ids)
+            return <>
+              <LineBand lines={shown} />
+              <span className="mt-1 flex items-baseline justify-between gap-2 text-xs text-soft">
+                <span className="truncate">{p.img.exif_date ? fmtExifDate(p.img.exif_date, dateLocale) : t('images.noDate')}</span>
+                <LineLetters lines={shown} className="shrink-0" />
+              </span>
+            </>
+          } : undefined}
+          overlay={p => (
+            <PhotoMarks img={p.img} canEdit={can.edit} showName={can.files} selected={selected.has(p.id)} selecting={selected.size > 0} hasEvent={imagesWithEvents.has(p.id)}
+              onToggle={() => toggleItem(p.id)} onDelete={() => deleteSingle(p.id)} onTogglePrivacy={togglePrivacySingle} />
+          )}
+        />
       )}
 
       {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-zinc-600 tabular-nums">
+      {(totalPages > 1 || total > 50) && (
+        <div className="flex items-center justify-between gap-3">
+          {pageSizes}
+          <span className="text-xs text-soft tabular-nums">
             {t('images.pageRange', {
               from: ((page - 1) * pageSize + 1).toLocaleString(),
               to: Math.min(page * pageSize, total).toLocaleString(),
@@ -739,15 +631,11 @@ export default function ImagesTab({
             })}
           </span>
           <div className="flex items-center gap-1">
-            <button onClick={() => setPage(1)} disabled={page === 1}
-              className="px-2 py-1.5 rounded-lg text-xs text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-default transition-colors">«</button>
-            <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-              className="px-3 py-1.5 rounded-lg text-sm text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-default transition-colors">← Prev</button>
-            <span className="px-3 text-sm text-zinc-500 tabular-nums">{page} / {totalPages}</span>
-            <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-              className="px-3 py-1.5 rounded-lg text-sm text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-default transition-colors">Next →</button>
-            <button onClick={() => setPage(totalPages)} disabled={page === totalPages}
-              className="px-2 py-1.5 rounded-lg text-xs text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 disabled:opacity-30 disabled:cursor-default transition-colors">»</button>
+            <IconButton icon="first" label={t('ui.firstPage')} onClick={() => setPage(1)} disabled={page === 1} />
+            <IconButton icon="chevron-left" label={t('ui.previousPage')} onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} />
+            <span className="px-2 text-sm text-soft tabular-nums">{page} / {totalPages}</span>
+            <IconButton icon="chevron-right" label={t('ui.nextPage')} onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} />
+            <IconButton icon="last" label={t('ui.lastPage')} onClick={() => setPage(totalPages)} disabled={page === totalPages} />
           </div>
         </div>
       )}
@@ -757,59 +645,19 @@ export default function ImagesTab({
         const selItems = pageItems.filter(i => selected.has(i.id))
         const allPrivate = selItems.length > 0 && selItems.every(i => i.is_private)
         return (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-6 py-3.5 bg-zinc-900/90 backdrop-blur-xl border border-zinc-700/60 rounded-2xl shadow-2xl">
-          <span className="text-sm text-zinc-200 font-semibold tabular-nums">{t('images.selected', { n: selected.size })}</span>
-          <div className="w-px h-5 bg-zinc-700 shrink-0" />
-          <button
-            onClick={() => setShowAttachModal(true)}
-            disabled={bulkDeleting || exportingSelected}
-            className="flex items-center gap-1.5 px-4 py-1.5 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-            {t('images.addToEvent')}
-          </button>
-          <button
-            onClick={exportSelected}
-            disabled={exportingSelected || bulkDeleting}
-            className="flex items-center gap-1.5 px-4 py-1.5 bg-brand-500 hover:bg-brand-400 disabled:opacity-50 disabled:cursor-wait text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
+        <SelectionBar count={t('images.selected', { n: selected.size })}>
+          <Button icon="calendar" onClick={() => setShowAttachModal(true)} disabled={bulkDeleting || exportingSelected}>{t('images.addToEvent')}</Button>
+          {can.transfer && <Button variant="primary" icon="download" onClick={exportSelected} busy={exportingSelected} disabled={bulkDeleting}>
             {exportingSelected ? t('images.buildingZip') : t('images.exportN', { n: selected.size })}
-          </button>
-          <button
-            onClick={() => markSelectedPrivate(!allPrivate)}
-            disabled={bulkPrivacying || bulkDeleting || exportingSelected}
-            className="flex items-center gap-1.5 px-4 py-1.5 bg-amber-800/70 hover:bg-amber-700/80 disabled:opacity-50 text-amber-200 text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-          >
-            {allPrivate ? (
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 019.9-1" />
-              </svg>
-            ) : (
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 0110 0v4" />
-              </svg>
-            )}
+          </Button>}
+          {can.privacy && <Button icon={allPrivate ? 'lock-open' : 'lock'} onClick={() => markSelectedPrivate(!allPrivate)} busy={bulkPrivacying} disabled={bulkDeleting || exportingSelected}>
             {bulkPrivacying ? t('images.saving') : allPrivate ? t('images.makePublic') : t('images.makePrivate')}
-          </button>
-          <button
-            onClick={deleteSelected}
-            disabled={bulkDeleting || exportingSelected || bulkPrivacying}
-            className="px-4 py-1.5 bg-red-700 hover:bg-red-600 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-          >
+          </Button>}
+          <Button variant="danger" icon="trash" onClick={deleteSelected} busy={bulkDeleting} disabled={exportingSelected || bulkPrivacying}>
             {bulkDeleting ? t('images.deleting') : t('images.deleteN', { n: selected.size })}
-          </button>
-          <button
-            onClick={() => setSelected(new Set())}
-            className="px-3 py-1.5 text-zinc-500 hover:text-zinc-300 text-sm transition-colors whitespace-nowrap"
-          >
-            {t('images.clearSelection')}
-          </button>
-        </div>
+          </Button>
+          <Button variant="quiet" onClick={() => setSelected(new Set())}>{t('images.clearSelection')}</Button>
+        </SelectionBar>
         )
       })()}
 
@@ -828,7 +676,8 @@ export default function ImagesTab({
           onClose={() => setPreviewIdx(null)}
           onNavToCluster={onNavToCluster}
           onNavToEvent={onNavToEvent}
-          onTogglePrivacy={togglePrivacySingle}
+          onTogglePrivacy={can.privacy ? togglePrivacySingle : undefined}
+          onIndex={beside ? setPreviewIdx : undefined}
         />
       )}
 
@@ -836,14 +685,14 @@ export default function ImagesTab({
   )
 }
 
-// ── ImageCard (grid view) ─────────────────────────────────────────────────────
+// ── On a photograph ─────────────────────────────────────────────────────
 
 /** Stands in for the thumbnail of a photo whose file is not on disk right now,
  *  or whose whole folder is not available on this computer. */
 function MissingThumb({ compact = false, unavailable = false }: { compact?: boolean; unavailable?: boolean }) {
   const t = useT()
   return (
-    <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-amber-300/90">
+    <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-amber-300">
       <svg className={compact ? 'w-4 h-4' : 'w-6 h-6'} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3 3l18 18" />
       </svg>
@@ -852,129 +701,43 @@ function MissingThumb({ compact = false, unavailable = false }: { compact?: bool
   )
 }
 
-function ImageCard({
-  img,
-  selected,
-  hasEvent,
-  onToggle,
-  onDelete,
-  onPreview,
-  onDragMouseDown,
-  onDragMouseEnter,
-  onTogglePrivacy,
-}: {
+/** What lies on a photograph of the gallery: its marks, and the controls that come with the pointer. */
+function PhotoMarks({ img, canEdit, showName, selected, selecting, hasEvent, onToggle, onDelete, onTogglePrivacy }: {
   img: ImageItem
+  canEdit: boolean
+  showName: boolean
   selected: boolean
+  selecting: boolean
   hasEvent: boolean
   onToggle: () => void
   onDelete: () => void
-  onPreview: () => void
-  onDragMouseDown: (e: React.MouseEvent) => void
-  onDragMouseEnter: () => void
   onTogglePrivacy: (id: number, isPrivate: boolean) => void
 }) {
   const t = useT()
-  const dateLocale = useDateLocale()
-  const statusCls = STATUS_CLS[img.scan_status] ?? 'bg-zinc-800 text-zinc-400 border-zinc-700'
-
+  const quiet = (e: React.MouseEvent) => e.stopPropagation()        // a press here starts no drag
+  const plate = 'on-photo pointer-events-auto bg-black/70 rounded-md'
   return (
-    <div
-      className={`relative rounded-xl overflow-hidden group bg-zinc-900 border transition-all ${
-        selected ? 'border-brand-400 ring-1 ring-brand-400/50' : 'border-zinc-800 hover:border-zinc-600'
-      }`}
-      onMouseDown={onDragMouseDown}
-      onMouseEnter={onDragMouseEnter}
-    >
-      {/* Image */}
-      <button
-        onClick={onPreview}
-        className="block w-full aspect-[4/3] bg-zinc-800 overflow-hidden focus:outline-none"
-      >
-        {img.missing || img.unavailable ? <MissingThumb unavailable={img.unavailable} /> : (
-          <img
-            src={api.imageViewUrl(img.id, 400)}
-            alt=""
-            loading="lazy"
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-          />
+    <div className="absolute inset-0 pointer-events-none">
+      {canEdit && <span onMouseDown={quiet} className={`absolute top-1.5 left-1.5 flex p-1 ${plate} ${selecting ? '' : 'photo-on-hover'}`}>
+        <Checkbox hideLabel label={t('ui.select')} checked={selected} onChange={onToggle} />
+      </span>}
+      <span className="absolute top-1.5 right-1.5 flex gap-1">
+        {hasEvent && <span className={`${plate} p-1`} title={t('images.linkedToEvent')}><Icon name="calendar" className="w-3.5 h-3.5" /></span>}
+        {img.scan_status === 'error' && <span className={`${plate} p-1 text-red-300`} title={img.error_msg ?? t('images.statusError')}><Icon name="warning" className="w-3.5 h-3.5" /></span>}
+        {img.is_private && (
+          <button type="button" onMouseDown={quiet} onClick={() => onTogglePrivacy(img.id, false)} title={t('images.privacyOn')}
+            className={`${plate} flex items-center gap-1 px-1.5 text-xs font-medium text-amber-300 hover:text-amber-200`}>
+            <Icon name="lock" className="w-3 h-3" />{t('images.private')}
+          </button>
         )}
-      </button>
-
-      {/* Hover overlay */}
-      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-all pointer-events-none" />
-
-      {/* Checkbox */}
-      <div className="absolute top-2 left-2" onMouseDown={e => e.stopPropagation()}>
-        <input
-          type="checkbox"
-          checked={selected}
-          onChange={onToggle}
-          onClick={e => e.stopPropagation()}
-          className="w-4 h-4 rounded accent-brand-400 cursor-pointer"
-        />
-      </div>
-
-      {/* Event badge */}
-      {hasEvent && (
-        <div className="absolute top-2 right-5 w-4 h-4 rounded-full bg-brand-500/90 flex items-center justify-center" title={t('images.linkedToEvent')}>
-          <svg className="w-2.5 h-2.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-          </svg>
-        </div>
-      )}
-
-      {/* Status dot */}
-      <div className={`absolute top-2 right-2 w-2 h-2 rounded-full ${
-        img.scan_status === 'done' ? 'bg-green-500' :
-        img.scan_status === 'error' ? 'bg-red-500' :
-        img.scan_status === 'pending' ? 'bg-amber-500' : 'bg-zinc-600'
-      }`} />
-
-      {/* Private badge */}
-      {img.is_private && (
-        <button
-          onClick={e => { e.stopPropagation(); onTogglePrivacy(img.id, false) }}
-          onMouseDown={e => e.stopPropagation()}
-          title={t('images.privacyOn')}
-          className="absolute bottom-8 right-2 flex items-center gap-1 px-1.5 py-0.5 bg-amber-900/80 hover:bg-amber-800/90 text-amber-300 rounded-md text-xs font-medium transition-colors"
-        >
-          <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 0110 0v4" />
-          </svg>
-          {t('images.private')}
-        </button>
-      )}
-
-      {/* Delete button */}
-      <button
-        onClick={e => { e.stopPropagation(); onDelete() }}
-        onMouseDown={e => e.stopPropagation()}
-        className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 p-1 bg-black/60 hover:bg-red-900/80 text-zinc-400 hover:text-red-300 rounded-lg transition-all"
-        title={t('images.removeFromDb')}
-      >
-        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round"
-            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7h6m-7 0a2 2 0 012-2h4a2 2 0 012 2M4 7h16" />
-        </svg>
-      </button>
-
-      {/* Bottom info bar */}
-      <div className="px-2 py-1.5 border-t border-zinc-800/60">
-        <p className="text-xs text-zinc-400 truncate leading-tight" title={img.filename}>{img.filename}</p>
-        {img.exif_date ? (
-          <p className="text-xs text-zinc-600 leading-tight tabular-nums">{fmtExifDate(img.exif_date, dateLocale)}</p>
-        ) : img.face_count > 0 ? (
-          <p className="text-xs text-zinc-600 leading-tight">{img.face_count} {img.face_count === 1 ? t('images.face') : t('images.faces')}</p>
-        ) : (
-          <p className="text-xs leading-tight">
-            <span className={`inline-flex px-1.5 py-0.5 rounded text-xs border ${statusCls}`}>{t(STATUS_KEY[img.scan_status] ?? img.scan_status)}</span>
-          </p>
-        )}
-      </div>
+      </span>
+      <span className={`absolute bottom-1.5 inset-x-1.5 flex items-end justify-between gap-2 photo-on-hover`}>
+        {showName ? <span className={`${plate} min-w-0 px-1.5 py-0.5 text-xs truncate`}>{img.filename}</span> : <span />}
+        {canEdit && showName && <span onMouseDown={quiet} className={plate}><IconButton icon="trash" label={t('images.removeFromDb')} onClick={onDelete} /></span>}
+      </span>
     </div>
   )
 }
-
 
 // ── ImageRow (list view) ──────────────────────────────────────────────────────
 
@@ -1001,7 +764,6 @@ function ImageRow({
 }) {
   const t = useT()
   const dateLocale = useDateLocale()
-  const statusCls = STATUS_CLS[img.scan_status] ?? 'bg-zinc-800 text-zinc-400 border-zinc-700'
 
   return (
     <div
@@ -1017,7 +779,7 @@ function ImageRow({
         onChange={onToggle}
         onClick={e => e.stopPropagation()}
         onMouseDown={e => e.stopPropagation()}
-        className="w-4 h-4 rounded accent-brand-400 shrink-0"
+        className="ui-check w-4 h-4 rounded accent-brand-400 shrink-0"
       />
 
       {/* Thumbnail */}
@@ -1043,25 +805,12 @@ function ImageRow({
             {img.filename}
           </p>
           {hasEvent && (
-            <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs font-medium bg-brand-900/60 text-brand-400 border border-brand-700/50" title={t('images.linkedToEvent')}>
-              <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              {t('images.event')}
-            </span>
+            <Tag icon="calendar" title={t('images.linkedToEvent')} className="shrink-0">{t('images.event')}</Tag>
           )}
           {img.is_private && (
-            <button
-              onClick={e => { e.stopPropagation(); onTogglePrivacy(img.id, false) }}
-              onMouseDown={e => e.stopPropagation()}
-              title={t('images.privacyOn')}
-              className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs font-medium bg-amber-900/60 text-amber-300 border border-amber-700/50 hover:bg-amber-800/80 transition-colors"
-            >
-              <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 0110 0v4" />
-              </svg>
-              {t('images.private')}
-            </button>
+            <span className="shrink-0 inline-flex" onMouseDown={e => e.stopPropagation()}>
+              <Tag tone="warning" icon="lock" title={t('images.privacyOn')} onClick={() => onTogglePrivacy(img.id, false)}>{t('images.private')}</Tag>
+            </span>
           )}
         </div>
         <p className="text-xs text-zinc-600 truncate" title={img.folder}>
@@ -1073,7 +822,7 @@ function ImageRow({
           </p>
         )}
         {img.error_msg && (
-          <p className="text-xs text-red-400/80 truncate mt-0.5" title={img.error_msg}>
+          <p className="text-xs text-red-400 truncate mt-0.5" title={img.error_msg}>
             {img.error_msg}
           </p>
         )}
@@ -1081,9 +830,7 @@ function ImageRow({
 
       {/* Status badge */}
       <div className="w-24 flex justify-center shrink-0">
-        <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${statusCls}`}>
-          {t(STATUS_KEY[img.scan_status] ?? img.scan_status)}
-        </span>
+        <Tag tone={STATUS_TONE[img.scan_status]}>{t(STATUS_KEY[img.scan_status] ?? img.scan_status)}</Tag>
       </div>
 
       {/* Face count */}
@@ -1095,17 +842,9 @@ function ImageRow({
 
       {/* Delete */}
       <div className="w-8 flex justify-center shrink-0">
-        <button
-          onClick={onDelete}
-          onMouseDown={e => e.stopPropagation()}
-          className="opacity-0 group-hover:opacity-100 p-1.5 text-zinc-600 hover:text-red-400 hover:bg-red-900/30 rounded-lg transition-all"
-          title={t('images.removeFromDb')}
-        >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7h6m-7 0a2 2 0 012-2h4a2 2 0 012 2M4 7h16" />
-          </svg>
-        </button>
+        <span onMouseDown={e => e.stopPropagation()} className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          <IconButton icon="trash" label={t('images.removeFromDb')} onClick={onDelete} />
+        </span>
       </div>
     </div>
   )
@@ -1129,6 +868,7 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
   const t = useT()
   const dateLocale = useDateLocale()
   const { nameOrder } = useSettings()
+  const nameOf = useNameOf()
   const [search, setSearch] = useState('')
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null)
   const [attaching, setAttaching] = useState(false)
@@ -1269,34 +1009,25 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
     refetchEvents()
   }
 
-  const backdrop = useBackdropClose(onClose)
+  const footer = step === 'persons' ? (
+    <>
+      <Button size="md" onClick={() => { setStep('success'); setTimeout(onDone, 1400) }}>{t('images.skip')}</Button>
+      <Button size="md" variant="primary" onClick={handleConfirmPersons} busy={attaching}>
+        {attaching ? t('images.adding') : includedPersonIds.size > 0 ? t('images.addParticipants', { n: includedPersonIds.size }) : t('images.confirmNone')}
+      </Button>
+    </>
+  ) : step === 'select' && !showCreate ? (
+    <>
+      <Button size="md" onClick={onClose}>{t('common.cancel')}</Button>
+      <Button size="md" variant="primary" onClick={handleAttach} busy={attaching} disabled={!selectedEventId}>
+        {attaching ? t('images.attaching') : selectedEventId ? t('images.attachN', { n: imageIds.length }) : t('images.selectEventFirst')}
+      </Button>
+    </>
+  ) : undefined
 
-  return createPortal(
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70" {...backdrop}>
-      <div
-        className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl flex flex-col"
-        style={{ width: 520, maxHeight: '80vh' }}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-800 shrink-0">
-          <div>
-            <p className="text-sm font-semibold text-zinc-100">
-              {step === 'persons' ? 'Who else was there?' : 'Add to event'}
-            </p>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              {step === 'persons'
-                ? `${attachedCount} photo${attachedCount !== 1 ? 's' : ''} attached — add participants?`
-                : `${imageIds.length} photo${imageIds.length !== 1 ? 's' : ''} selected`}
-            </p>
-          </div>
-          <button onClick={onClose} className="p-1.5 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 rounded-lg transition-colors">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-
+  return (
+    <Dialog title={step === 'persons' ? t('images.whoElse') : t('images.addToEvent')} onClose={onClose} footer={footer} padded={false}
+      description={step === 'persons' ? t('images.nAttached', { n: attachedCount }) : t('images.nChosen', { n: imageIds.length })}>
         {/* ── Success ── */}
         {step === 'success' && (
           <div className="flex-1 flex flex-col items-center justify-center py-16 gap-3">
@@ -1305,9 +1036,7 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>
-            <p className="text-sm font-medium text-zinc-200">
-              {attachedCount} photo{attachedCount !== 1 ? 's' : ''} added
-            </p>
+            <p className="text-sm font-medium">{t('images.nAdded', { n: attachedCount })}</p>
             {selectedEvent && (
               <p className="text-xs text-zinc-500">
                 {plainMentions(selectedEvent.title ?? '') || (EVENT_TYPE_OPTIONS.find(o => o.value === selectedEvent.event_type)?.label ?? selectedEvent.event_type)}
@@ -1318,8 +1047,7 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
 
         {/* ── Who else was there? ── */}
         {step === 'persons' && (
-          <>
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3 min-h-0">
+            <div className="px-5 pb-4 space-y-3">
               <p className="text-xs text-zinc-400 leading-relaxed">
                 {t('images.whoElseHint')}
               </p>
@@ -1336,10 +1064,10 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
                           className="w-8 h-8 rounded-full object-cover shrink-0 border border-zinc-700" />
                       ) : (
                         <div className="w-8 h-8 rounded-full bg-zinc-700 shrink-0 flex items-center justify-center text-xs text-zinc-400 border border-zinc-700">
-                          {(p.person_name ?? '?')[0]}
+                          {(nameOf(p) ?? '?')[0]}
                         </div>
                       )}
-                      <span className="text-sm text-zinc-200 flex-1 min-w-0 truncate">{p.person_name ?? t('images.unnamed')}</span>
+                      <span className="text-sm text-zinc-200 flex-1 min-w-0 truncate">{nameOf(p) ?? t('images.unnamed')}</span>
                       <button
                         onClick={() => togglePrimary(p.person_id)}
                         disabled={!included}
@@ -1349,7 +1077,7 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
                             : 'border-zinc-700 text-zinc-500 hover:text-zinc-300 hover:border-zinc-600'
                         }`}
                       >
-                        {isPrimary ? `★ ${t('timeline.primary')}` : t('images.setPrimary')}
+                        {isPrimary ? t('timeline.primary') : t('images.setPrimary')}
                       </button>
                       {p.manual && (
                         <button onClick={() => removeParticipant(p.person_id)}
@@ -1394,32 +1122,12 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
                 </button>
               )}
             </div>
-            <div className="shrink-0 flex gap-2 px-5 py-3.5 border-t border-zinc-800">
-              <button
-                onClick={() => { setStep('success'); setTimeout(onDone, 1400) }}
-                className="px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-200 bg-zinc-800 hover:bg-zinc-700 rounded-lg transition-colors"
-              >
-                Skip
-              </button>
-              <button
-                onClick={handleConfirmPersons}
-                disabled={attaching}
-                className="flex-1 px-3 py-1.5 text-xs font-medium bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-white rounded-lg transition-colors"
-              >
-                {attaching
-                  ? 'Adding…'
-                  : includedPersonIds.size > 0
-                    ? `Add ${includedPersonIds.size} participant${includedPersonIds.size !== 1 ? 's' : ''}`
-                    : 'Confirm (none selected)'}
-              </button>
-            </div>
-          </>
         )}
 
         {/* ── Select event ── */}
         {step === 'select' && (
           showCreate ? (
-            <div className="flex-1 overflow-y-auto px-5 py-4 min-h-0">
+            <div className="px-5 pb-4">
               <p className="text-xs text-zinc-500 mb-2">{t('images.createSelectEvent')}</p>
               <EventEditor
                 event={null}
@@ -1431,29 +1139,16 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
             </div>
           ) : (
             <>
-              <div className="px-5 pt-4 pb-3 space-y-3 shrink-0">
+              <div className="sticky top-0 z-10 px-5 pt-1 pb-3 bg-sheet">
                 <div className="flex gap-2">
-                  <input
-                    value={search}
-                    onChange={e => setSearch(e.target.value)}
-                    placeholder={t('images.searchEvents')}
-                    autoFocus
-                    className="flex-1 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400"
-                  />
-                  <button
-                    onClick={() => setShowCreate(true)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:border-zinc-600"
-                  >
-                    {t('images.newEvent')}
-                  </button>
+                  <SearchField size="md" autoFocus label={t('images.searchEvents')} value={search} onChange={setSearch} className="flex-1" />
+                  <Button size="md" onClick={() => setShowCreate(true)}>{t('images.newEvent')}</Button>
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-5 pb-3 space-y-1 min-h-0">
+              <div className="px-5 pb-3 space-y-1">
                 {filtered.length === 0 ? (
-                  <p className="text-sm text-zinc-600 italic text-center py-8">
-                    {search ? `No events match "${search}"` : 'No events yet. Create one above.'}
-                  </p>
+                  <EmptyState title={search ? t('images.noEventMatches', { q: search }) : t('images.noEventsYet')} className="py-8!" />
                 ) : filtered.map(ev => {
                   const typeLabel = EVENT_TYPE_OPTIONS.find(o => o.value === ev.event_type)?.label ?? ev.event_type
                   const dateStr = formatEventDate(ev.date, ev.year, dateLocale)
@@ -1478,7 +1173,7 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
                       </div>
                       {ev.images.length > 0 && (
                         <span className="text-xs text-zinc-600 shrink-0 tabular-nums">
-                          {ev.images.length} photo{ev.images.length !== 1 ? 's' : ''}
+                          {t('images.photoCount', { n: ev.images.length })}
                         </span>
                       )}
                       {isSelected && (
@@ -1493,30 +1188,9 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
                 })}
               </div>
 
-              <div className="shrink-0 flex gap-2 px-5 py-3.5 border-t border-zinc-800">
-                <button
-                  onClick={onClose}
-                  className="px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-200 bg-zinc-800 hover:bg-zinc-700 rounded-lg transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleAttach}
-                  disabled={!selectedEventId || attaching}
-                  className="flex-1 px-3 py-1.5 text-xs font-medium bg-brand-500 hover:bg-brand-400 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg transition-colors"
-                >
-                  {attaching
-                    ? 'Attaching…'
-                    : selectedEventId
-                      ? `Attach ${imageIds.length} photo${imageIds.length !== 1 ? 's' : ''}`
-                      : 'Select an event above'}
-                </button>
-              </div>
             </>
           )
         )}
-      </div>
-    </div>,
-    document.body,
+    </Dialog>
   )
 }

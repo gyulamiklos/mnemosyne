@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import mimetypes
 import re
+import shutil
 import sqlite3
 import time
 import unicodedata
@@ -788,7 +789,8 @@ _rollback_store: dict[str, dict] = {}
 
 
 def store_rollback(db_path: Path, data: dict) -> None:
-    _rollback_store[str(db_path)] = {**data, 'created_at': time.time()}
+    # One that is put back keeps its age.
+    _rollback_store[str(db_path)] = {'created_at': time.time(), **data}
 
 
 def get_rollback(db_path: Path) -> Optional[dict]:
@@ -805,6 +807,10 @@ def rollback_available(db_path: Path) -> bool:
     return get_rollback(db_path) is not None
 
 
+class RollbackBlocked(RuntimeError):
+    """The project has moved on, so the undo would destroy something. Nothing was undone."""
+
+
 def execute_rollback(db_path: Path, docs_dir: Path) -> Optional[dict]:
     """Undo the last import. Returns summary of deleted items, or None if unavailable."""
     data = get_rollback(db_path)
@@ -813,8 +819,53 @@ def execute_rollback(db_path: Path, docs_dir: Path) -> Optional[dict]:
 
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
+    try:
+        return _undo(conn, data, db_path, docs_dir)
+    finally:
+        conn.close()        # also when a step failed, or the database would stay locked
+
+
+def _undo(conn: sqlite3.Connection, data: dict, db_path: Path, docs_dir: Path) -> dict:
+    # What a take-over from the family hub deleted here comes back first, all of it or nothing.
+    try:
+        for table, rowid, row in data.get('deleted_rows', []):
+            conn.execute(f"INSERT INTO {table} (rowid, {', '.join(row)}) VALUES (?, {', '.join('?' * len(row))})"
+                         if 'id' not in row else
+                         f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                         [*([rowid] if 'id' not in row else []), *row.values()])
+        for table, rowid, before in data.get('emptied_rows', []):
+            conn.execute(f"UPDATE {table} SET {', '.join(f'{k} = ?' for k in before)} WHERE rowid = ?",
+                         [*before.values(), rowid])
+    except sqlite3.IntegrityError as error:
+        conn.rollback()
+        conn.close()
+        raise RollbackBlocked("Something was added since that stands in the place of what was deleted") from error
+    conn.commit()
+    # Done and saved. If a step below fails and the undo is tried again, these would only be in their own way.
+    data['deleted_rows'] = data['emptied_rows'] = []
+    for kept, place in data.get('moved_files', []):
+        if Path(kept).is_file():
+            shutil.copy2(kept, place)
 
     deleted: dict[str, int] = {k: 0 for k in ('persons', 'relations', 'events', 'sources', 'notes', 'documents', 'clusters', 'images', 'faces')}
+
+    # 0. What hangs on several records at once, and everything that was changed
+    # rather than created. By rowid, newest first, before the rows they point at.
+    # SQLite gives the number of a deleted row out again, so what the row joins has to be the same too.
+    for table, rowid, *joins in reversed(data.get('added_rows', [])):
+        joins = joins[0] if joins else {}       # an undo stored by an earlier version has the number only
+        conn.execute(f"DELETE FROM {table} WHERE rowid = ?" + "".join(f" AND {c} IS ?" for c in joins),
+                     (rowid, *joins.values()))
+    for item in reversed(data.get('updated_rows', [])):
+        before = item['before']
+        conn.execute(f"UPDATE {item['table']} SET {', '.join(f'{k} = ?' for k in before)} WHERE id = ?",
+                     [*before.values(), item['id']])
+    for item in reversed(data.get('updated_files', [])):
+        if item['before'] is None:      # there was no file
+            _try_delete_file(Path(item['path']))
+        else:
+            Path(item['path']).write_bytes(item['before'])
+    conn.commit()
 
     # 1. Delete created persons (manual cascade — SQLAlchemy ORM not available here)
     touched_event_ids: set[int] = set()
@@ -954,12 +1005,29 @@ def execute_rollback(db_path: Path, docs_dir: Path) -> Optional[dict]:
             deleted['images'] += 1
     conn.commit()
 
+    # The clusters of step 9 whose faces came and went with the import.
+    for cl_id in data.get('added_cluster_ids', []):
+        conn.execute("DELETE FROM clusters WHERE id = ? AND person_id IS NULL "
+                     "AND NOT EXISTS (SELECT 1 FROM faces WHERE cluster_id = clusters.id)", (cl_id,))
+    for root_id in data.get('added_root_ids', []):
+        conn.execute("DELETE FROM library_roots WHERE id = ? "
+                     "AND NOT EXISTS (SELECT 1 FROM images WHERE root_id = library_roots.id)", (root_id,))
+    conn.commit()
+
     # 12. Restore auto-set thumbnails
     for item in data.get('updated_thumbnails', []):
         conn.execute(
             "UPDATE persons SET thumbnail_face_id = ? WHERE id = ?",
             (item.get('old_thumbnail_face_id'), item['person_id']),
         )
+    conn.commit()
+
+    # 13. A pull from the family hub: what is known about that branch, as it was.
+    for table, state in data.get('hub_state', {}).items():
+        conn.execute(f"DELETE FROM {table} WHERE branch_id = ?", (data['hub_branch'],))
+        for row in state:
+            conn.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                         [*row.values()])
     conn.commit()
 
     conn.close()

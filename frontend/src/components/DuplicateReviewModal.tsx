@@ -24,8 +24,7 @@ function SimilarityBadge({ group, t }: { group: DuplicateGroup; t: TFn }) {
 
   if (allExact) {
     return (
-      <span className="px-2 py-0.5 rounded-full text-xs font-semibold text-emerald-300"
-        style={{ background: 'rgba(52,211,153,0.12)', border: '1px solid rgba(52,211,153,0.25)' }}>
+      <span className="px-2 py-0.5 rounded-full text-xs font-semibold text-emerald-300 bg-success/12 border border-success/25">
         {t('scan.dupeReview.exact')}
       </span>
     )
@@ -36,8 +35,7 @@ function SimilarityBadge({ group, t }: { group: DuplicateGroup; t: TFn }) {
       ? t('scan.dupeReview.nearMed')
       : t('scan.dupeReview.nearLow')
   return (
-    <span className="px-2 py-0.5 rounded-full text-xs font-semibold text-amber-300"
-      style={{ background: 'rgba(251,191,36,0.12)', border: '1px solid rgba(251,191,36,0.25)' }}>
+    <span className="px-2 py-0.5 rounded-full text-xs font-semibold text-amber-300 bg-warning/12 border border-warning/25">
       {label} ({minHamming} bit)
     </span>
   )
@@ -58,15 +56,14 @@ function ImageCard({
   resolving: boolean
   t: TFn
 }) {
-  const thumbUrl = `/api/images/${img.id}/view?max_size=320`
+  const thumbUrl = api.imageViewUrl(img.id, 320)
 
   return (
-    <div className="flex flex-col rounded-xl overflow-hidden" style={{ background: '#13121a', border: '1px solid rgba(255,255,255,0.07)' }}>
+    <div className="flex flex-col rounded-xl overflow-hidden bg-tile border border-veil/7">
       <div className="relative aspect-video bg-black overflow-hidden">
         <img src={thumbUrl} alt="" className="w-full h-full object-contain" />
         <div className="absolute top-2 left-2">
-          <span className="px-2 py-0.5 rounded-md text-xs font-semibold"
-            style={{ background: 'rgba(0,0,0,0.7)', color: role === 'original' ? '#f4f4f5' : '#a1a1aa' }}>
+          <span className={`px-2 py-0.5 rounded-md text-xs font-semibold on-photo bg-black/70 ${role === 'original' ? 'text-zinc-100' : 'text-zinc-400'}`}>
             {role === 'original' ? t('scan.dupeReview.original') : t('scan.dupeReview.duplicate')}
           </span>
         </div>
@@ -95,20 +92,14 @@ function ImageCard({
           <button
             onClick={onKeep}
             disabled={resolving}
-            className="flex-1 py-1.5 rounded-lg text-xs font-medium text-zinc-200 transition-colors disabled:opacity-40"
-            style={{ background: 'rgba(255,255,255,0.08)' }}
-            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.13)' }}
-            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.08)' }}
+            className="flex-1 py-1.5 rounded-lg text-xs font-medium text-zinc-200 transition-colors disabled:opacity-40 bg-veil/8 hover:bg-veil/13"
           >
             {t('scan.dupeReview.keep')}
           </button>
           <button
             onClick={onDelete}
             disabled={resolving}
-            className="flex-1 py-1.5 rounded-lg text-xs font-medium text-red-400 transition-colors disabled:opacity-40"
-            style={{ background: 'rgba(239,68,68,0.08)' }}
-            onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(239,68,68,0.15)' }}
-            onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(239,68,68,0.08)' }}
+            className="flex-1 py-1.5 rounded-lg text-xs font-medium text-red-400 transition-colors disabled:opacity-40 bg-danger/8 hover:bg-danger/15"
           >
             {t('scan.dupeReview.delete')}
           </button>
@@ -175,12 +166,12 @@ export default function DuplicateReviewModal({ onClose }: { onClose: () => void 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" {...backdrop}>
       <div
-        className="w-full max-w-3xl flex flex-col rounded-2xl shadow-2xl"
-        style={{ background: '#111117', border: '1px solid rgba(255,255,255,0.09)', maxHeight: '90vh' }}
+        className="w-full max-w-3xl flex flex-col rounded-2xl shadow-2xl bg-sheet border border-veil/9"
+        style={{ maxHeight: '90vh' }}
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-veil/6">
           <div>
             <h2 className="text-sm font-semibold text-zinc-100">{t('scan.dupeReview.title')}</h2>
             {!isLoading && (
@@ -191,8 +182,7 @@ export default function DuplicateReviewModal({ onClose }: { onClose: () => void 
           </div>
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-500 hover:text-zinc-200 transition-colors"
-            style={{ background: 'rgba(255,255,255,0.05)' }}
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-500 hover:text-zinc-200 transition-colors bg-veil/5"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -238,12 +228,11 @@ export default function DuplicateReviewModal({ onClose }: { onClose: () => void 
               </div>
 
               {/* Group actions */}
-              <div className="flex items-center gap-3 pt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+              <div className="flex items-center gap-3 pt-2 border-t border-veil/5">
                 <button
                   onClick={keepAllSeparate}
                   disabled={resolving}
-                  className="px-4 py-2 rounded-lg text-xs font-medium text-zinc-300 transition-colors disabled:opacity-40"
-                  style={{ background: 'rgba(255,255,255,0.07)' }}
+                  className="px-4 py-2 rounded-lg text-xs font-medium text-zinc-300 transition-colors disabled:opacity-40 bg-veil/7"
                 >
                   {t('scan.dupeReview.keepAll')}
                 </button>
@@ -258,8 +247,7 @@ export default function DuplicateReviewModal({ onClose }: { onClose: () => void 
                   <button
                     onClick={() => setGroupIdx(i => Math.max(0, i - 1))}
                     disabled={groupIdx === 0 || resolving}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-200 disabled:opacity-30 transition-colors"
-                    style={{ background: 'rgba(255,255,255,0.06)' }}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-200 disabled:opacity-30 transition-colors bg-veil/6"
                   >
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
@@ -268,8 +256,7 @@ export default function DuplicateReviewModal({ onClose }: { onClose: () => void 
                   <button
                     onClick={() => setGroupIdx(i => Math.min(total - 1, i + 1))}
                     disabled={groupIdx >= total - 1 || resolving}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-200 disabled:opacity-30 transition-colors"
-                    style={{ background: 'rgba(255,255,255,0.06)' }}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-200 disabled:opacity-30 transition-colors bg-veil/6"
                   >
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />

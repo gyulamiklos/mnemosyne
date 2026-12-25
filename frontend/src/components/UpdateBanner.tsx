@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { RailButton } from '../rail'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { useSettings, useT } from '../SettingsContext'
@@ -11,7 +12,7 @@ function fmtMB(bytes: number) {
   return (bytes / 1_048_576).toFixed(1) + ' MB'
 }
 
-// ── Header icon button ────────────────────────────────────────────────────────
+// ── Its button in the rail ────────────────────────────────────────────────────────
 
 function UpdateIcon({ status, failed, onClick }: { status: UpdateStatus['status'] | 'unknown'; failed: boolean; onClick: () => void }) {
   const t = useT()
@@ -26,27 +27,8 @@ function UpdateIcon({ status, failed, onClick }: { status: UpdateStatus['status'
     null
 
   return (
-    <button
-      onClick={onClick}
-      title={t('update.title')}
-      className="w-8 h-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors relative"
-    >
-      {/* Cloud-download icon */}
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-        <path strokeLinecap="round" strokeLinejoin="round"
-          d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10" />
-      </svg>
-
-      {/* Pulse dot while checking */}
-      {status === 'checking' && (
-        <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-zinc-400 animate-pulse" />
-      )}
-
-      {/* Solid colored dot for actionable states */}
-      {dotColor && (
-        <span className={`absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${dotColor}`} />
-      )}
-    </button>
+    <RailButton icon="refresh" label={t('update.title')} onClick={onClick}
+      dot={status === 'checking' ? 'bg-zinc-400 animate-pulse' : dotColor} />
   )
 }
 
@@ -96,7 +78,7 @@ function Modal({
           </div>
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors shrink-0 ml-4 mt-0.5"
+            className="w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-ink-strong transition-colors shrink-0 ml-4 mt-0.5"
           >
             <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
               <path strokeLinecap="round" d="M6 6l12 12M6 18L18 6" />
@@ -136,13 +118,13 @@ function Modal({
           {status.install_failed && (
             <div className="p-3 bg-red-950/40 border border-red-800/40 rounded-xl space-y-1.5">
               <p className="text-xs font-semibold text-red-300">{t('update.installFailed')}</p>
-              <p className="text-xs text-red-200/80 leading-relaxed">
+              <p className="text-xs text-red-200 leading-relaxed">
                 {t('update.installFailedBody', {
                   current:  status.install_failed.current,
                   expected: status.install_failed.expected,
                 })}
               </p>
-              <p className="font-mono text-[11px] text-red-300/60 break-all">
+              <p className="font-mono text-[11px] text-red-300 break-all">
                 {t('update.installFailedLog', { log: status.install_failed.log })}
                 {status.install_failed.detail ? ` (${status.install_failed.detail})` : ''}
               </p>

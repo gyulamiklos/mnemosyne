@@ -377,14 +377,18 @@ def _corroborating_relation(
 def _tree_index(db) -> list[dict[str, Any]]:
     """Every person, with their name variants pre-normalised.
 
-    `persons` has no `is_private` column — a person is never private, only
-    their notes, documents and relations are (see README → Privacy
-    enforcement) — so nothing is filtered out here.
+    A match is written into the page's report, which the model reads, so
+    private people are left out unless the user opened them to the assistant.
     """
+    from .ai import config as ai_config
     from .database import Person as DBPerson
+
+    allow_private = ai_config.get_settings()["allow_private"]
 
     out: list[dict[str, Any]] = []
     for p in db.query(DBPerson).all():
+        if p.is_placeholder or (p.is_private and not allow_private):
+            continue
         norms = _match_norms(p.first_name, p.last_name, p.name)
         if not norms:
             continue

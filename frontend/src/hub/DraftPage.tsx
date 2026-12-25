@@ -1,0 +1,105 @@
+/** An editor's own changes: what they are, whether they wait or have come back, and what became of the earlier ones. */
+import { useState } from 'react'
+import { useT } from '../SettingsContext'
+import { Button, EmptyState, Icon, Tag } from '../ui'
+import { api } from './api'
+import { Foot, Head, Part, PRIMARY } from './bits'
+import { ChangeItem, useWords } from './change'
+import { useDoing, useOwnDecided, useTold, useWork } from './data'
+import { useWide } from './frame'
+import { useAgo } from './people'
+import { href, navigate, openOver, stays, useOverlay } from './route'
+import { counted, Groups, LIST, LoadingRows, secondsOf, stateKey, TONE, useWrong, Words } from './Review'
+import { Sheet } from './Sheet'
+import { Problem, say } from './states'
+import type { Decided, Said } from './types'
+
+export function DraftPage() {
+  const t = useT(), ago = useAgo(), wide = useWide(), { draft, upload } = useWork(), message = useOverlay('message')
+  const told = useTold(!!draft), decided = useOwnDecided(), { busy, run } = useDoing(), wrongWords = useWrong()
+  const data = draft ? told.data : undefined, items = data?.items ?? [], editable = !!draft && draft.state !== 'submitted'
+  async function undo(said: Said) {
+    if (said.undone_with?.length) { openOver('undo', said.id); return }
+    const error = await run(() => api.undoChange(said.id))
+    say(error ? wrongWords(error) : t('hub.draft.undone'))
+    // The button is gone with its row: the keyboard goes on from the page.
+    document.querySelector<HTMLElement>('main')?.focus({ preventScroll: true })
+  }
+  const submit = editable && !upload && items.length > 0 && <Button size="md" variant="primary" className="w-full wide:w-auto" onClick={() => message.open('submit')}>{t(draft.state === 'returned' ? 'hub.draft.again' : 'hub.draft.submit')}</Button>
+  return (
+    <>
+      <Head title={t('hub.draft.title')} about={items.length ? counted(t, 'hub.review.n', items.length) : undefined}>{wide && submit}</Head>
+      <div className="px-4 pb-8 wide:w-full wide:max-w-6xl wide:px-6">
+        {draft?.state === 'returned' && <div data-state="returned" className="mb-7 max-w-4xl rounded-xl bg-sheet p-4 wide:p-5"><p className="flex items-center gap-2 font-semibold"><Icon name="refresh" className="size-5 text-link" />{t('hub.start.returned')}</p>{draft.answer && <blockquote className="mt-2 max-w-[62ch] whitespace-pre-line [overflow-wrap:anywhere]">{draft.answer}</blockquote>}<p className="mt-2 text-soft">{t('hub.draft.returnedHint')}</p></div>}
+        {draft?.state === 'submitted' && <div data-state="submitted" className="mb-7 max-w-4xl rounded-xl bg-sheet p-4 wide:p-5"><p className="flex items-center gap-2 font-semibold"><Icon name="check" className="size-5 text-link" />{t('hub.start.submitted')}</p><p className="mt-1 text-soft">{t('hub.draft.waits', { ago: ago(secondsOf(draft.submitted_at ?? null)) })}</p>{draft.message && <blockquote className="mt-2 max-w-[62ch] whitespace-pre-line [overflow-wrap:anywhere]">{draft.message}</blockquote>}</div>}
+        {upload && editable && <a href={href('settle')} className="mb-6 flex max-w-4xl items-center gap-3 rounded-xl bg-sheet p-4 hover:bg-raised"><Icon name="upload" className="size-5 text-link" /><span className="min-w-0 flex-1"><span className="block font-medium">{t('hub.settle.title')}</span><span className="block text-soft">{t('hub.settle.first')}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></a>}
+        {draft?.state === 'draft' && items.length > 0 && <p className="mb-6 text-soft">{t('hub.start.draftHint')}</p>}
+        {!!draft?.conflicts && <p className="mb-6 flex max-w-4xl items-start gap-2 rounded-xl bg-sheet p-4"><Icon name="warning" className="mt-1 size-4 shrink-0" />{counted(t, 'hub.draft.conflicts', draft.conflicts)}</p>}
+        {draft && !data ? told.error ? <Problem error={told.error} retry={() => told.refetch()} /> : <LoadingRows /> : !items.length && <EmptyState icon="edit" title={t('hub.draft.none')} hint={t('hub.draft.noneHint')} />}
+        {data && <Groups told={data} heading={some => { const { record, action } = some[0] ?? {}, who = some.find(s => s.kind === 'persons')?.record ?? record
+          const number = who?.kind === 'persons' ? who.number : null
+          return editable && number != null && action !== 'deleted' && <Button size="sm" icon="edit" className="mt-1 scroll-my-28" onClick={() => openOver('edit', number)}>{t('hub.person.edit')}</Button> }}
+          item={(said, key) => <ChangeItem key={said.id} said={said} about={key} people={data.people}>{editable && <Button size="md" variant="quiet" icon="trash" data-undo className="mt-2 -ml-3.5 scroll-my-28 wide:mt-0 wide:ml-0" disabled={busy} onClick={() => undo(said)}>{t('hub.draft.undo')}</Button>}</ChangeItem>} />}
+        {!!decided.data?.length && <Part title={t('hub.draft.earlier')}><ul className={`${LIST} max-w-4xl`}>{decided.data.map(d => <Earlier key={d.id} one={d} />)}</ul></Part>}
+      </div>
+      {!wide && submit && <Foot>{submit}</Foot>}
+    </>
+  )
+}
+
+/** What was decided, and change by change what of it was taken. */
+function Earlier({ one }: { one: Decided }) {
+  const t = useT(), ago = useAgo(), [open, setOpen] = useState(false)
+  return (
+    <li data-decided={one.id} className="bg-sheet p-4 wide:px-5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><Tag tone={TONE[one.state]}>{t(stateKey(one.state))}</Tag><span className="min-w-0 flex-1 text-sm text-soft">{counted(t, 'hub.review.n', one.items.length)}, {ago(secondsOf(one.decided_at))}</span>
+        <Button size="md" variant="quiet" iconEnd="chevron-down" aria-expanded={open} className="scroll-my-28" onClick={() => setOpen(!open)}>{t('hub.history.what')}</Button></div>
+      {one.message && <p className="mt-1 [overflow-wrap:anywhere]">{one.message}</p>}
+      {one.answer && <p className="mt-1 [overflow-wrap:anywhere]"><strong>{t('hub.review.answer')}:</strong> {one.answer}</p>}
+      {open && <div className="mt-4 border-t border-line pt-4"><Groups told={one} item={(said, key) => <ChangeItem key={said.id} said={said} about={key} people={one.people} />} /></div>}
+    </li>
+  )
+}
+
+export function SubmitSheet({ onClose }: { onClose: () => void }) {
+  const t = useT(), { draft, upload } = useWork(), { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useState(''), [wrong, setWrong] = useState<string | null>(null)
+  if (!busy && (!draft || draft.state === 'submitted')) return <Sheet title={t('hub.draft.submit')} onClose={onClose}><p className="px-5 pb-8">{t(draft ? 'hub.start.submitted' : 'hub.draft.none')}</p></Sheet>
+  if (!busy && upload) return <Sheet title={t('hub.draft.submit')} onClose={onClose}><div className="px-5 pb-6"><p>{t('hub.settle.first')}</p><a href={href('settle')} className={`mt-4 ${PRIMARY}`}>{t('hub.settle.title')}</a></div></Sheet>
+  async function send() {
+    setWrong(null)
+    const here = stays(), error = await run(() => api.submitDraft(text.trim()))
+    if (error) setWrong(wrongWords(error))
+    else { if (here()) navigate(href('draft'), { replace: true }); say(t('hub.draft.sent')) }
+  }
+  return (
+    <Sheet title={t('hub.draft.submit')} onClose={onClose} footer={<><Button size="md" onClick={onClose}>{t('hub.cancel')}</Button><Button size="md" variant="primary" busy={busy} onClick={send}>{t('hub.draft.submit')}</Button></>}>
+      <div className="space-y-4 px-5 pb-6">
+        {wrong && <p role="alert" className="rounded-lg border border-danger px-3 py-2">{wrong}</p>}
+        <p>{t('hub.draft.submitHint')}</p>
+        <Words autoFocus optional label={t('hub.draft.message')} value={text} onChange={setText} />
+      </div>
+    </Sheet>
+  )
+}
+
+/** Only where something else goes with it. */
+export function UndoSheet({ id, onClose }: { id: string; onClose: () => void }) {
+  const t = useT(), told = useTold(true).data, { busy, run } = useDoing(), wrongWords = useWrong(), { kindName, nameOfRecord } = useWords(), [wrong, setWrong] = useState<string | null>(null)
+  const [opened, setOpened] = useState<Said>(), said = opened ?? told?.items.find(i => i.id === id), along = told?.items.filter(i => said?.undone_with?.includes(i.id)) ?? []
+  if (!said) return <Sheet title={t('hub.draft.undoSure')} onClose={onClose}><p className="px-5 pb-8">{t(told ? 'hub.draft.undone' : 'hub.loading')}</p></Sheet>
+  async function go() {
+    setOpened(said)
+    const error = await run(() => api.undoChange(id))
+    if (error) setWrong(wrongWords(error))
+    else { onClose(); say(t('hub.draft.undone')) }
+  }
+  return (
+    <Sheet title={t('hub.draft.undoSure')} onClose={onClose} footer={<><Button size="md" data-autofocus onClick={onClose}>{t('hub.cancel')}</Button><Button size="md" variant="danger" busy={busy} onClick={go}>{t('hub.draft.undo')}</Button></>}>
+      <div className="space-y-4 px-5 pb-6">
+        {wrong && <p role="alert" className="rounded-lg border border-danger px-3 py-2">{wrong}</p>}
+        <p>{t('hub.draft.undoWith', { name: nameOfRecord(said.record) })}</p>
+        <ul className="rounded-lg bg-raised p-3">{along.map(i => <li key={i.id} className="[overflow-wrap:anywhere]">{kindName(i.record)}: {nameOfRecord(i.record)}</li>)}</ul>
+      </div>
+    </Sheet>
+  )
+}

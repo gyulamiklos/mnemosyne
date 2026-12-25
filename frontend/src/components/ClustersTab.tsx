@@ -1,10 +1,12 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button, Dialog, EmptyState, IconButton, PageHeader, SearchField, Segmented, SelectionBar, SkeletonList, Toolbar } from '../ui'
 import { api, downloadViaBrowser } from '../api'
 import { useBackdropClose } from '../modalBackdrop'
 import type { Cluster, ClusterConnection, FaceInfo, ImageItem, ImagePerson, PersonEvent, PersonFull, Relation, SimilarFaceInfo } from '../types'
 import ExportModal from './ExportModal'
 import NameEditor, { NameParts, namePartsFromPerson, deriveDisplayName } from './NameEditor'
+import { refreshNames, useNameOf } from './PersonSelect'
 import { useSettings, displayPersonName, displayInitials, useT, useDateLocale } from '../SettingsContext'
 import { plainMentions } from '../markdown'
 
@@ -113,22 +115,24 @@ export default function ClustersTab({
   }
 
   if (isLoading) {
-    return <div className="text-zinc-600 text-sm py-20 text-center">{t('clusters.loading')}</div>
+    return <><PageHeader title={t('tab.clusters')} /><SkeletonList label={t('clusters.loading')} shape="cards" /></>
   }
   if (isError) {
     return <div className="text-red-400 text-sm py-20 text-center">{t('clusters.loadFailed')}</div>
   }
   if (!clusters.length) {
     return (
-      <div className="py-24 text-center space-y-2">
-        <p className="text-zinc-400 text-base">{t('clusters.noClusters')}</p>
-        <p className="text-zinc-600 text-sm">{t('clusters.runFirst')}</p>
-      </div>
+      <>
+        <PageHeader title={t('tab.clusters')} />
+        <EmptyState icon="faces" title={t('clusters.noClusters')} hint={t('clusters.runFirst')} />
+      </>
     )
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      <PageHeader title={t('tab.clusters')} className="mb-4!"
+        meta={`${filteredNamed.length}${filteredNamed.length !== named.length ? ` / ${named.length}` : ''} ${t('clusters.clustersLabel')}`} />
       {showExportModal && (
         <ExportModal
           defaultName={`${checkedClusters.size}_clusters`}
@@ -147,110 +151,47 @@ export default function ClustersTab({
               <p className="text-amber-300 font-semibold text-base leading-tight">
                 {pending !== 1 ? t('clusters.unclassifiedFaces', { n: pending }) : t('clusters.unclassifiedFaceSingle', { n: pending })}
                 {dismissed > 0 && (
-                  <span className="ml-2 text-amber-700 font-normal text-xs">{t('clusters.total', { n: noiseCluster.face_count })}</span>
+                  <span className="ml-2 text-soft font-normal text-xs">{t('clusters.total', { n: noiseCluster.face_count })}</span>
                 )}
               </p>
-              <p className="text-amber-700 text-xs mt-0.5">
+              <p className="text-soft text-xs mt-0.5">
                 {t('clusters.unclassifiedSub')}
               </p>
             </div>
-            <button
-              onClick={() => setSelected(noiseCluster)}
-              className="px-4 py-1.5 bg-amber-800/60 hover:bg-amber-700/70 text-amber-300 text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
-            >
-              {t('clusters.review')}
-            </button>
+            <Button size="md" onClick={() => setSelected(noiseCluster)}>{t('clusters.review')}</Button>
           </div>
         )
       })()}
 
       {/* Summary + filter + search + selection export */}
-      <div className="sticky top-0 z-10 pb-3 space-y-2 backdrop-blur-sm" style={{ background: 'rgba(9,9,11,0.88)' }}>
-        <div className="flex items-center gap-3 flex-wrap">
-          <span className="text-sm text-zinc-500 whitespace-nowrap">
-            {filteredNamed.length}{filteredNamed.length !== named.length ? ` / ${named.length}` : ''} {t('clusters.clustersLabel')}
-          </span>
-          <div className="flex rounded-lg p-0.5 gap-0.5" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            {(['all', 'named', 'unnamed', 'unlinked'] as const).map(f => (
-              <button
-                key={f}
-                onClick={() => setNameFilter(f)}
-                className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
-                  nameFilter === f ? 'bg-brand-500/15 text-brand-300 ring-1 ring-inset ring-brand-500/20' : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                {f === 'all' ? t('clusters.filterAll') : f === 'named' ? t('clusters.filterNamed') : f === 'unnamed' ? t('clusters.filterUnnamed') : t('clusters.filterNotLinked')}
-              </button>
-            ))}
-          </div>
-          <input
-            type="search"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder={t('clusters.search')}
-            className="flex-1 max-w-xs bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-1.5 text-sm text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-brand-400/60 transition-colors"
-          />
-          {checkedClusters.size > 0 && (() => {
-            const selectedClusters = filteredNamed.filter(c => checkedClusters.has(c.id))
-            const allPrivate = selectedClusters.length > 0 && selectedClusters.every(c => c.is_private)
-            return (
-            <>
-              <div className="h-4 w-px bg-zinc-700 shrink-0" />
-              <span className="text-xs text-zinc-500 whitespace-nowrap">{t('clusters.selected', { n: checkedClusters.size })}</span>
-              {filteredNamed.some(c => !checkedClusters.has(c.id)) && (
-                <button
-                  onClick={() => setCheckedClusters(new Set(filteredNamed.map(c => c.id)))}
-                  className="text-xs text-brand-400 hover:text-brand-300 transition-colors whitespace-nowrap"
-                >
-                  {t('clusters.selectAll', { n: filteredNamed.length })}
-                </button>
-              )}
-              <button
-                onClick={() => setShowExportModal(true)}
-                disabled={exportingClusters || deletingClusters || bulkPrivacying}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-500 hover:bg-brand-400 disabled:opacity-50 disabled:cursor-wait text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                </svg>
+      <div className="sticky top-0 z-10 pb-3 space-y-2 backdrop-blur-sm bg-page/88">
+        <Toolbar label={t('ui.filters')} end={checkedClusters.size > 0 && checkedClusters.size < filteredNamed.length && (
+          <Button variant="quiet" onClick={() => setCheckedClusters(new Set(filteredNamed.map(c => c.id)))}>{t('clusters.selectAll', { n: filteredNamed.length })}</Button>
+        )}>
+          <Segmented<typeof nameFilter> label={t('ui.filters')} value={nameFilter} onChange={setNameFilter} options={[
+            { value: 'all', label: t('clusters.filterAll') }, { value: 'named', label: t('clusters.filterNamed') },
+            { value: 'unnamed', label: t('clusters.filterUnnamed') }, { value: 'unlinked', label: t('clusters.filterNotLinked') },
+          ]} />
+          <SearchField label={t('clusters.search')} value={search} onChange={setSearch} className="flex-1 max-w-xs" />
+        </Toolbar>
+        {checkedClusters.size > 0 && (() => {
+          const selectedClusters = filteredNamed.filter(c => checkedClusters.has(c.id))
+          const allPrivate = selectedClusters.length > 0 && selectedClusters.every(c => c.is_private)
+          return (
+            <SelectionBar count={t('images.selected', { n: checkedClusters.size })}>
+              <Button variant="primary" icon="download" onClick={() => setShowExportModal(true)} busy={exportingClusters} disabled={deletingClusters || bulkPrivacying}>
                 {exportingClusters ? t('clusters.buildingZip') : t('clusters.exportN', { n: checkedClusters.size })}
-              </button>
-              <button
-                onClick={() => doMakePrivate(!allPrivate)}
-                disabled={exportingClusters || deletingClusters || bulkPrivacying}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-800/70 hover:bg-amber-700/80 disabled:opacity-50 disabled:cursor-wait text-amber-200 text-xs font-medium rounded-lg transition-colors whitespace-nowrap"
-              >
-                {allPrivate ? (
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 019.9-1" />
-                  </svg>
-                ) : (
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 0110 0v4" />
-                  </svg>
-                )}
+              </Button>
+              <Button icon={allPrivate ? 'lock-open' : 'lock'} onClick={() => doMakePrivate(!allPrivate)} busy={bulkPrivacying} disabled={exportingClusters || deletingClusters}>
                 {bulkPrivacying ? t('clusters.saving') : allPrivate ? t('clusters.makePublic') : t('clusters.makePrivate')}
-              </button>
-              <button
-                onClick={doDeleteSelected}
-                disabled={exportingClusters || deletingClusters || bulkPrivacying}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600 hover:bg-red-500 disabled:opacity-50 disabled:cursor-wait text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7h6m-7 0a2 2 0 012-2h4a2 2 0 012 2M4 7h16" />
-                </svg>
+              </Button>
+              <Button variant="danger" icon="trash" onClick={doDeleteSelected} busy={deletingClusters} disabled={exportingClusters || bulkPrivacying}>
                 {deletingClusters ? t('clusters.deleting') : t('clusters.deleteN', { n: checkedClusters.size })}
-              </button>
-              <button
-                onClick={() => setCheckedClusters(new Set())}
-                className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
-              >
-                {t('clusters.clearSelection')}
-              </button>
-            </>
-            )
-          })()}
-        </div>
+              </Button>
+              <Button variant="quiet" onClick={() => setCheckedClusters(new Set())}>{t('clusters.clearSelection')}</Button>
+            </SelectionBar>
+          )
+        })()}
         {(exportingClusters || deletingClusters) && (
           <div className="h-0.5 rounded-full bg-zinc-800 overflow-hidden">
             <div className={`h-full rounded-full ${deletingClusters ? 'bg-red-500' : 'bg-brand-500'}`}
@@ -261,9 +202,9 @@ export default function ClustersTab({
 
       {/* Cluster grid */}
       {filteredNamed.length === 0 && search.trim() ? (
-        <p className="text-sm text-zinc-600 py-4">{t('clusters.noMatch', { q: search })}</p>
+        <EmptyState icon="search" title={t('clusters.noMatch', { q: search })} />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
           {filteredNamed.map(c => (
             <ClusterCard
               key={c.id}
@@ -348,21 +289,23 @@ function ClusterCard({
       onMouseLeave={cancelPress}
       onDragStart={e => e.preventDefault()}
       onClick={handleClick}
-      className={`relative border rounded-xl overflow-hidden hover:shadow-lg hover:shadow-brand-950/60 transition-all text-left group cursor-pointer select-none ${
+      tabIndex={0}
+      onKeyDown={e => { if (e.key === 'Enter' && e.target === e.currentTarget) onClick() }}
+      className={`relative border rounded-xl overflow-hidden outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus hover:shadow-lg hover:shadow-brand-950/60 transition-all text-left group cursor-pointer select-none ${
         checked ? 'ring-1 ring-brand-400/40' : ''
       }`}
       style={{
-        borderColor: checked ? 'rgba(168,85,247,0.6)' : 'rgba(255,255,255,0.07)',
-        background: 'linear-gradient(180deg, #1b1a24 0%, #131219 100%)',
+        borderColor: checked ? 'color-mix(in srgb, var(--color-brand-400) 60%, transparent)' : 'color-mix(in srgb, var(--color-veil) 7%, transparent)',
+        background: 'var(--color-sheet)',
       }}
     >
       {/* Selection checkbox */}
-      <div
+      <button type="button" role="checkbox" aria-checked={checked} aria-label={t('ui.select')}
         onClick={e => { e.stopPropagation(); onToggle() }}
         className={`absolute top-1.5 left-1.5 z-10 w-5 h-5 rounded-full border-2 flex items-center justify-center cursor-pointer transition-all ${
           checked
             ? 'bg-brand-400 border-brand-400 opacity-100'
-            : 'bg-black/50 border-white/60 opacity-0 group-hover:opacity-100'
+            : 'bg-black/50 border-white/60 opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
         }`}
       >
         {checked && (
@@ -370,11 +313,11 @@ function ClusterCard({
             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
           </svg>
         )}
-      </div>
+      </button>
 
-      <div className="grid grid-cols-2 gap-px" style={{ background: 'rgba(255,255,255,0.05)' }}>
+      <div className="grid grid-cols-2 gap-px bg-veil/5">
         {([0, 1, 2, 3] as const).map(i => (
-          <div key={i} className="aspect-square overflow-hidden" style={{ background: '#131219' }}>
+          <div key={i} className="aspect-square overflow-hidden bg-tile">
             {previews[i] != null ? (
               <img
                 src={api.faceThumbnailUrl(previews[i])}
@@ -498,7 +441,7 @@ function ClusterModal({
   const [splitEps, setSplitEps] = useState(0.35)
   const [showSplit, setShowSplit] = useState(false)
   const [splitting, setSplitting] = useState(false)
-  const [splitMsg, setSplitMsg] = useState<string | null>(null)
+  const [splitMsg, setSplitMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [photoSort, setPhotoSort] = useState<'id_asc' | 'exif_date_asc' | 'exif_date_desc'>('exif_date_desc')
 
   function handleViewOriginal(imageId: number) {
@@ -518,12 +461,9 @@ function ClusterModal({
     try {
       const res = await api.cluster.split(cluster.id, splitEps)
       if (!res.ok) {
-        setSplitMsg(res.message ?? 'Could not split')
+        setSplitMsg({ ok: false, text: t('clusters.split.failed') })
       } else {
-        setSplitMsg(
-          `Split into ${res.sub_clusters} sub-cluster${res.sub_clusters !== 1 ? 's' : ''}.` +
-          (res.noise_moved > 0 ? ` ${res.noise_moved} face${res.noise_moved !== 1 ? 's' : ''} moved to unclassified.` : ''),
-        )
+        setSplitMsg({ ok: true, text: t('clusters.split.done', { n: res.sub_clusters }) + (res.noise_moved > 0 ? ` ${t('clusters.split.moved', { n: res.noise_moved })}` : '') })
         queryClient.invalidateQueries({ queryKey: ['clusters'] })
         queryClient.invalidateQueries({ queryKey: ['cluster-faces', cluster.id] })
       }
@@ -563,7 +503,7 @@ function ClusterModal({
       })
       setSavedName(derivedName)
       setEditingName(false)
-      queryClient.invalidateQueries({ queryKey: ['clusters'] })
+      refreshNames(queryClient)
       // A title entered here is a suggestion in every other name editor.
       queryClient.invalidateQueries({ queryKey: ['field-values'] })
     } finally {
@@ -589,28 +529,26 @@ function ClusterModal({
       : cluster.person_name ?? t('clusters.clusterN', { n: String(cluster.label).padStart(3, '0') })
 
   const otherClusters = allClusters.filter(c => c.id !== cluster.id)
-  const backdrop = useBackdropClose(onClose)
-
   return (
-    <div
-      className="fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4"
-      {...backdrop}
-    >
-      <div
-        className="rounded-2xl w-full max-w-5xl flex flex-col shadow-2xl"
-        style={{ background: '#111117', border: '1px solid rgba(255,255,255,0.08)', maxHeight: '90vh' }}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-6 py-4 space-y-3" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-          <div className="flex items-start gap-4">
-            <div className="flex-1 min-w-0">
-              <p className="text-xs text-zinc-500 mb-1.5 uppercase tracking-wider">
-                {headingLabel} · {cluster.face_count} {t('clusters.faces')}
-              </p>
-
-              {!isNoise && (
-                deleteConfirm ? (
+    <Dialog size="xl" padded={false} onClose={onClose}
+      title={cluster.person || isNoise ? headingLabel : savedName || headingLabel}
+      description={[`${cluster.face_count} ${t('clusters.faces')}`, currentPerson?.nickname && `„${currentPerson.nickname}”`, currentPerson?.title].filter(Boolean).join(', ')}
+      actions={!isNoise && <>
+        {!editingName && !deleteConfirm && <IconButton size="md" icon="edit" label={t('clusters.modal.editName')} onClick={() => setEditingName(true)} />}
+        {cluster.person_id != null && onNavToGenealogy && (
+          <Button size="md" icon="tree" onClick={() => { onNavToGenealogy(cluster.person_id!); onClose() }}>{t('clusters.modal.navToTree')}</Button>
+        )}
+        <Button size="md" icon={isPrivate ? 'lock' : 'lock-open'} active={isPrivate} title={isPrivate ? t('images.privacyOn') : t('images.privacyOff')}
+          onClick={async () => {
+            await api.cluster.togglePrivacy(cluster.id, !isPrivate)
+            setIsPrivate(p => !p)
+            queryClient.invalidateQueries({ queryKey: ['clusters'] })
+          }}>
+          {isPrivate ? t('clusters.private') : t('clusters.makePrivate')}
+        </Button>
+      </>}>
+        {!isNoise && <div className="px-5 pb-3 space-y-3 border-b border-line">
+              {deleteConfirm ? (
                   <div className="flex items-center gap-3 flex-wrap">
                     <span className="text-sm text-zinc-400">
                       {t('clusters.modal.moveAndDelete', { n: cluster.face_count })}
@@ -624,13 +562,12 @@ function ClusterModal({
                       {deleting ? t('clusters.modal.deleting') : t('clusters.modal.delete')}
                     </button>
                   </div>
-                ) : editingName ? (
-                  /* ── Name editor (expanded) ── */
+              ) : editingName && (
                   <div className="space-y-2">
                     <NameEditor value={nameParts} onChange={setNameParts} autoFocus />
                     {derivedName && (
                       <p className="text-xs text-zinc-500">
-                        Display name: <span className="text-zinc-300 font-medium">{derivedName}</span>
+                        {t('clusters.modal.displayName')} <span className="text-zinc-300 font-medium">{derivedName}</span>
                         {nameParts.nickname && <span className="text-zinc-500"> · "{nameParts.nickname}"</span>}
                       </p>
                     )}
@@ -668,144 +605,28 @@ function ClusterModal({
                       </button>
                     </div>
                   </div>
-                ) : (
-                  /* ── Name display (collapsed) ── */
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="min-w-0">
-                      <span className="text-base font-semibold text-zinc-100">
-                        {cluster.person ? displayPersonName(cluster.person, nameOrder) : savedName}
-                      </span>
-                      {currentPerson?.nickname && (
-                        <span className="ml-2 text-sm text-zinc-500">"{currentPerson.nickname}"</span>
-                      )}
-                      {currentPerson?.title && (
-                        <span className="ml-2 text-xs text-zinc-600">{currentPerson.title}</span>
-                      )}
-                    </div>
-                    <button onClick={() => setEditingName(true)} title={t('clusters.modal.editName')}
-                      className="shrink-0 p-1 rounded text-zinc-600 hover:text-zinc-200 hover:bg-zinc-700 transition-colors">
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2.25 2.25 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H9v-2.414a2 2 0 01.586-1.414z" />
-                      </svg>
-                    </button>
-                  </div>
-                )
               )}
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {cluster.person_id != null && onNavToGenealogy && (
-                <button
-                  onClick={() => { onNavToGenealogy(cluster.person_id!); onClose() }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-brand-300 hover:text-brand-200 bg-brand-900/30 hover:bg-brand-900/50 border border-brand-700/50 rounded-lg transition-colors whitespace-nowrap"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M7 11l5-5m0 0l5 5m-5-5v12" />
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 20h18" />
-                  </svg>
-                  {t('clusters.modal.navToTree')}
-                </button>
-              )}
-              {!isNoise && (
-                <button
-                  onClick={async () => {
-                    await api.cluster.togglePrivacy(cluster.id, !isPrivate)
-                    setIsPrivate(p => !p)
-                    queryClient.invalidateQueries({ queryKey: ['clusters'] })
-                  }}
-                  title={isPrivate ? t('images.privacyOn') : t('images.privacyOff')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                    isPrivate
-                      ? 'text-amber-300 bg-amber-900/40 hover:bg-amber-900/60'
-                      : 'text-zinc-400 hover:text-zinc-200 bg-zinc-800 hover:bg-zinc-700'
-                  }`}
-                >
-                  {isPrivate ? (
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 0110 0v4" />
-                    </svg>
-                  ) : (
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 019.9-1" />
-                    </svg>
-                  )}
-                  {isPrivate ? t('clusters.private') : t('clusters.makePrivate')}
-                </button>
-              )}
-              <button
-                onClick={onClose}
-                className="text-zinc-500 hover:text-zinc-200 text-xl leading-none p-1.5 rounded-lg hover:bg-zinc-800 transition-colors"
-              >
-                ✕
-              </button>
-            </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Segmented<string> variant="plain" label={t('ui.view')} value={showSplit ? '' : tab} onChange={v => { setTab(v as typeof tab); setShowSplit(false) }} options={[
+              { value: 'faces', label: t('clusters.modal.faces'), count: cluster.face_count },
+              { value: 'photos', label: t('clusters.modal.photos') },
+              { value: 'merge', label: t('clusters.modal.merge') },
+              ...(cluster.person_id != null ? [
+                { value: 'connections', label: t('clusters.modal.connections') },
+                { value: 'genealogy', label: t('clusters.modal.genealogy') },
+              ] : []),
+            ]} />
+            {cluster.face_count >= 6 && (
+              <Button icon="split" active={showSplit} className="ml-auto" onClick={() => { setShowSplit(s => !s); setSplitMsg(null) }}>{t('clusters.modal.autoSplit')}</Button>
+            )}
           </div>
-
-          {!isNoise && (
-            <div className="flex items-center gap-1 flex-wrap">
-              {(['faces', 'photos', 'merge'] as const).map(tabKey => (
-                <button
-                  key={tabKey}
-                  onClick={() => { setTab(tabKey); setShowSplit(false) }}
-                  className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    tab === tabKey && !showSplit
-                      ? 'bg-zinc-700 text-zinc-100'
-                      : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
-                  }`}
-                >
-                  {tabKey === 'faces'
-                    ? `${t('clusters.modal.faces')} (${cluster.face_count})`
-                    : tabKey === 'photos'
-                    ? t('clusters.modal.photos')
-                    : t('clusters.modal.merge')}
-                </button>
-              ))}
-              {cluster.person_id != null && (
-                <button
-                  onClick={() => { setTab('connections'); setShowSplit(false) }}
-                  className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    tab === 'connections' && !showSplit
-                      ? 'bg-zinc-700 text-zinc-100'
-                      : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
-                  }`}
-                >
-                  {t('clusters.modal.connections')}
-                </button>
-              )}
-              {cluster.person_id != null && (
-                <button
-                  onClick={() => { setTab('genealogy'); setShowSplit(false) }}
-                  className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    tab === 'genealogy' && !showSplit
-                      ? 'bg-zinc-700 text-zinc-100'
-                      : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800'
-                  }`}
-                >
-                  {t('clusters.modal.genealogy')}
-                </button>
-              )}
-              {cluster.face_count >= 6 && (
-                <button
-                  onClick={() => { setShowSplit(s => !s); setSplitMsg(null) }}
-                  className={`ml-auto px-3 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 ${
-                    showSplit
-                      ? 'bg-violet-700/60 text-violet-200'
-                      : 'text-zinc-500 hover:text-violet-300 hover:bg-zinc-800'
-                  }`}
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 7h8M8 12h4m-4 5h8M4 4h16a1 1 0 011 1v14a1 1 0 01-1 1H4a1 1 0 01-1-1V5a1 1 0 011-1z" />
-                  </svg>
-                  Auto-split
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        </div>}
 
         {/* Content */}
-        <div className="overflow-y-auto flex-1 p-4">
+        {/* Content */}
+        <div className="p-4">
           {facesLoading ? (
-            <p className="text-center text-zinc-600 py-10 text-sm">Loading…</p>
+            <SkeletonList label={t('common.loading')} shape="cards" count={10} />
           ) : isNoise ? (
             <NoiseFaceGrid
               faces={faces}
@@ -815,9 +636,7 @@ function ClusterModal({
           ) : showSplit ? (
             <div className="space-y-4 py-4 max-w-md mx-auto">
               <p className="text-sm text-zinc-400">
-                The algorithm tries to split the cluster into sub-groups using a stricter
-                eps value. The largest sub-group stays in the original cluster; the rest
-                become new, unnamed clusters.
+                {t('clusters.split.about')}
               </p>
               <div className="flex items-center gap-3">
                 <label className="text-xs text-zinc-500 w-8 shrink-0">eps</label>
@@ -833,15 +652,13 @@ function ClusterModal({
                 <span className="text-sm text-zinc-300 tabular-nums w-10 text-right">{splitEps.toFixed(2)}</span>
               </div>
               <p className="text-xs text-zinc-600">
-                Lower eps → stricter separation. If it doesn't split, try a lower value.
+                {t('clusters.split.hint')}
               </p>
               {splitMsg && (
                 <p className={`text-sm px-3 py-2 rounded-lg ${
-                  splitMsg.startsWith('Could not') || splitMsg.startsWith('Not enough')
-                    ? 'bg-red-900/40 text-red-300'
-                    : 'bg-green-900/40 text-green-300'
+                  splitMsg.ok ? 'bg-green-900/40 text-green-300' : 'bg-red-900/40 text-red-300'
                 }`}>
-                  {splitMsg}
+                  {splitMsg.text}
                 </p>
               )}
               <div className="flex gap-3 pt-1">
@@ -850,14 +667,14 @@ function ClusterModal({
                   disabled={splitting}
                   className="px-5 py-2 bg-violet-700 hover:bg-violet-600 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
                 >
-                  {splitting ? 'Splitting…' : 'Split cluster'}
+                  {t(splitting ? 'clusters.split.busy' : 'clusters.split.go')}
                 </button>
-                {splitMsg && splitMsg.startsWith('Split into') && (
+                {splitMsg?.ok && (
                   <button
                     onClick={onClose}
                     className="px-5 py-2 bg-zinc-700 hover:bg-zinc-600 text-zinc-200 text-sm font-medium rounded-lg transition-colors"
                   >
-                    Done — close
+                    {t('common.done')}
                   </button>
                 )}
               </div>
@@ -895,8 +712,7 @@ function ClusterModal({
             <MergePanel cluster={cluster} otherClusters={otherClusters} onMerged={onClose} />
           )}
         </div>
-      </div>
-    </div>
+    </Dialog>
   )
 }
 
@@ -932,9 +748,9 @@ function ConnectionsPanel({ connections, onNavigate }: {
     <div className="py-2">
       {/* Toggle */}
       <div className="flex items-center gap-2 px-2 pb-3">
-        <span className="text-xs text-zinc-600">{connections.length} kapcsolat</span>
+        <span className="text-xs text-zinc-600">{t('clusters.modal.connections')}: {connections.length}</span>
         <div className="ml-auto flex items-center gap-1.5">
-          <div className="flex rounded-lg p-0.5 gap-0.5" style={{ background: 'rgba(255,255,255,0.05)' }}>
+          <div className="flex rounded-lg p-0.5 gap-0.5 bg-veil/5">
             {(['count', 'weighted'] as ScoringMode[]).map(mode => (
               <button
                 key={mode}
@@ -945,7 +761,7 @@ function ConnectionsPanel({ connections, onNavigate }: {
                     : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
-                {mode === 'count' ? 'Shared photos' : 'Weighted'}
+                {t(mode === 'count' ? 'clusters.scoring.count' : 'clusters.scoring.weighted')}
               </button>
             ))}
           </div>
@@ -958,12 +774,11 @@ function ConnectionsPanel({ connections, onNavigate }: {
             >ℹ</button>
             {showTooltip && (
               <div className="absolute right-0 top-7 w-64 bg-zinc-800 border border-zinc-700 rounded-xl shadow-2xl p-3 z-50 text-xs text-zinc-300 leading-relaxed">
-                <p className="font-semibold text-zinc-200 mb-1">Shared photos vs. Weighted</p>
                 <p className="text-zinc-400 mb-2">
-                  <span className="text-zinc-300">Shared photos:</span> how many photos both persons appear in together.
+                  <span className="text-zinc-300">{t('clusters.scoring.count')}:</span> {t('clusters.scoring.countAbout')}
                 </p>
                 <p className="text-zinc-400">
-                  <span className="text-zinc-300">Weighted:</span> 2–3 people in a photo → strong signal. 20 people in a group photo → weak signal. Adds 1/(number of people) per photo.
+                  <span className="text-zinc-300">{t('clusters.scoring.weighted')}:</span> {t('clusters.scoring.weightedAbout')}
                 </p>
               </div>
             )}
@@ -1380,7 +1195,7 @@ function FaceGrid({
               </div>
               {/* Date overlay on hover */}
               {f.exif_date && (
-                <div className="absolute bottom-0 left-0 right-0 bg-black/70 px-1 py-0.5 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                <div className="absolute bottom-0 left-0 right-0 on-photo bg-black/70 px-1 py-0.5 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
                   <p className="text-[8px] text-zinc-300 text-center leading-tight tabular-nums">
                     {new Date(f.exif_date).toLocaleDateString(dateLocale)}
                   </p>
@@ -1835,6 +1650,7 @@ function NoiseImageModal({ imageId, onBack, onClose, onNavToCluster }: {
     queryFn: () => api.images.get(imageId),
     staleTime: 120_000,
   })
+  const t = useT(), nameOf = useNameOf()
   const { data: persons = [] } = useQuery<ImagePerson[]>({
     queryKey: ['image-persons', imageId],
     queryFn: () => api.images.persons(imageId),
@@ -1848,7 +1664,7 @@ function NoiseImageModal({ imageId, onBack, onClose, onNavToCluster }: {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose() }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -1858,7 +1674,7 @@ function NoiseImageModal({ imageId, onBack, onClose, onNavToCluster }: {
   const backdrop = useBackdropClose(onClose)
 
   return (
-    <div className="fixed inset-0 bg-black/90 z-[200] flex items-center justify-center" {...backdrop}>
+    <div className="on-photo fixed inset-0 bg-black/90 z-[200] flex items-center justify-center" {...backdrop}>
       <div
         className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col mx-8"
         style={{ maxHeight: '92vh', width: 'min(860px, calc(100vw - 64px))' }}
@@ -1905,7 +1721,7 @@ function NoiseImageModal({ imageId, onBack, onClose, onNavToCluster }: {
             {/* Linked events */}
             {linkedEvents.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-zinc-600">Events:</span>
+                <span className="text-xs text-zinc-600">{t('tab.events')}:</span>
                 {linkedEvents.map(ev => (
                   <span key={ev.id}
                     className="inline-flex items-center gap-1 px-2 py-0.5 bg-brand-900/40 border border-brand-700/50 rounded-full text-xs text-brand-300">
@@ -1921,7 +1737,7 @@ function NoiseImageModal({ imageId, onBack, onClose, onNavToCluster }: {
             {/* Persons */}
             {persons.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-zinc-600">Persons:</span>
+                <span className="text-xs text-zinc-600">{t('images.onPhoto')}:</span>
                 {persons.map(p => {
                   const canNav = onNavToCluster && p.cluster_id != null
                   return canNav ? (
@@ -1930,14 +1746,14 @@ function NoiseImageModal({ imageId, onBack, onClose, onNavToCluster }: {
                       className="inline-flex items-center gap-1 pl-0.5 pr-2 py-0.5 bg-zinc-800 border border-zinc-700 hover:border-zinc-500 hover:bg-zinc-700 rounded-full text-xs text-zinc-300 transition-colors">
                       <img src={api.faceThumbnailUrl(p.face_id, 32)} alt=""
                         className="w-4 h-4 rounded-full object-cover shrink-0" />
-                      {p.person_name ?? '(unnamed)'}
+                      {nameOf(p) ?? t('images.unnamed')}
                     </button>
                   ) : (
                     <span key={p.person_id}
                       className="inline-flex items-center gap-1 pl-0.5 pr-2 py-0.5 bg-zinc-800 border border-zinc-700 rounded-full text-xs text-zinc-300">
                       <img src={api.faceThumbnailUrl(p.face_id, 32)} alt=""
                         className="w-4 h-4 rounded-full object-cover shrink-0" />
-                      {p.person_name ?? '(unnamed)'}
+                      {nameOf(p) ?? t('images.unnamed')}
                     </span>
                   )
                 })}
@@ -2011,7 +1827,7 @@ function ClusterPersonPickerModal({ persons, relations, nameOrder, linking, onSe
 
   const q = search.toLowerCase()
   const eligible = persons.filter(p =>
-    p.clusters.length === 0 && (
+    p.clusters.length === 0 && !p.is_placeholder && (
       !q ||
       p.name?.toLowerCase().includes(q) ||
       p.first_name?.toLowerCase().includes(q) ||
@@ -2038,8 +1854,8 @@ function ClusterPersonPickerModal({ persons, relations, nameOrder, linking, onSe
         <div className="overflow-y-auto flex-1">
           {eligible.length === 0 ? (
             <p className="text-sm text-zinc-500 text-center py-6 italic">
-              {persons.filter(p => p.clusters.length === 0).length === 0
-                ? 'All persons already have a cluster' : 'No results'}
+              {!persons.some(p => p.clusters.length === 0 && !p.is_placeholder)
+                ? t('clusters.allAssigned') : t('clusters.noPersons')}
             </p>
           ) : eligible.map(p => {
             const lifespan = _lifespan(p)
@@ -2065,8 +1881,8 @@ function ClusterPersonPickerModal({ persons, relations, nameOrder, linking, onSe
                     {p.sex && <span className="text-xs text-zinc-600 shrink-0">{p.sex === 'M' ? '♂' : '♀'}</span>}
                   </div>
                   {lifespan  && <p className="text-xs text-zinc-500 mt-0.5 truncate">{lifespan}</p>}
-                  {parents.length > 0 && <p className="text-xs text-zinc-600 mt-0.5 truncate"><span className="text-zinc-700">Parents: </span>{parents.join(', ')}</p>}
-                  {spouses.length > 0 && <p className="text-xs text-zinc-600 mt-0.5 truncate"><span className="text-zinc-700">Spouse: </span>{spouses.join(', ')}</p>}
+                  {parents.length > 0 && <p className="text-xs text-zinc-600 mt-0.5 truncate"><span className="text-zinc-700">{t('clusters.parents')}: </span>{parents.join(', ')}</p>}
+                  {spouses.length > 0 && <p className="text-xs text-zinc-600 mt-0.5 truncate"><span className="text-zinc-700">{t('clusters.spouse')}: </span>{spouses.join(', ')}</p>}
                 </div>
               </button>
             )
@@ -2566,7 +2382,7 @@ function SuggestionsPanel({
                     loading="lazy"
                     className="w-full h-full object-cover"
                   />
-                  <div className="absolute bottom-0 inset-x-0 text-center text-xs text-zinc-200 bg-black/55 py-px">
+                  <div className="absolute bottom-0 inset-x-0 text-center text-xs text-zinc-200 on-photo bg-black/55 py-px">
                     {Math.round(f.similarity * 100)}%
                   </div>
                   {isSel && (
@@ -2638,7 +2454,7 @@ function PhotoGallery({
       if (lightboxIdx == null) return
       if (e.key === 'ArrowLeft')  setLightboxIdx(i => (i != null && i > 0 ? i - 1 : i))
       if (e.key === 'ArrowRight') setLightboxIdx(i => (i != null && i < uniqueImages.length - 1 ? i + 1 : i))
-      if (e.key === 'Escape')     setLightboxIdx(null)
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setLightboxIdx(null) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -2695,7 +2511,7 @@ function PhotoGallery({
 
       {currentImage != null && lightboxIdx != null && (
         <div
-          className="fixed inset-0 bg-black/92 flex items-center justify-center z-60"
+          className="on-photo fixed inset-0 bg-black/92 flex items-center justify-center z-60"
           {...backdrop}
         >
           {/* Prev arrow */}
@@ -2744,7 +2560,7 @@ function PhotoGallery({
             {onNavToImage && (
               <button
                 onClick={() => onNavToImage(currentImage.image_id)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 hover:border-zinc-500 rounded-lg text-xs text-zinc-300 hover:text-white transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700/70 hover:border-zinc-500 rounded-lg text-xs text-zinc-300 hover:text-ink-strong transition-colors"
               >
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -2757,7 +2573,7 @@ function PhotoGallery({
           {/* Close */}
           <button
             onClick={() => setLightboxIdx(null)}
-            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/60 hover:bg-black/85 text-zinc-300 hover:text-white flex items-center justify-center transition-colors"
+            className="absolute top-4 right-4 w-9 h-9 rounded-full on-photo bg-black/60 hover:bg-black/85 text-zinc-300 hover:text-white flex items-center justify-center transition-colors"
             aria-label={t('common.close')}
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -2784,6 +2600,7 @@ function MergePanel({
   const queryClient = useQueryClient()
   const t = useT()
   const { nameOrder } = useSettings()
+  const called = (c: Cluster) => c.person ? displayPersonName(c.person, nameOrder) : c.person_name ?? t('clusters.clusterN', { n: String(c.label).padStart(3, '0') })
   const [target, setTarget] = useState<Cluster | null>(null)
   const [merging, setMerging] = useState(false)
   const [search, setSearch] = useState('')
@@ -2810,15 +2627,7 @@ function MergePanel({
     return (
       <div className="flex flex-col items-center justify-center py-12 gap-6">
         <p className="text-zinc-300 text-center max-w-sm leading-relaxed">
-          Merge{' '}
-          <span className="font-semibold text-white">
-            {cluster.person ? displayPersonName(cluster.person, nameOrder) : cluster.person_name ?? `Cluster ${cluster.label}`}
-          </span>{' '}
-          into{' '}
-          <span className="font-semibold text-white">
-            {target.person ? displayPersonName(target.person, nameOrder) : target.person_name ?? `Cluster ${target.label}`}
-          </span>
-          ?
+          {t('clusters.mergeSure', { from: called(cluster), to: called(target) })}
         </p>
         <p className="text-zinc-500 text-sm text-center -mt-4">
           {t('clusters.mergeWarn', { n: cluster.face_count })}

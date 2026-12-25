@@ -19,7 +19,7 @@
  * * **Matching is accent- and case-insensitive, anywhere in the string** — an
  *   option is found by any part of it, not only by how it starts.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from 'react'
 import { foldPlace } from '../placeKey'
 
 export interface SuggestOption {
@@ -45,10 +45,14 @@ export interface SuggestInputProps {
   limit?: number
   autoFocus?: boolean
   onBlur?: () => void
+  /** Whatever else the field needs, such as the id its label points at. */
+  field?: InputHTMLAttributes<HTMLInputElement>
+  /** Rows for a finger instead of a mouse. */
+  roomy?: boolean
 }
 
 export default function SuggestInput({
-  value, onChange, options, placeholder, className, limit = 8, autoFocus, onBlur,
+  value, onChange, options, placeholder, className, limit = 8, autoFocus, onBlur, field, roomy,
 }: SuggestInputProps) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
@@ -94,6 +98,7 @@ export default function SuggestInput({
         pick(matches[active])
       }
     } else if (e.key === 'Escape') {
+      e.preventDefault()      // closes the list and nothing under it
       setOpen(false)
       setActive(-1)
     }
@@ -102,6 +107,7 @@ export default function SuggestInput({
   return (
     <div ref={containerRef} className="relative flex-1 min-w-20">
       <input
+        {...field}
         value={value}
         autoFocus={autoFocus}
         onChange={e => { onChange(e.target.value); setOpen(true) }}
@@ -126,9 +132,9 @@ export default function SuggestInput({
                 type="button"
                 onMouseDown={e => { e.preventDefault(); pick(o) }}
                 onMouseEnter={() => setActive(i)}
-                className={`w-full px-2.5 py-1.5 text-left flex items-baseline gap-2 transition-colors ${i === active ? 'bg-zinc-800' : 'hover:bg-zinc-800/60'}`}
+                className={`w-full px-2.5 ${roomy ? 'min-h-11 py-2.5' : 'py-1.5'} text-left flex items-baseline gap-2 transition-colors ${i === active ? 'bg-zinc-800' : 'hover:bg-zinc-800/60'}`}
               >
-                <span className="text-xs text-zinc-100 truncate flex-1">{o.value}</span>
+                <span className={`${roomy ? 'min-w-0 text-base' : 'truncate text-xs'} text-zinc-100 flex-1`}>{o.value}</span>
                 {o.hint && <span className="text-[10px] text-zinc-500 shrink-0">{o.hint}</span>}
                 {o.count > 0 && (
                   <span className="text-[10px] text-zinc-600 tabular-nums shrink-0">{o.count}</span>

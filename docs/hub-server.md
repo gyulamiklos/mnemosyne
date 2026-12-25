@@ -1,0 +1,97 @@
+# Setting up the family hub
+
+From an empty server to the first invitation. Reckon with an hour, most of it waiting. Lines starting with `sudo` or `ssh-keygen` run on the server, the others on your own computer. Replace `hub.example.com`, `203.0.113.10` and `u000000` with your own values.
+
+> These steps were written and partly tested on a developer's machine. **Nobody has run `setup.sh` on a real server yet.** Try it before the day you need it.
+
+## What to order
+
+1. **A server** with Ubuntu 24.04 LTS or a newer LTS: 2 GB of memory and 40 GB of disk are enough to start. Photos of a gathering wait on it until you accept or refuse them, so 400 photos of 5 MB need 2 GB more. Give it your SSH key when you order it.
+2. **A domain name**, or a subdomain of one you have. Buying one can take a day.
+3. **A storage box** (storage that can be reached over SSH) for the backups, best in another building than the server.
+
+Prices change, so look at the provider's page, for example [Hetzner Cloud](https://www.hetzner.com/cloud) and [Hetzner Storage Box](https://www.hetzner.com/storage/storage-box).
+
+## The server
+
+4. At the domain's provider, make an **A record** from `hub.example.com` to the server's IPv4 address. Make an AAAA record only if the server has a working IPv6 address. Check it; the answer must be the server's address:
+   ```bash
+   getent ahostsv4 hub.example.com
+   ```
+5. In the project's folder on Linux, pack the hub and send it to the server:
+   ```bash
+   deploy/pack.sh
+   scp mnemosyne-hub.tar.gz root@203.0.113.10:
+   ```
+6. Log in and run the setup. It takes a few minutes and may be repeated:
+   ```bash
+   ssh root@203.0.113.10
+   tar xzf mnemosyne-hub.tar.gz
+   sudo bash mnemosyne-hub/deploy/setup.sh hub.example.com
+   ```
+   It must say `https://hub.example.com answers`. It does not change how you log in. If you still log in with a password, change that to a key yourself.
+7. Open `https://hub.example.com/healthz` in a browser. It says `ok`.
+
+## The backup
+
+8. Switch on SSH access for the storage box on its provider's page. Show the server's key, and add it to the storage box there or as its instructions say:
+   ```bash
+   sudo cat /etc/mnemosyne-hub/backup_key.pub
+   ```
+9. Say where the backups go, with `sudo nano /etc/mnemosyne-hub/backup.conf`. Many storage boxes use port 23 for SSH; check yours:
+   ```bash
+   BACKUP_TARGET="u000000@u000000.your-storagebox.de:hub"
+   BACKUP_SSH_PORT=23
+   ```
+10. Make the first backup, and look at it. The first command must end with `is complete`:
+    ```bash
+    sudo bash /opt/mnemosyne-hub/current/deploy/backup.sh
+    sudo bash /opt/mnemosyne-hub/current/deploy/restore.sh
+    ```
+    From now on it runs every night around 02:30 (server time), and 14 days are kept.
+
+## The first invitation
+
+11. Make a branch. The **publisher key is shown once**; put it into your password manager. You need it only for links of a published branch:
+    ```bash
+    sudo hub-admin create "Oak family"
+    ```
+    Make yourself administrator. It asks for a password of at least 8 characters; with this name and password you sign in at `https://hub.example.com`:
+    ```bash
+    sudo hub-admin administrator "Your name"
+    ```
+12. Sign in there. **Get a connection code** (Kapcsolati kódot kérek) → **Get a code** → **Copy the code**. In Mnemosyne open **Family hub** (Családi hub), paste it and press **Connect**.
+13. **Send to the hub** (Küldés a hubra) → **Everybody** or **Only a part**. Look through everything: this is what relatives will see. Then **Send**. The first tree becomes the family tree of the hub. What you send later waits under **Sync** until you have settled it.
+14. On the hub open **Members** (Tagok) → **Invite somebody** (Meghívok valakit). Make a link with your own name first, and open it on your phone. If all is well, make one link for each relative. A link is a password: send it only to its owner.
+
+## Later
+
+- **New version of the hub:** repeat step 5, then on the server:
+  ```bash
+  rm -rf mnemosyne-hub && tar xzf mnemosyne-hub.tar.gz
+  sudo bash mnemosyne-hub/deploy/update.sh
+  ```
+  If the new version does not answer, the one before runs again by itself. Running `setup.sh` as in step 6 instead does the same and also renews the system settings.
+- **Is the backup running?** Nothing sends you a message if it fails, so look now and then:
+  ```bash
+  systemctl list-timers mnemosyne-hub-backup.timer
+  journalctl -u mnemosyne-hub-backup -n 20
+  ```
+- **Restarts:** security updates install themselves. If one needs a restart, the server does it at 04:30.
+- **What is in the backup:** everything on the hub, not encrypted. Whoever can open the storage box can read it. What you withdraw from the hub stays in the backups for 14 days. The server can also delete its backups, so switch on the storage box's own snapshots if it has them.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `https://… does not answer yet` | Usually the domain. Repeat the check in step 4. When it is right: `sudo systemctl restart caddy`, wait a minute. Otherwise `sudo journalctl -u caddy -n 50` says why there is no certificate. A firewall on the provider's page must let ports 80 and 443 through |
+| The browser shows an error 502 | The hub is not running: `sudo systemctl restart mnemosyne-hub`, then `sudo journalctl -u mnemosyne-hub -n 50` |
+| The app says the key is wrong | Copy it again without spaces. A lost key cannot be shown again. The hub goes on without it: sign in as administrator, take a key of your own under **Sync** (Szinkronizálás) and use that in the app. **Never `revoke` the branch the tree came from**: every link of a viewer and a guest would stop working, new ones too |
+| An administrator forgot the password | `sudo hub-admin password "Name"` sets a new one and signs them out everywhere; `sudo hub-admin accounts` shows the names |
+| Photos are refused, or "no room" | `df -h /` shows the disk. Accept or refuse what waits under **Review** (Átnézés) on the hub; a decided photo no longer waits in full size |
+| The backup fails | `sudo bash /opt/mnemosyne-hub/current/deploy/backup.sh` shows the reason. `Permission denied`: the key of step 8 is not on the storage box. `Host key verification failed`: the storage box has a new identity; ask its provider whether that is right before you delete `/etc/mnemosyne-hub/known_hosts` |
+| You cannot log in over SSH | Use the console on the provider's page. `sudo ufw status` must list your SSH port |
+| Data is lost or damaged | `sudo bash /opt/mnemosyne-hub/current/deploy/restore.sh latest`, or a name from the list it shows without `latest` |
+| The whole server is gone | Order a new one, then steps 4 to 6 and 8 to 9, then `restore.sh latest`. The old links and the key work again if the domain is the same |
+
+**After every restore:** the hub is as it was at that backup. Links you revoked since then **work again**, removed people and old passwords too, and a version you withdrew is **visible again**. Go through **Members** (Tagok) on the hub: accounts, viewers and links for gatherings. Publishing again does not bring back what the tree lost since the backup; it only renews the branch that others take over. Delete the `/var/lib/mnemosyne-hub/data.before-…` folder when all is well.

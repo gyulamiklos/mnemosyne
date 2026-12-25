@@ -26,12 +26,14 @@ misses it. The marks are counts of sorted queries, so they keep that property.
 
 from __future__ import annotations
 
+import functools
 from datetime import date
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from .pdf_text import is_pdf
+from .private_view import private_view
 from ..database import (
     Cluster as DBCluster,
     Document as DBDocument,
@@ -121,6 +123,15 @@ def _visible(rows: list[Any], allow_private: bool) -> list[Any]:
     return [r for r in rows if not bool(getattr(r, "is_private", False))]
 
 
+def _filtered(build):
+    """Run a builder of prompt text with private people hidden from its queries."""
+    @functools.wraps(build)
+    def run(db: Session, allow_private: bool = False) -> str:
+        with private_view(db, allow_private):
+            return build(db, allow_private)
+    return run
+
+
 def _content_marks(db: Session, allow_private: bool) -> dict[int, str]:
     """Per person: how much material exists behind their line.
 
@@ -187,6 +198,7 @@ def _content_marks(db: Session, allow_private: bool) -> dict[int, str]:
     return out
 
 
+@_filtered
 def build_tree_primer(db: Session, allow_private: bool = False) -> str:
     """Compact, deterministic skeleton of the whole tree."""
     persons = db.query(DBPerson).order_by(DBPerson.id).all()
@@ -228,6 +240,9 @@ def build_tree_primer(db: Session, allow_private: bool = False) -> str:
         "# doubtful, secondary, or the end of a line. Undated people are full members of",
         "# this tree and lines continue through them.",
     ]
+    if any(_primer_name(p) == "?" for p in persons):
+        lines.append("# A person named `?` is private. They are here only because others are related")
+        lines.append("# through them; say that the person is private, and nothing else about them.")
     for p in persons:
         birth = str(p.birth_year) if p.birth_year else ""
         death = str(p.death_year) if p.death_year else ""
@@ -244,6 +259,8 @@ def build_tree_primer(db: Session, allow_private: bool = False) -> str:
     # these are exactly where a line of descent silently loses a generation.
     counts: dict[str, list[int]] = {}
     for p in persons:
+        if _primer_name(p) == "?":
+            continue
         counts.setdefault(_primer_name(p), []).append(p.id)
     duplicates = sorted((n, ids) for n, ids in counts.items() if len(ids) > 1)
     if duplicates:
@@ -256,6 +273,7 @@ def build_tree_primer(db: Session, allow_private: bool = False) -> str:
     return "\n".join(lines)
 
 
+@_filtered
 def build_inventory(db: Session, allow_private: bool = False) -> str:
     """What this project contains, and the stored values needed to filter it.
 
@@ -636,7 +654,7 @@ def build_today_note() -> str:
     )
 
 
-def build_asker_note(db: Session, proband_id: int | None) -> str:
+def build_asker_note(db: Session, proband_id: int | None, allow_private: bool = False) -> str:
     """Tell the model who "I" is, from the tree's configured starting person.
 
     Nothing else in the prompt identifies the user, so without this a question
@@ -658,6 +676,12 @@ def build_asker_note(db: Session, proband_id: int | None) -> str:
             "\n## Who is asking\n"
             "The tree's configured starting person no longer exists. Ask the user "
             "which person in the tree is them.\n"
+        )
+    if not allow_private and (person.is_private or person.is_placeholder):
+        return (
+            "\n## Who is asking\n"
+            "The tree's starting person is private and hidden from you. If a question "
+            "depends on who the user is, ask them which person to start from.\n"
         )
     parts = " ".join(x for x in (
         (person.last_name or "").strip(), (person.first_name or "").strip(),
@@ -702,7 +726,7 @@ def build_system_blocks(
     inventory = build_inventory(db, allow_private=allow_private)
 
     return [
-        {"type": "text", "text": instructions + privacy_note + build_today_note() + build_asker_note(db, proband_id)},
+        {"type": "text", "text": instructions + privacy_note + build_today_note() + build_asker_note(db, proband_id, allow_private)},
         {
             "type": "text",
             "text": f"{inventory}\n\n{primer}",

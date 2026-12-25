@@ -1,47 +1,241 @@
-@import "tailwindcss";
+@import "./looks.css";
 
 html {
   font-size: 17px;
+  background: var(--color-page);
 }
 
 body {
-  font-family: 'Geist', system-ui, sans-serif;
+  font-family: var(--font-sans);
 }
 
-/* Subtle grain texture — adds premium tactility to flat dark surfaces */
-body::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 9999;
-  opacity: 0.028;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-repeat: repeat;
-  background-size: 200px 200px;
-}
-
-/* Custom scrollbar — keeps the dark zinc palette feel */
+/* Custom scrollbar — in the colours of the look */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: #71717a; }
+::-webkit-scrollbar-thumb { background: var(--color-zinc-700); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-zinc-500); }
 
-@theme {
-  --font-sans: 'Geist', system-ui, sans-serif;
-  --font-display: 'Syne', system-ui, sans-serif;
+/* ── Tokens ───────────────────────────────────────────────────────────────────
+   Everything a style may change is a variable (looks.css, look.ts). The defaults are those of Alap,
+   dark. scripts/contrast.py reads both files.
 
-  --color-brand-50:  #fdf4ff;
-  --color-brand-100: #f3e8ff;
-  --color-brand-200: #e9d5ff;
-  --color-brand-300: #c084fc;
-  --color-brand-400: #a855f7;
-  --color-brand-500: #9333ea;
-  --color-brand-600: #7e22ce;
-  --color-brand-700: #6b21a8;
-  --color-brand-800: #581c87;
-  --color-brand-900: #3b0764;
-  --color-brand-950: #25044a;
+   New code uses the semantic colours (bg-sheet, text-soft, border-line, bg-action …). The older
+   components use the zinc, brand and state scales; light turns those round. The same step then has
+   to be a dark text and a pale border, so texts, borders and placeholders have variables of their
+   own.
+
+   Here stand the names, for Tailwind to make classes from. A colour that is `unset` has its value in
+   the first blocks of looks.css, where a label on a photograph takes the same one again. */
+@theme static {
+  --font-sans: 'Hanken Grotesk', system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-title: var(--font-display);   /* names of pages, dialogs and panels */
+  --font-mark: 'Syne', system-ui, sans-serif;
+
+  --radius: 3px; --radius-md: 5px; --radius-lg: 6px; --radius-xl: 8px; --radius-2xl: 12px;
+  --shadow-xl: var(--elevation-raised);
+  --shadow-2xl: var(--elevation-modal);
+  --shadow-menu: var(--elevation-modal);
+
+  --spacing-control: 2.125rem;
+  --spacing-control-sm: 1.75rem;
+
+  --color-brand-300: unset; --color-brand-400: unset; --color-brand-500: unset; --color-brand-600: unset;
+  --color-brand-700: unset; --color-brand-800: unset; --color-brand-900: unset; --color-brand-950: unset;
+
+  /* surfaces */
+  --color-page: unset;
+  --color-rail: unset;
+  --color-sheet: unset;
+  --color-tile: unset;
+  --color-popover: unset;
+  --color-raised: unset;
+  --color-leaf: var(--color-sheet); /* the dark page behind a leading photograph (Album) */
+  --color-veil: unset;              /* laid over a surface at 3 to 14%: hairlines, tracks, hover */
+  --color-line: unset;
+  --color-edge: unset;              /* the border of a control */
+  /* text */
+  --color-ink: unset;
+  --color-ink-strong: unset;        /* a neutral control lit up; white on a fill stays text-on-action */
+  --color-soft: unset;
+  --color-link: unset;
+  --color-page-ref: unset;
+  /* meaning */
+  --color-action: unset;
+  --color-action-hover: unset;
+  --color-on-action: unset;
+  --color-on-fill: unset;           /* the older filled buttons; new ones take on-action */
+  --color-on-line: unset;           /* the letter on the disc of a family line (Branches) */
+  --color-focus: unset;
+  --color-danger: unset;
+  --color-warning: unset;
+  --color-success: unset;
+  --color-caution: unset;           /* a filled amber button or strip; its text is amber too */
+  --color-tint-hover: unset;        /* a pale violet button under the pointer */
+  --color-provenance: unset;        /* sources and citations */
+
+  --text-color-zinc-100: var(--color-zinc-100); --text-color-zinc-200: var(--color-zinc-200);
+  --text-color-zinc-300: var(--color-zinc-300); --text-color-zinc-400: var(--color-zinc-400);
+  --text-color-zinc-500: var(--color-zinc-500); --text-color-zinc-600: var(--color-zinc-600);
+  --text-color-zinc-700: var(--color-zinc-700); --text-color-zinc-900: var(--color-zinc-900);
+  --text-color-brand-100: var(--color-brand-100); --text-color-brand-200: var(--color-brand-200);
+  --text-color-brand-300: var(--color-brand-300); --text-color-brand-400: var(--color-brand-400);
+  --text-color-brand-500: var(--color-brand-500);
+  --text-color-red-100: var(--color-red-100); --text-color-red-200: var(--color-red-200);
+  --text-color-red-300: var(--color-red-300); --text-color-red-400: var(--color-red-400);
+  --text-color-rose-300: var(--color-rose-300); --text-color-rose-400: var(--color-rose-400);
+  --text-color-rose-500: var(--color-rose-500); --text-color-rose-600: var(--color-rose-600);
+  --text-color-amber-100: var(--color-amber-100); --text-color-amber-200: var(--color-amber-200);
+  --text-color-amber-300: var(--color-amber-300); --text-color-amber-400: var(--color-amber-400);
+  --text-color-amber-500: var(--color-amber-500); --text-color-amber-600: var(--color-amber-600);
+  --text-color-amber-700: var(--color-amber-700); --text-color-amber-900: var(--color-amber-900);
+  --text-color-emerald-300: var(--color-emerald-300); --text-color-emerald-400: var(--color-emerald-400);
+  --text-color-emerald-500: var(--color-emerald-500);
+  --text-color-green-300: var(--color-green-300); --text-color-green-400: var(--color-green-400);
+  --text-color-sky-200: var(--color-sky-200); --text-color-sky-300: var(--color-sky-300);
+  --text-color-sky-400: var(--color-sky-400); --text-color-sky-500: var(--color-sky-500);
+  --text-color-blue-300: var(--color-blue-300); --text-color-blue-400: var(--color-blue-400);
+  --text-color-violet-200: var(--color-violet-200); --text-color-violet-300: var(--color-violet-300);
+  --text-color-violet-400: var(--color-violet-400); --text-color-violet-500: var(--color-violet-500);
+
+  --border-color-zinc-300: var(--color-zinc-300); --border-color-zinc-400: var(--color-zinc-400);
+  --border-color-zinc-500: var(--color-zinc-500); --border-color-zinc-600: var(--color-zinc-600);
+  --border-color-zinc-700: var(--color-zinc-700); --border-color-zinc-800: var(--color-zinc-800);
+  --border-color-zinc-900: var(--color-zinc-900);
+  --border-color-brand-400: var(--color-brand-400); --border-color-brand-500: var(--color-brand-500);
+  --border-color-brand-600: var(--color-brand-600); --border-color-brand-700: var(--color-brand-700);
+  --border-color-brand-800: var(--color-brand-800);
+  --border-color-red-500: var(--color-red-500); --border-color-red-700: var(--color-red-700);
+  --border-color-red-800: var(--color-red-800); --border-color-red-900: var(--color-red-900);
+  --border-color-rose-900: var(--color-rose-900);
+  --border-color-amber-400: var(--color-amber-400); --border-color-amber-500: var(--color-amber-500);
+  --border-color-amber-600: var(--color-amber-600); --border-color-amber-700: var(--color-amber-700);
+  --border-color-amber-800: var(--color-amber-800); --border-color-amber-900: var(--color-amber-900);
+  --border-color-emerald-500: var(--color-emerald-500);
+  --border-color-emerald-800: var(--color-emerald-800);
+  --border-color-green-700: var(--color-green-700); --border-color-green-800: var(--color-green-800);
+  --border-color-sky-500: var(--color-sky-500);
+  --border-color-blue-700: var(--color-blue-700); --border-color-blue-800: var(--color-blue-800);
+  --border-color-blue-900: var(--color-blue-900);
+  --border-color-violet-500: var(--color-violet-500); --border-color-violet-600: var(--color-violet-600);
+  --border-color-violet-800: var(--color-violet-800);
+
+  --placeholder-color-zinc-500: var(--color-zinc-500);
+  --placeholder-color-zinc-600: var(--color-zinc-600);
+  --placeholder-color-zinc-700: var(--color-zinc-700);
+}
+
+/* In the theme layer, so that looks.css wins whatever the order. */
+@layer theme {
+:root {
+  --dark-hue: 305;
+  --text-xs: 0.78rem;                /* 13px: nothing to be read is smaller */
+
+  /* The page of a tab, and the gallery (ui/PhotoGrid.tsx reads the pixels). */
+  --page-width: none; --page-pad: 1.25rem; --page-top: 0.375rem;
+  --photo-row: 230px; --photo-gap: 2px; --photo-frame: 0px;
+
+  --scrim: rgba(0, 0, 0, 0.72);
+  --elevation-raised: 0 8px 24px -6px oklch(0 0 0 / .55);
+  --elevation-modal: 0 24px 60px -12px oklch(0 0 0 / .7);
+
+  /* A person in the tree of Alap: the sheet under the face. */
+  --print: var(--color-raised); --print-shadow: 0 0 #0000;
+
+  /* Drawings: the family tree, the connections graph, the kinship path, the statistics. */
+  --tree-descent: oklch(0.6 0.02 305); --tree-marriage: oklch(0.8 0.014 305);
+  --graph-group: var(--color-soft);
+  --graph-group-line: var(--border-color-zinc-500);
+  --graph-label: var(--color-soft);
+  --graph-label-active: var(--color-ink);
+  --graph-label-faint: var(--color-soft);
+  --graph-tie: var(--border-color-zinc-500);
+  --graph-tie-active: var(--color-soft);
+  --graph-node: var(--color-raised);
+  --graph-1: oklch(0.76 0.12 255); --graph-2: oklch(0.76 0.12 160); --graph-3: oklch(0.76 0.12 350);
+  --graph-4: oklch(0.76 0.12 50); --graph-5: oklch(0.76 0.12 295); --graph-6: oklch(0.76 0.12 230);
+  --graph-7: oklch(0.76 0.12 145); --graph-8: oklch(0.76 0.12 25); --graph-9: oklch(0.76 0.12 95);
+  --graph-10: oklch(0.76 0.12 325); --graph-11: oklch(0.76 0.12 185); --graph-12: oklch(0.76 0.12 10);
+  --graph-connector: var(--border-color-amber-500);
+  --graph-connector-label: var(--text-color-amber-400);
+  --path-line: var(--border-color-zinc-500);
+  --path-marriage: var(--border-color-brand-400);
+  --path-marriage-active: var(--text-color-blue-400);
+  --meter-good: var(--color-green-500);
+  --meter-fair: var(--color-amber-500);
+  --meter-poor: var(--color-red-500);
+
+  /* The kinship path saved as a picture (canvas, RelationPathModal.tsx). */
+  --picture-font: var(--font-sans);
+  --picture-page: var(--color-page);
+  --picture-rule: var(--color-line);
+  --picture-title: var(--color-ink);
+  --picture-name: var(--color-ink);
+  --picture-faint: var(--color-soft);
+  --picture-years: var(--color-soft);
+  --picture-watermark: var(--color-soft);
+  --picture-avatar: var(--color-zinc-700);
+  --picture-initials: var(--text-color-zinc-300);
+  --picture-ancestor: var(--color-red-500);
+  --picture-ancestor-name: var(--text-color-red-300);
+  --picture-ancestor-badge: var(--text-color-red-400);
+  --picture-endpoint: var(--color-action);
+  --picture-marriage: var(--color-blue-500);
+  --picture-tag: var(--color-raised);
+  --picture-tag-line: var(--border-color-zinc-700);
+  --picture-tag-text: var(--color-soft);
+  --picture-tag-marriage: var(--color-brand-900);
+  --picture-tag-marriage-line: var(--border-color-brand-600);
+  --picture-tag-marriage-text: var(--text-color-brand-300);
+  --picture-blood: var(--text-color-rose-300);
+  --picture-by-marriage: var(--text-color-blue-300);
+
+  /* The tree saved as a picture, on dark or on light, whatever the mode (TreeExportModal.tsx). */
+  --export-dark-bg: oklch(.165 .012 305); --export-dark-cardFill: oklch(.25 .016 305);
+  --export-dark-cardStroke: oklch(.37 .02 305);
+  --export-dark-probandStroke: oklch(.72 .15 300); --export-dark-avatarFill: oklch(.37 .02 305);
+  --export-dark-avatarText: oklch(.86 .01 305); --export-dark-nameFill: oklch(.955 .006 305);
+  --export-dark-dateFill: oklch(.77 .014 305); --export-dark-edgeStroke: oklch(.6 .02 305);
+  --export-dark-spouseStroke: oklch(.72 .15 300);
+  --export-light-bg: oklch(.972 .006 305); --export-light-cardFill: oklch(1 0 0);
+  --export-light-cardStroke: oklch(.86 .014 305);
+  --export-light-probandStroke: oklch(.55 .21 300); --export-light-avatarFill: oklch(.915 .01 305);
+  --export-light-avatarText: oklch(.35 .035 305); --export-light-nameFill: oklch(.25 .04 305);
+  --export-light-dateFill: oklch(.46 .03 305); --export-light-edgeStroke: oklch(.6 .03 305);
+  --export-light-spouseStroke: oklch(.55 .21 300);
+}
+}
+
+/* ── Shared pieces (src/ui) ─────────────────────────────────────────────────
+   What utilities cannot say, or what a style changes. */
+.ui-page { max-width: var(--page-width); margin-inline: auto; padding: var(--page-top) var(--page-pad); }
+.ui-page-header { margin-bottom: 1.25rem; }
+.ui-title { font-family: var(--font-title); font-size: var(--text-xl); font-weight: 700; line-height: 1.25; color: var(--color-ink); }
+.ui-meta { font-size: var(--text-sm); }
+.ui-back { display: block; font-size: var(--text-xs); }
+
+.ui-scrim { background: var(--scrim); }
+.ui-dialog:focus-visible { outline: none !important; }   /* it holds the focus, it is not a control */
+@keyframes ui-in { from { opacity: 0; } }
+@keyframes ui-rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ui-breathe { 50% { opacity: 0.45; } }
+.ui-scrim { animation: ui-in 120ms ease-out; }
+.ui-dialog { animation: ui-rise 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+/* Unseen for 300 ms: a quick answer shows no skeleton at all. */
+.ui-skeleton { animation: ui-in 200ms ease-out 300ms backwards, ui-breathe 1.8s ease-in-out 500ms infinite; }
+
+.photo-open:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; box-shadow: inset 0 0 0 5px rgb(0 0 0 / 0.65); }
+.photo-open:focus-visible img { clip-path: inset(3px); }
+.photo-tile[data-selected] .photo-open { box-shadow: 0 0 0 3px var(--color-action); }
+.photo-tile[data-selected] .photo-open img { opacity: 0.75; }
+.photo-caption { margin-top: 0.375rem; font-size: var(--text-xs); color: var(--color-soft); }
+/* The controls on a picture wait for the pointer or the keyboard. */
+.photo-on-hover { opacity: 0; transition: opacity 120ms; }
+.photo-tile:is(:hover, :focus-within, [data-selected]) .photo-on-hover { opacity: 1; }
+
+.word-mark {
+  font-family: var(--font-mark);
+  color: var(--color-link);
 }
 
 @keyframes indeterminate {
@@ -69,38 +263,10 @@ body::after {
   50%      { opacity: 1; }
 }
 
-/* Slow drift across the empty-state heading, so the panel feels alive before
-   the user has typed anything. */
-@keyframes ai-shimmer {
-  0%   { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
-}
-
-@keyframes ai-fab-in {
-  from { opacity: 0; transform: translateY(10px) scale(0.9); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
-}
-
 .ai-panel      { animation: ai-panel-in 260ms cubic-bezier(0.22, 1, 0.36, 1); }
 
-/* Floating launcher — lifts slightly on hover, settles on press. */
-.ai-fab {
-  animation: ai-fab-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), filter 160ms;
-}
-.ai-fab:hover  { transform: translateY(-2px); filter: brightness(1.08); }
-.ai-fab:active { transform: translateY(0) scale(0.96); }
 .ai-fade-up    { animation: ai-fade-up 220ms ease-out; }
 .ai-caret      { animation: ai-caret 1.1s ease-in-out infinite; }
-
-.ai-shimmer {
-  background: linear-gradient(100deg, #e4e4e7 20%, #c084fc 40%, #a855f7 55%, #e4e4e7 75%);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: ai-shimmer 6s linear infinite;
-}
 
 /* Markdown bodies inside the assistant need slightly tighter rhythm than the
    note editor, which has more room to breathe. */
@@ -113,27 +279,22 @@ body::after {
   font-size: 0.9em;
 }
 .ai-prose th, .ai-prose td {
-  border: 1px solid #3f3f46;
+  border: 1px solid var(--border-color-zinc-700);
   padding: 0.3em 0.5em;
   text-align: left;
 }
-.ai-prose th { background: #27272a; color: #e4e4e7; font-weight: 600; }
+.ai-prose th { background: var(--color-zinc-800); color: var(--text-color-zinc-200); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ai-panel, .ai-fade-up, .ai-caret, .ai-shimmer, .ai-fab {
+  .ai-panel, .ai-fade-up, .ai-caret {
     animation: none;
-  }
-  .ai-fab, .ai-fab:hover, .ai-fab:active { transform: none; transition: none; }
-  .ai-shimmer {
-    -webkit-text-fill-color: #e4e4e7;
-    background: none;
   }
 }
 
 /* Note editor — rendered markdown styles */
 .note-preview a.note-ref,
 .note-content a.note-ref {
-  color: #d97706; /* amber-600 */
+  color: var(--color-provenance);
   text-decoration: none;
   font-size: 0.7em;
   vertical-align: super;
@@ -144,7 +305,7 @@ body::after {
 /* Unscoped on purpose: a person mention also appears outside a rendered body —
    in a document's title, which is one line and not a `note-content` block. */
 a.note-person-ref {
-  color: #a855f7; /* brand-400 */
+  color: var(--color-link);
   text-decoration: none;
   font-weight: 500;
   cursor: pointer;
@@ -154,7 +315,7 @@ a.note-person-ref:hover { text-decoration: underline; }
 /* A page inside a scan batch. Monospace because the label is a filename, and
    a filename that is a link should still read as a filename. */
 a.note-page-ref {
-  color: #38bdf8; /* sky-400 */
+  color: var(--color-page-ref);
   text-decoration: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.92em;
@@ -175,10 +336,10 @@ a.note-page-ref:hover { text-decoration: underline; }
   gap: 0.25em;
   padding: 0.05em 0.45em;
   margin: 0 0.1em;
-  border: 1px solid #3f3f46;      /* zinc-700 */
+  border: 1px solid var(--border-color-zinc-700);
   border-radius: 6px;
-  background: #27272a;             /* zinc-800 */
-  color: #d4d4d8;                  /* zinc-300 */
+  background: var(--color-zinc-800);
+  color: var(--text-color-zinc-300);
   text-decoration: none;
   font-size: 0.85em;
   cursor: pointer;
@@ -190,9 +351,9 @@ a.note-page-ref:hover { text-decoration: underline; }
 .note-preview a.note-image-ref:hover,
 .note-preview a.note-people-ref:hover,
 .note-preview a.note-document-ref:hover {
-  border-color: #a855f7;           /* brand-400 */
-  background: rgba(168, 85, 247, 0.1);
-  color: #e9d5ff;                  /* brand-200 */
+  border-color: var(--color-brand-400);
+  background: color-mix(in srgb, var(--color-brand-400) 10%, transparent);
+  color: var(--text-color-brand-200);
 }
 .note-content a.note-image-ref::before,
 .note-preview a.note-image-ref::before { content: '🖼'; font-size: 0.9em; }
@@ -207,7 +368,7 @@ a.note-page-ref:hover { text-decoration: underline; }
 .note-content h1, .note-preview h1,
 .note-content h2, .note-preview h2,
 .note-content h3, .note-preview h3 {
-  color: #e4e4e7; /* zinc-200 */
+  color: var(--text-color-zinc-200);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -219,22 +380,22 @@ a.note-page-ref:hover { text-decoration: underline; }
 .note-content li, .note-preview li { margin: 0.15em 0; }
 .note-content ul, .note-preview ul { list-style-type: disc; }
 .note-content ol, .note-preview ol { list-style-type: decimal; }
-.note-content strong, .note-preview strong { color: #f4f4f5; font-weight: 600; }
-.note-content em, .note-preview em { font-style: italic; color: #d4d4d8; }
+.note-content strong, .note-preview strong { color: var(--text-color-zinc-100); font-weight: 600; }
+.note-content em, .note-preview em { font-style: italic; color: var(--text-color-zinc-300); }
 .note-content blockquote, .note-preview blockquote {
-  border-left: 3px solid #52525b; /* zinc-600 */
+  border-left: 3px solid var(--border-color-zinc-600);
   padding-left: 0.75em;
-  color: #a1a1aa; /* zinc-400 */
+  color: var(--text-color-zinc-400);
 }
 .note-content code, .note-preview code {
-  background: #27272a; /* zinc-800 */
+  background: var(--color-zinc-800);
   border-radius: 3px;
   padding: 0.1em 0.3em;
   font-size: 0.85em;
-  color: #c084fc; /* brand-300 */
+  color: var(--text-color-brand-300);
 }
 .note-content pre, .note-preview pre {
-  background: #18181b; /* zinc-900 */
+  background: var(--color-zinc-900);
   border-radius: 6px;
   padding: 0.75em 1em;
   overflow-x: auto;
@@ -243,11 +404,11 @@ a.note-page-ref:hover { text-decoration: underline; }
   background: none;
   padding: 0;
   font-size: 0.82em;
-  color: #d4d4d8;
+  color: var(--text-color-zinc-300);
 }
 .note-content a:not(.note-ref):not(.note-person-ref),
 .note-preview a:not(.note-ref):not(.note-person-ref) {
-  color: #a855f7;
+  color: var(--color-link);
   text-decoration: underline;
 }
 
@@ -268,7 +429,7 @@ a.note-page-ref:hover { text-decoration: underline; }
 .note-content h3 { margin: 1.8em 0 0.6em; }
 .note-content hr {
   border: 0;
-  border-top: 1px solid #3f3f46; /* zinc-700 */
+  border-top: 1px solid var(--border-color-zinc-700);
   margin: 1.8em 0;
 }
 /* Edges belong to the container's own padding. Specificity puts these above the

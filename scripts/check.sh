@@ -14,12 +14,15 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 EXTS=${EXTS-""}                         # file extensions to format, space separated
 FORMAT_CHECK=${FORMAT_CHECK-""} # gets the files as arguments, fails if unformatted
 FORMAT_FIX=${FORMAT_FIX-""}       # gets the files as arguments, formats them
-# No formatter and no test suite in this repo. "Lint" is the two real gates:
-# the frontend type check + build, and a byte-compile of the backend. compileall does
-# not import anything, so it cannot boot the app against projects/ (see CLAUDE.md).
-PY=$( [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3 )
-LINT=${LINT-"(cd frontend && npm run build --silent) && $PY -m compileall -q backend launcher.py"}
-TEST=${TEST-""}
+# No formatter in this repo. "Lint" is the frontend type check + build, and a byte-compile
+# of the backend and the hub. The tests import the backend, which opens and migrates the active project
+# under its app dir, so they always get a scratch one, never projects/ (see CLAUDE.md).
+PY=python3
+for p in "$HOME/.venvs/mnemosyne/bin/python" .venv/bin/python; do [ -x "$p" ] && PY=$p; done
+SCRATCH=$(mktemp -d) || exit 1
+trap 'rm -rf "$SCRATCH"' EXIT
+LINT=${LINT-"(cd frontend && npm run build --silent) && $PY -m compileall -q backend hub launcher.py tests"}
+TEST=${TEST-"MNEMOSYNE_APP_DIR='$SCRATCH' $PY -m unittest discover -s tests"}
 TEST_ARGS_NOT_MACOS=${TEST_ARGS_NOT_MACOS-""}   # extra test arguments off macOS, e.g. --exclude-tags golden
 # ---
 
@@ -74,16 +77,23 @@ elif [ $STAGED -eq 0 ] && [ -n "$FORMAT_FIX" ]; then
   out=$(run_with_files "$FORMAT_FIX" "${files[@]}" 2>&1) || { echo "$out" | tail -15; fail=1; }
 fi
 
+# The tests need nothing the build makes, so they run while it does.
+extra=""
+if [ "$(uname -s)" != "Darwin" ] && [ -n "$TEST_ARGS_NOT_MACOS" ]; then extra=" $TEST_ARGS_NOT_MACOS"; fi
+tests_pid=""
+if [ -n "$TEST" ]; then
+  bash -c "$TEST$extra" > "$SCRATCH/tests.log" 2>&1 &
+  tests_pid=$!
+fi
+
 if [ -n "$LINT" ]; then
   echo "== Lint"
   out=$(bash -c "$LINT" 2>&1) || { echo "$out" | tail -25; echo "ERROR: lint"; fail=1; }
 fi
 
 if [ -n "$TEST" ]; then
-  extra=""
-  if [ "$(uname -s)" != "Darwin" ] && [ -n "$TEST_ARGS_NOT_MACOS" ]; then extra=" $TEST_ARGS_NOT_MACOS"; fi
   echo "== Tests${extra:+ (not macOS:$extra)}"
-  out=$(bash -c "$TEST$extra" 2>&1) || { echo "$out" | tail -30; echo "ERROR: tests"; fail=1; }
+  wait "$tests_pid" || { tail -30 "$SCRATCH/tests.log"; echo "ERROR: tests"; fail=1; }
 else
   echo "== Tests: none configured"
 fi

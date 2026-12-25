@@ -1,0 +1,44 @@
+/* The frame of the hub and what lies over its pages, for the hub itself (hub.css) and for the
+   mock-up (frontend/mockup). Colours, fonts and radii are the tokens of the styles. */
+
+/* The design has the size of its frame, not of the window: `wide:` instead of `md:` and `lg:`. */
+@custom-variant wide (&:where([data-size="wide"], [data-size="wide"] *));
+
+[data-size="phone"] { --spacing-control: 2.8rem; --spacing-control-sm: 2.6rem; }
+
+/* ── Sheet ────────────────────────────────────────────────────────────────────────── */
+.sheet, .sheet-side, .sheet-dialog { position: absolute; z-index: 30; }
+.sheet { left: 0; right: 0; bottom: 0; height: calc(100% - var(--safe-top) - 1.25rem); border-radius: 18px 18px 0 0; border-top: 1px solid var(--color-line);
+  /* The second one is seen below the last line, when the sheet is pulled a little too far up. */
+  box-shadow: 0 -8px 30px rgb(0 0 0 / 0.22), 0 6rem 0 var(--color-sheet); transform: translateY(0); transition: transform 240ms cubic-bezier(.2, .8, .2, 1); animation: hub-up 240ms cubic-bezier(.2, .8, .2, 1); }
+.sheet[style*="--peek"] { transform: translateY(calc(100% - var(--peek))); }
+.sheet-pull { touch-action: none; cursor: grab; }
+.sheet-body { padding-bottom: var(--safe-bottom); }
+.sheet:not([data-full]) .sheet-body { touch-action: none; }
+.sheet-side { top: 0; right: 0; bottom: 0; width: 24rem; border-left: 1px solid var(--color-line); animation: hub-side 200ms ease-out; }
+.sheet-scrim { position: absolute; inset: 0; z-index: 40; background: var(--scrim); animation: hub-in 160ms ease-out; }
+.sheet-dialog { left: 50%; top: 50%; width: min(36rem, 100% - 4rem); max-height: calc(100% - 4rem); translate: -50% -50%; border: 1px solid var(--color-line); border-radius: var(--radius-2xl); box-shadow: var(--shadow-2xl); }
+
+/* ── The arrangement of Alap, which the real hub has in every style ─────────────────
+   `data-arrangement` stands on the frame; the mock-up still has two others of its own. */
+[data-arrangement="base"][data-size="phone"] { --text-xs: 0.85rem; --text-sm: 0.95rem; }
+/* Smaller than 16 px, and an iPhone enlarges the page when the field is touched. */
+[data-arrangement="base"][data-size="phone"] :is(input, textarea, select) { font-size: 1rem; }
+
+/* Faces are prints here, not badges. */
+[data-arrangement="base"] .person-face { border-radius: var(--radius-md); width: 3.5rem; height: 3.5rem; }
+[data-arrangement="base"] .sheet { border-radius: 12px 12px 0 0; border-top: 0; overflow: clip; }
+[data-arrangement="base"] .sheet-side { border-left: 0; width: 25rem; }
+
+/* A person's sheet begins with the portrait itself, so the handle lies on it. */
+[data-arrangement="base"] .sheet:has(.person-head) > .sheet-pull:first-child { position: absolute; inset: 0 0 auto; z-index: 5; }
+
+/* Over the title, so that it never lies on the first thing of a list. */
+[data-arrangement="base"] .toasts { top: calc(0.5rem + var(--safe-top)); }
+
+.word-mark { font-weight: 700; }
+.bust { background: currentColor; mask: url("../../public/logo-mask.svg") center / contain no-repeat; }
+
+@keyframes hub-in { from { opacity: 0 } }
+@keyframes hub-up { from { transform: translateY(100%) } }
+@keyframes hub-side { from { transform: translateX(2rem); opacity: 0 } }
