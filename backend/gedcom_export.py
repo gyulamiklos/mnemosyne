@@ -14,10 +14,13 @@ import io
 import json
 import re
 import sqlite3
+import tempfile
 import zipfile
 from datetime import date
 from pathlib import Path
 from typing import Optional
+
+from . import export_utils
 
 
 def _sha256_file(path: Path) -> str | None:
@@ -205,8 +208,23 @@ def build_gedcom_zip(
         'none'    – no photos exported
         'primary' – one thumbnail photo per person
         'all'     – every photo in which the person appears (cluster-based)
-    """
 
+    Reads a copy that has been through the same privacy filter as the ZIP
+    export, so the queries below never meet a private row.
+    """
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        filtered = Path(tmpdir) / "filtered.db"
+        export_utils.private_copy(db_path, filtered)
+        return _build_gedcom_zip(
+            filtered, docs_dir, photo_mode, include_documents, include_events,
+            include_sources, include_notes,
+        )
+
+
+def _build_gedcom_zip(
+    db_path: Path, docs_dir: Path, photo_mode: str, include_documents: bool,
+    include_events: bool, include_sources: bool, include_notes: bool,
+) -> io.BytesIO:
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     try:
@@ -269,6 +287,7 @@ def build_gedcom_zip(
             """).fetchall()
             for row in rows:
                 photos_by_person.setdefault(row['pid'], []).append(dict(row))
+        text_bodies = export_utils.text_document_bodies(conn, docs_dir) if include_documents else {}
     finally:
         conn.close()
 
@@ -341,6 +360,14 @@ def build_gedcom_zip(
     for p in persons:
         pid = p['id']
         lines.append(f"0 @I{pid}@ INDI")
+        if p['is_placeholder']:
+            # A private person others are related through: no name and no sex,
+            # not even the one their place in a family would suggest.
+            for fid in person_fams.get(pid, []):
+                lines.append(f"1 FAMS @F{fid}@")
+            for fid in person_famc.get(pid, []):
+                lines.append(f"1 FAMC @F{fid}@")
+            continue
 
         # NAME
         given = ' '.join(filter(None, [p['first_name'], p['middle_name']])).strip()
@@ -553,7 +580,11 @@ def build_gedcom_zip(
                 if doc_file.exists():
                     orig = doc['filename'] or 'file'
                     safe_orig = re.sub(r'[^\w.\-]', '_', orig)
-                    zf.write(str(doc_file), f"media/doc_{doc['id']}_{safe_orig}")
+                    arc_name = f"media/doc_{doc['id']}_{safe_orig}"
+                    if doc['stored_name'] in text_bodies:
+                        zf.writestr(arc_name, text_bodies[doc['stored_name']])
+                    else:
+                        zf.write(str(doc_file), arc_name)
                 for ef in extra_files_by_doc.get(doc['id'], []):
                     ef_file = docs_dir / ef['stored_name']
                     if ef_file.exists():

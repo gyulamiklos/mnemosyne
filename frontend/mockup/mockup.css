@@ -1,0 +1,35 @@
+/* The clickable mock-up of the shared hub (docs/specs/2026-12-24-looks.md). Never shipped.
+   Colours, fonts and radii are the tokens of the looks; here is only what the parts need to work. */
+@import "tailwindcss";
+@import "../src/index.css";
+@import "../src/hub/frame.css";
+@import "../src/hub/pieces.css";
+@import "./looks/base/base.css";
+@import "./looks/album/album.css";
+@import "./looks/branches/branches.css";
+@source "./";
+
+html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
+
+/* ── The frame and the bar around it, which is not part of any design ───────────── */
+.mock { display: flex; flex-direction: column; height: 100dvh; background: #3a3d42; }
+/* `clip` and not `hidden`: a focused field would scroll what is hidden into view, and the design with it. */
+.mock-frame { position: relative; flex: 1; min-height: 0; overflow: clip; background: var(--color-page); color: var(--color-ink); isolation: isolate;
+  --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
+.mock-frame.as-phone { flex: none; width: 390px; height: min(844px, 100dvh - 4.5rem); margin: auto; border-radius: 40px; box-shadow: 0 0 0 9px #17181a, 0 0 0 10px #6b7076;
+  --safe-top: 20px; --safe-bottom: 22px; }
+.mock-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 4px 12px; background: #23262a; color: #e4e7ea; font: 500 13px/1.3 system-ui, sans-serif; border-bottom: 2px dashed #7d858d; }
+.mock-bar button { min-height: 26px; padding: 0 9px; border-radius: 4px; color: inherit; cursor: pointer; }
+.mock-bar button:hover { background: #3a3f45; }
+.mock-bar button[aria-pressed="true"] { background: #e4e7ea; color: #16181a; }
+.mock-bar :focus-visible { outline: 2px solid #ffd84d; outline-offset: 1px; }
+/* Over the rule that makes fields white by daylight. */
+.mock .mock-bar select { min-height: 26px; padding: 0 4px; border-radius: 4px; background: #3a3f45 !important; color: inherit; }
+.mock-bar .label { margin-right: 4px; color: #aab1b8; }
+.mock-bar.narrow { padding: max(0px, env(safe-area-inset-top)) 8px 0; gap: 0 8px; }
+.mock-bar.narrow button, .mock-bar.narrow select { min-height: 44px; min-width: 44px; }
+.mock-bar.narrow .toggle { min-height: 30px; flex: 1; text-align: left; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mock *, .mock *::before { animation: none !important; transition: none !important; }
+}

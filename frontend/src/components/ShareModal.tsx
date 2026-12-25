@@ -1,31 +1,34 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, downloadViaBrowser } from '../api'
-import { useT, useSettings, useDateLocale, formatPartialDate } from '../SettingsContext'
+import { displayPersonName, useT, useSettings, useDateLocale, formatPartialDate } from '../SettingsContext'
 import { useFamilyContext } from '../familyContext'
-import { PersonFilterCombobox } from './PersonSelect'
+import { PersonFilterCombobox, PersonMultiSelect } from './PersonSelect'
+import PhotoPicker from './PhotoPicker'
+import ShareReview from './ShareReview'
 import { useBackdropClose } from '../modalBackdrop'
-import { plainMentions } from '../markdown'
+import { useRecordOptions, type RecordKind } from '../shareRecords'
 import type {
   PersonFull, Relation, ShareProfile, ShareRule, ShareRules, ShareOptions,
   SharePreview, LivingPolicy, ShareContentKind, PhotoKinship,
-  PersonDocument, PersonEvent,
 } from '../types'
 
 // Which rules take which fields. The backend is the authority on the shape
 // (`backend/share_filter.py`); this table only decides what the editor draws,
 // so a rule gaining a parameter means adding it in both places.
 const RULE_FIELDS: Record<ShareRule['rule'], {
-  person?: boolean; generations?: boolean; steps?: boolean; text?: boolean
+  person?: boolean; people?: boolean; generations?: boolean; steps?: boolean; text?: boolean
   /** The rule names records of this kind rather than people. */
-  records?: 'documents' | 'events'
+  records?: RecordKind | 'images'
 }> = {
   everyone:         {},
-  persons:          {},
+  persons:          { people: true },
   only_person:      { person: true },
   surname:          { text: true },
   documents:        { records: 'documents' },
   events:           { records: 'events' },
+  images:           { records: 'images' },
+  notes:            { records: 'notes' },
   family_group_of:  { person: true },
   ancestors_of:     { person: true, generations: true },
   descendants_of:   { person: true, generations: true },
@@ -35,11 +38,14 @@ const RULE_FIELDS: Record<ShareRule['rule'], {
 
 const RULE_ORDER: ShareRule['rule'][] = [
   'common_line_with', 'descendants_of', 'ancestors_of', 'relatives_of',
-  'family_group_of', 'only_person', 'surname', 'everyone',
+  'family_group_of', 'only_person', 'persons', 'surname', 'everyone',
   // Rules that name records instead of people. Last, because everything else
   // in a profile is expressed through the tree and these are the exception.
-  'documents', 'events',
+  'images', 'documents', 'events', 'notes',
 ]
+
+// A note is nothing without the person it is about, so it cannot be brought along.
+const EXCLUDE_ONLY: ShareRule['rule'][] = ['notes']
 
 const CONTENT_KINDS: ShareContentKind[] = ['documents', 'images', 'notes', 'events']
 
@@ -60,7 +66,7 @@ const emptyRules = (): ShareRules => ({
   closure: { spouses: true, parents_of_included: false },
 })
 
-const defaultOptions = (): ShareOptions => ({
+export const defaultOptions = (): ShareOptions => ({
   living_policy: 'redact',
   lifespan_years: 100,
   include_notes: true,
@@ -108,58 +114,23 @@ function CountPill({ n, label, tone = 'default' }: {
   return (
     <span className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] ${colour}`}>
       <span className="tabular-nums font-medium">{n}</span>
-      <span className="opacity-70">{label}</span>
+      <span>{label}</span>
     </span>
   )
 }
 
 // ── Record picker ─────────────────────────────────────────────────────────────
 
-/** The list a document or event rule picks from, loaded only when one exists. */
-function useRecordOptions(kind: 'documents' | 'events' | undefined) {
-  const docs = useQuery({
-    queryKey: ['docs-all'], queryFn: api.documents.listAll,
-    enabled: kind === 'documents',
-  })
-  const events = useQuery({
-    queryKey: ['events'], queryFn: () => api.events.list(),
-    enabled: kind === 'events',
-  })
-  if (kind === 'documents') {
-    return {
-      loading: docs.isLoading,
-      rows: (docs.data ?? []).map((d: PersonDocument) => ({
-        id: d.id,
-        // A stored title holds mention markup, so it is never printed raw.
-        label: plainMentions(d.title || '') || d.filename,
-        hint: [d.doc_type, d.date || (d.year ? String(d.year) : '')]
-          .filter(Boolean).join(' · '),
-      })),
-    }
-  }
-  if (kind === 'events') {
-    return {
-      loading: events.isLoading,
-      rows: (events.data ?? []).map((e: PersonEvent) => ({
-        id: e.id,
-        label: plainMentions(e.title || ''),
-        hint: [e.event_type, e.date || (e.year ? String(e.year) : ''), e.place]
-          .filter(Boolean).join(' · '),
-      })),
-    }
-  }
-  return { loading: false, rows: [] as { id: number; label: string; hint: string }[] }
-}
-
-function RecordPicker({ kind, ids, onChange }: {
-  kind: 'documents' | 'events'
+function RecordPicker({ kind, ids, persons, onChange }: {
+  kind: RecordKind
+  persons: PersonFull[]
   ids: number[]
   onChange: (ids: number[]) => void
 }) {
   const t = useT()
   const [open, setOpen] = useState(ids.length === 0)
   const [search, setSearch] = useState('')
-  const { loading, rows } = useRecordOptions(kind)
+  const { loading, rows } = useRecordOptions(kind, persons)
   const chosen = new Set(ids)
 
   const shown = search.trim()
@@ -229,8 +200,9 @@ function RecordPicker({ kind, ids, onChange }: {
 
 // ── Rule row ──────────────────────────────────────────────────────────────────
 
-function RuleRow({ rule, persons, familyMap, onChange, onRemove }: {
+function RuleRow({ rule, persons, familyMap, excluding = false, onChange, onRemove }: {
   rule: ShareRule
+  excluding?: boolean
   persons: PersonFull[]
   familyMap: ReturnType<typeof useFamilyContext>
   onChange: (r: ShareRule) => void
@@ -247,7 +219,7 @@ function RuleRow({ rule, persons, familyMap, onChange, onRemove }: {
           onChange={e => onChange({ rule: e.target.value as ShareRule['rule'], person_id: null })}
           className="bg-zinc-800 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-brand-400"
         >
-          {RULE_ORDER.map(r => (
+          {RULE_ORDER.filter(r => excluding || !EXCLUDE_ONLY.includes(r)).map(r => (
             <option key={r} value={r}>{t(`share.rule.${r}`)}</option>
           ))}
         </select>
@@ -265,9 +237,31 @@ function RuleRow({ rule, persons, familyMap, onChange, onRemove }: {
         </Field>
       )}
 
-      {fields.records && (
+      {fields.people && (
+        <div className="w-full">
+          <PersonMultiSelect
+            persons={persons} familyMap={familyMap}
+            selectedIds={new Set(rule.ids ?? [])}
+            onToggle={id => {
+              const ids = rule.ids ?? []
+              onChange({ ...rule, ids: ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id] })
+            }}
+          />
+        </div>
+      )}
+
+      {fields.records === 'images' && (
+        <PhotoPicker
+          ids={rule.ids ?? []} persons={persons} familyMap={familyMap}
+          onChange={next => onChange({ ...rule, ids: next })}
+        />
+      )}
+
+      {fields.records && fields.records !== 'images' && (
         <RecordPicker
+          key={fields.records}
           kind={fields.records}
+          persons={persons}
           ids={rule.ids ?? []}
           onChange={next => onChange({ ...rule, ids: next })}
         />
@@ -354,7 +348,7 @@ function ExcludeRow({ rule, persons, familyMap, onChange, onRemove }: {
   return (
     <div className="flex flex-col gap-2">
       <RuleRow
-        rule={rule} persons={persons} familyMap={familyMap}
+        rule={rule} persons={persons} familyMap={familyMap} excluding
         onChange={r => onChange({ ...r, content: kinds })}
         onRemove={onRemove}
       />
@@ -382,7 +376,7 @@ function ExcludeRow({ rule, persons, familyMap, onChange, onRemove }: {
           )
         })}
         {kinds.length === 0 && (
-          <span className="text-[11px] text-amber-400/80">{t('share.stripNothing')}</span>
+          <span className="text-[11px] text-amber-400">{t('share.stripNothing')}</span>
         )}
       </div>
       )}
@@ -392,20 +386,27 @@ function ExcludeRow({ rule, persons, familyMap, onChange, onRemove }: {
 
 // ── Editor ────────────────────────────────────────────────────────────────────
 
-function ProfileEditor({ profile, persons, familyMap, onSaved, onCancel, onPreviewOnTree }: {
+export function ProfileEditor({ profile, persons, familyMap, newOptions, autoName, onSaved, onCancel, onPreviewOnTree }: {
   profile: ShareProfile | null
   persons: PersonFull[]
   familyMap: ReturnType<typeof useFamilyContext>
-  onSaved: (p: ShareProfile) => void
+  /** What a new profile starts with where that differs from an archive. */
+  newOptions?: Partial<ShareOptions>
+  /** It is not asked for a name and gets this one, or one after its first rule. The way on is the review. */
+  autoName?: string
+  /** `review` when the user asked to go on to the review. */
+  onSaved: (p: ShareProfile, review: boolean) => void
   onCancel: () => void
   onPreviewOnTree?: (ids: number[], label: string) => void
 }) {
   const t = useT()
   const qc = useQueryClient()
 
-  const [name, setName] = useState(profile?.name ?? '')
+  const { nameOrder } = useSettings()
+  const [typed, setName] = useState(profile?.name ?? '')
   const [rules, setRules] = useState<ShareRules>(profile?.rules ?? emptyRules())
-  const [options, setOptions] = useState<ShareOptions>({ ...defaultOptions(), ...(profile?.options ?? {}) })
+  const name = autoName == null ? typed : nameOfRules()
+  const [options, setOptions] = useState<ShareOptions>({ ...defaultOptions(), ...(profile ? profile.options : newOptions) })
   const [preview, setPreview] = useState<SharePreview | null>(null)
   const [previewing, setPreviewing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -426,22 +427,28 @@ function ProfileEditor({ profile, persons, familyMap, onSaved, onCancel, onPrevi
     let cancelled = false
     setPreviewing(true)
     const id = window.setTimeout(() => {
-      api.share.preview(rules, policy, options.lifespan_years ?? 100, kinship)
+      api.share.preview(rules, policy, options.lifespan_years ?? 100, kinship, options)
         .then(r => { if (!cancelled) { setPreview(r); setError(null) } })
         .catch(e => { if (!cancelled) setError(String(e.message ?? e)) })
         .finally(() => { if (!cancelled) setPreviewing(false) })
     }, 350)
     return () => { cancelled = true; window.clearTimeout(id) }
-  }, [rules, policy, options.lifespan_years, JSON.stringify(kinship)])
+  }, [rules, policy, JSON.stringify(options), JSON.stringify(kinship)])
 
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (_review: boolean) => {
       const body = { name: name.trim() || t('share.untitled'), rules, options }
       return profile ? api.share.update(profile.id, body) : api.share.create(body)
     },
-    onSuccess: p => { qc.invalidateQueries({ queryKey: ['share-profiles'] }); onSaved(p) },
+    onSuccess: (p, review) => { qc.invalidateQueries({ queryKey: ['share-profiles'] }); onSaved(p, review) },
     onError: e => setError(String((e as Error).message)),
   })
+
+  function nameOfRules(): string {
+    const rule = rules.include?.[0], who = rule && persons.find(p => p.id === rule.person_id)
+    if (!rule || !who && !rule.value) return autoName!
+    return `${t(`share.rule.${rule.rule}`)}: ${who ? displayPersonName(who, nameOrder) : rule.value}`
+  }
 
   function patchRules(next: Partial<ShareRules>) { setRules(r => ({ ...r, ...next })) }
 
@@ -465,13 +472,15 @@ function ProfileEditor({ profile, persons, familyMap, onSaved, onCancel, onPrevi
   const counts = preview?.counts
   return (
     <div className="flex flex-col gap-4 overflow-y-auto pr-1">
-      <Field label={t('share.name')}>
-        <input
-          value={name} onChange={e => setName(e.target.value)}
-          placeholder={t('share.namePlaceholder')}
-          className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400"
-        />
-      </Field>
+      {autoName == null && (
+        <Field label={t('share.name')}>
+          <input
+            value={typed} onChange={e => setName(e.target.value)}
+            placeholder={t('share.namePlaceholder')}
+            className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400"
+          />
+        </Field>
+      )}
 
       {/* ── who is included ── */}
       <section className="flex flex-col gap-2">
@@ -618,7 +627,7 @@ function ProfileEditor({ profile, persons, familyMap, onSaved, onCancel, onPrevi
               />
             )}
             {kinship && kinship.person_id == null && (
-              <p className="text-[11px] text-amber-400/80">{t('share.photoScopeNoPerson')}</p>
+              <p className="text-[11px] text-amber-400">{t('share.photoScopeNoPerson')}</p>
             )}
           </div>
         )}
@@ -644,7 +653,7 @@ function ProfileEditor({ profile, persons, familyMap, onSaved, onCancel, onPrevi
           </div>
         )}
         {counts?.persons === 0 && (
-          <p className="text-[11px] text-amber-400/90">{t('share.selectsNobody')}</p>
+          <p className="text-[11px] text-amber-400">{t('share.selectsNobody')}</p>
         )}
         {preview?.photo_person_ids && (
           <p className="text-[11px] text-zinc-500 leading-snug">
@@ -678,12 +687,19 @@ function ProfileEditor({ profile, persons, familyMap, onSaved, onCancel, onPrevi
           className="px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-200 transition-colors">
           {t('common.cancel')}
         </button>
-        <button
-          onClick={() => save.mutate()}
+        {autoName == null && <button
+          onClick={() => save.mutate(false)}
           disabled={save.isPending || !name.trim()}
+          className="px-3 py-1.5 text-xs text-zinc-300 hover:text-zinc-100 border border-zinc-700 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          {t('common.save')}
+        </button>}
+        <button
+          onClick={() => save.mutate(true)}
+          disabled={save.isPending || !name.trim() || autoName != null && (previewing || !counts?.persons)}
           className="px-4 py-1.5 text-xs font-medium rounded-lg bg-brand-500 hover:bg-brand-400 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
         >
-          {save.isPending ? t('common.saving') : t('common.save')}
+          {save.isPending ? t('common.saving') : t(autoName == null ? 'share.saveAndReview' : 'hubTab.lookThrough')}
         </button>
       </div>
     </div>
@@ -711,6 +727,7 @@ export default function ShareModal({ persons, relations, onClose, onPreviewOnTre
   })
 
   const [editing, setEditing] = useState<ShareProfile | null | 'new'>(null)
+  const [reviewing, setReviewing] = useState<ShareProfile | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null)
 
   const del = useMutation({
@@ -734,8 +751,8 @@ export default function ShareModal({ persons, relations, onClose, onPreviewOnTre
       >
         <header className="flex items-start justify-between gap-4 px-5 py-4 border-b border-zinc-800">
           <div>
-            <h3 className="text-sm font-semibold text-zinc-100">{t('share.title')}</h3>
-            <p className="text-[11px] text-zinc-500 mt-0.5 max-w-lg leading-snug">{t('share.intro')}</p>
+            <h3 className="text-sm font-semibold text-zinc-100">{reviewing ? t('review.title', { name: reviewing.name }) : t('share.title')}</h3>
+            {!reviewing && <p className="text-[11px] text-zinc-500 mt-0.5 max-w-lg leading-snug">{t('share.intro')}</p>}
           </div>
           <button onClick={onClose} className="text-zinc-500 hover:text-zinc-300 transition-colors">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -745,12 +762,23 @@ export default function ShareModal({ persons, relations, onClose, onPreviewOnTre
         </header>
 
         <div className="px-5 py-4 overflow-y-auto flex-1">
-          {editing !== null ? (
+          {reviewing ? (
+            <ShareReview
+              key={reviewing.id}
+              profile={reviewing} persons={persons} familyMap={familyMap}
+              actionLabel={t('share.download')}
+              onAction={p => {
+                downloadViaBrowser(api.share.exportUrl(p.id))
+                setReviewing(null)
+              }}
+              onBack={() => setReviewing(null)}
+            />
+          ) : editing !== null ? (
             <ProfileEditor
               profile={editing === 'new' ? null : editing}
               persons={persons}
               familyMap={familyMap}
-              onSaved={() => setEditing(null)}
+              onSaved={(p, review) => { setEditing(null); if (review) setReviewing(p) }}
               onCancel={() => setEditing(null)}
               onPreviewOnTree={onPreviewOnTree && ((ids, label) => {
                 onPreviewOnTree(ids, label)
@@ -801,7 +829,7 @@ export default function ShareModal({ persons, relations, onClose, onPreviewOnTre
                           className="px-2.5 py-1.5 text-[11px] text-zinc-300 hover:text-zinc-100 rounded-lg hover:bg-zinc-800 transition-colors">
                           {t('common.edit')}
                         </button>
-                        <button onClick={() => downloadViaBrowser(api.share.exportUrl(p.id))}
+                        <button onClick={() => setReviewing(p)}
                           className="px-3 py-1.5 text-[11px] font-medium rounded-lg bg-brand-500 hover:bg-brand-400 text-white transition-colors">
                           {t('share.export')}
                         </button>

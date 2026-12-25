@@ -1,0 +1,101 @@
+/* The tree, one photo and a portrait, for the hub itself (hub.css) and for the mock-up (frontend/mockup). */
+
+/* ── Tree ─────────────────────────────────────────────────────────────────────────── */
+.tree-stage { position: absolute; inset: 0; overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.tree-stage[data-moving] { cursor: grabbing; }
+.tree-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.tree-lines { position: absolute; left: 0; top: 0; overflow: visible; animation: hub-in 220ms ease-out; }
+.tree-node { position: absolute; left: 0; top: 0; transition: transform 220ms cubic-bezier(.2, .8, .2, 1); animation: hub-in 220ms ease-out; }
+/* What is seen is small, what the finger may hit is 44 px. */
+.tree-handle { position: absolute; display: grid; place-items: center; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; }
+
+/* Buttons that float over the tree let it be moved between them. */
+.tree-tools { pointer-events: none; }
+.tree-tools > :is(button, a, div), .tree-tools > div > button { pointer-events: auto; }
+.tree-tools > div:not(.tree-strip):has(> button) { pointer-events: none; }
+
+/* ── One photo ────────────────────────────────────────────────────────────────────── */
+.photo-stage { position: absolute; inset: 0; z-index: 50; overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--color-ink);
+  background: rgb(8 7 10 / calc(1 - var(--pulled, 0) * 0.7)); animation: hub-in 160ms ease-out; }
+.photo-stage[data-zoomed] { cursor: grab; }
+.photo-track { position: absolute; inset: 0; transition: transform 240ms cubic-bezier(.2, .8, .2, 1); }
+.photo-slide { position: absolute; top: 0; display: grid; place-items: center; }
+.photo-face { position: absolute; }
+
+.portrait { container-type: size; }
+.portrait-square { position: absolute; left: 50%; top: 50%; width: 100cqmax; height: 100cqmax; translate: -50% -50%; }
+
+/* ── Buttons beside each other ────────────────────────────────────────────────────── */
+/* They fit whatever is written on them: what has no room goes to the next line, and only a button
+   that is longer than a whole line breaks its words. `flex-1` on them shares the line equally. */
+.buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.buttons > :is(a, button) { flex-shrink: 1; min-width: fit-content; max-width: 100%; height: auto; min-height: var(--spacing-control); padding-block: 0.25rem; line-height: 1.25; text-align: center; white-space: normal; }
+.buttons > .h-control-sm { min-height: var(--spacing-control-sm); }
+
+/* ── A story ──────────────────────────────────────────────────────────────────────── */
+.story-text > * + * { margin-top: 0.6em; }
+/* The room above and below is for the finger; the lines stay where they are. */
+.story-text a { padding-block: 0.75rem; color: var(--color-link); text-decoration: underline; text-underline-offset: 0.2em; }
+.story-text ul { list-style: disc; padding-left: 1.3em; }
+.story-text strong { font-weight: 600; }
+
+/* ── The tree: prints on a table ─────────────────────────────────────────── */
+.print { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border-radius: var(--radius-lg); background: var(--print, var(--color-raised)); box-shadow: var(--print-shadow, none); text-align: left; transition: box-shadow 120ms; }
+.print-face { flex: 1; min-height: 0; width: 100%; }
+.print-text { flex: none; height: 51px; padding: 4px 6px 0; }
+.print-name { display: block; overflow: hidden; font-weight: 600; font-size: 16px; line-height: 19px; letter-spacing: -0.01em; white-space: nowrap; text-overflow: ellipsis; }
+.print-years { display: block; color: var(--color-soft); font-size: 14px; line-height: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The person the tree starts from: the one print with a margin in the colour of the text, white among dark ones and dark among white ones. */
+.print[data-root] { background: var(--color-ink); color: var(--color-page); }
+.print[data-root] .print-years { color: color-mix(in oklab, var(--color-page) 78%, var(--color-ink)); }
+.print[data-root] .print-years svg { color: inherit; }
+.print[data-chosen] { box-shadow: 0 0 0 4px var(--border-color-brand-500); }
+button:hover > .print:not([data-chosen]) { box-shadow: 0 0 0 2px var(--color-edge); }
+[data-size="wide"] .print-text { height: 62px; padding: 5px 8px 0; }
+[data-size="wide"] .print-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* From afar the name grows and the years go. */
+[data-far] .print-text { padding: 5px 4px 0; }
+[data-far] .print-name { font-size: 21px; line-height: 24px; text-overflow: clip; text-align: center; letter-spacing: -0.02em; }
+[data-far] .print-years { display: none; }
+[data-size="wide"] [data-far] .print-name { font-size: 22px; }
+.branch-mark { display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 13px; background: var(--color-ink); color: var(--color-page); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* By daylight a dark disc would be the strongest thing on a face. */
+[data-mode="light"] .branch-mark { background: var(--color-sheet); color: var(--color-ink); box-shadow: 0 0 0 1.5px var(--color-edge); }
+.branch-mark[data-open], [data-mode="light"] .branch-mark[data-open] { min-width: 18px; width: 18px; height: 18px; padding: 0; background: var(--color-page); color: var(--color-soft); box-shadow: 0 0 0 1px var(--color-edge); }
+
+/* Where the size of the name is worked out from its length, it is as large as the card allows. */
+[data-far] .print-name[style*="--far"] { font-size: var(--far); line-height: 38px; }
+/* The tree may open a little smaller to show every generation (`home` in tree/camera.ts): still 44 px then. */
+.tree-readable .tree-handle { width: 54px; height: 54px; margin: -27px 0 0 -27px; }
+/* What closes a branch is not needed from afar, what opens one has to be hit all the same. */
+.tree-readable [data-far] .tree-handle[aria-expanded="true"] { display: none; }
+.tree-readable [data-far] .tree-handle { width: 62px; height: 62px; margin: -31px 0 0 -31px; }
+.tree-readable [data-far] .branch-mark { min-width: 36px; height: 36px; border-radius: 18px; font-size: 20px; }
+
+/* ── The whole tree in a strip ─────────────────────────────────────────────────────── */
+.tree-strip { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; background: var(--color-rail); cursor: ew-resize; }
+.tree-strip svg { display: block; fill: var(--color-soft); }
+.tree-strip text { fill: var(--color-ink); font-size: 13px; font-weight: 600; }
+.tree-strip-window { fill: color-mix(in oklab, var(--color-link) 20%, transparent); stroke: var(--color-link); stroke-width: 1.5; }
+.tree-strip-root { fill: var(--color-link); stroke: var(--color-rail); stroke-width: 1.5; }
+/* For the keyboard and for a screen reader; a finger is led by the strip itself. */
+.tree-strip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.tree-strip:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.tree-strip-lines { fill: none; stroke: color-mix(in oklab, var(--color-soft) 55%, transparent); stroke-width: 1; }
+
+/* ── What scrolls without showing it, and time at the side of a page (YearScale.tsx) ── */
+.strip { scrollbar-width: none; }
+.strip::-webkit-scrollbar { display: none; }
+
+.years { position: sticky; top: 0; flex: none; width: 48px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.years-line { position: absolute; inset: calc(10px + var(--safe-top)) 0 10px; touch-action: none; cursor: ns-resize; }
+.years-line > span { position: absolute; right: 8px; translate: 0 -50%; pointer-events: none; }
+.years-bar { height: 2px; border-radius: 1px; background: var(--color-edge); }
+.years-text, .years-now { font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.years-text { color: var(--color-soft); }
+.years-line > .years-now { right: 0; padding: 1px 8px 1px 5px; border-radius: var(--radius-md) 0 0 var(--radius-md); background: var(--color-action); color: var(--color-on-action); font-weight: 600; }
+/* Beside the thumb, which lies on the year itself. */
+.years-line > .years-held { right: 60px; padding: 0.5rem 1rem; border: 1px solid var(--color-edge); border-radius: var(--radius-lg); background: var(--color-popover); color: var(--color-ink); font-size: 1.35rem; font-weight: 600; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: var(--elevation-raised, none); }
+/* For the keyboard and for a screen reader; a finger is led by the line itself. */
+.years input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.years:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: -2px; }

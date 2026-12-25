@@ -1151,7 +1151,7 @@ function Lightbox({ src, alt, onClose }: { src: string; alt: string; onClose: ()
   const [actual, setActual] = useState(false)
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose() } }
     window.addEventListener('keydown', onKey)
     // The modal underneath scrolls otherwise, and the page is lost on close.
     const previous = document.body.style.overflow
@@ -1164,7 +1164,7 @@ function Lightbox({ src, alt, onClose }: { src: string; alt: string; onClose: ()
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-black/95 flex flex-col"
+      className="on-photo fixed inset-0 z-[60] bg-black/95 flex flex-col"
       {...backdrop}
     >
       <div className="shrink-0 flex items-center gap-3 px-5 py-3 text-xs text-zinc-400">

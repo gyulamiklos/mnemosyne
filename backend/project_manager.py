@@ -36,7 +36,9 @@ def _read_project_json(path: Path) -> dict:
     except UnicodeDecodeError:
         text = raw.decode("cp1252")
         path.write_text(json.dumps(json.loads(text), ensure_ascii=False), encoding="utf-8")
-    return json.loads(text)
+    # The folder is what opens a project and what `active_id` holds; a folder copied or renamed
+    # by hand still has the old id written in it.
+    return {**json.loads(text), "id": path.parent.name}
 
 
 class ProjectManager:
@@ -249,6 +251,14 @@ class ProjectManager:
         info["is_active"] = project_id == self._active_id
         return info
 
+    def seal(self):
+        """For the hub, which has the handlers but no open project: from now on every use of
+        this object raises, so a handler that forgot the request's project cannot answer from
+        the wrong database. There is no way back."""
+        self._engine.dispose()
+        self._ro_engine.dispose()
+        self.__class__ = SealedProjectManager
+
     # ── properties used by main.py and scanner ─────────────────────────────────
 
     def set_default_proband(self, project_id: str, person_id: int | None) -> dict:
@@ -310,6 +320,15 @@ class ProjectManager:
             yield db
         finally:
             db.close()
+
+
+class DesktopProjectUsed(RuntimeError):
+    pass
+
+
+class SealedProjectManager(ProjectManager):
+    def __getattribute__(self, name):
+        raise DesktopProjectUsed(f"the hub has no open project (asked for {name!r})")
 
 
 project_manager = ProjectManager()

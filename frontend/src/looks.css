@@ -1,0 +1,612 @@
+/* The styles, as values for the tokens of index.css, and the few rules that no token covers.
+
+   Two attributes of <html> choose (look.ts): `data-look` is the style, `data-mode` dark or light.
+     [data-look=x]                 the form: fonts, spacing, corners, photo rows
+     [data-look=x][data-mode=y]    the colours, one set of values for the two together
+   What neither names is Alap, dark: its colours are the first block here, its form is in index.css.
+   A rule that means light or dark asks for the mode, never for a look.
+
+   Colours are oklch(lightness chroma hue); scripts/contrast.py checks the pairs, and that fills and
+   borders fit sRGB: Chrome draws one that does not in a wrong colour along a round corner. */
+
+/* ── Alap, dark ─────────────────────────────────────────────────────────────────
+   .on-photo keeps this dark scope in every style and mode: a lightbox, or a label on a photograph.
+   Another style only changes its hue and its accent there. */
+:root, .on-photo {
+  /* Lightness of the state scales (red, amber, green …). fill = backgrounds; from 500 to 700 they
+     carry white text, from 800 they are tints. */
+  --fill-300: 0.82; --fill-400: 0.78; --fill-500: 0.55; --fill-600: 0.5; --fill-700: 0.45; --fill-800: 0.36;
+  --fill-900: 0.3; --fill-950: 0.25;
+  --text-100: 0.94; --text-200: 0.91; --text-300: 0.86; --text-400: 0.79; --text-500: 0.75;
+  --text-600: 0.73; --text-700: 0.72; --text-900: 0.72;
+  --line-400: 0.74; --line-500: 0.62; --line-600: 0.54; --line-700: 0.47; --line-800: 0.4; --line-900: 0.34;
+  --color-zinc-950: oklch(0.165 0.012 var(--dark-hue));
+  --color-zinc-900: oklch(0.205 0.014 var(--dark-hue)); --color-zinc-800: oklch(0.25 0.016 var(--dark-hue));
+  --color-zinc-700: oklch(0.31 0.018 var(--dark-hue)); --color-zinc-600: oklch(0.37 0.02 var(--dark-hue));
+  --color-zinc-500: oklch(0.46 0.02 var(--dark-hue)); --color-zinc-400: oklch(0.6 0.02 var(--dark-hue));
+  --text-color-zinc-100: oklch(0.955 0.006 var(--dark-hue));
+  --text-color-zinc-200: oklch(0.915 0.008 var(--dark-hue));
+  --text-color-zinc-300: oklch(0.86 0.01 var(--dark-hue));
+  --text-color-zinc-400: oklch(0.77 0.014 var(--dark-hue));
+  --text-color-zinc-500: oklch(0.73 0.014 var(--dark-hue));
+  --text-color-zinc-600: oklch(0.71 0.014 var(--dark-hue));
+  --text-color-zinc-700: oklch(0.7 0.014 var(--dark-hue));
+  --text-color-zinc-900: oklch(0.165 0.012 var(--dark-hue));
+  --border-color-zinc-900: oklch(0.25 0.016 var(--dark-hue));
+  --border-color-zinc-800: oklch(0.3 0.016 var(--dark-hue));
+  --border-color-zinc-700: oklch(0.37 0.02 var(--dark-hue));
+  --border-color-zinc-600: oklch(0.46 0.02 var(--dark-hue));
+  --border-color-zinc-500: oklch(0.58 0.02 var(--dark-hue));
+  --border-color-zinc-400: oklch(0.68 0.02 var(--dark-hue));
+  --border-color-zinc-300: oklch(0.8 0.01 var(--dark-hue));
+  --placeholder-color-zinc-500: oklch(0.71 0.014 var(--dark-hue));
+  --placeholder-color-zinc-600: oklch(0.71 0.014 var(--dark-hue));
+  --placeholder-color-zinc-700: oklch(0.71 0.014 var(--dark-hue));
+  --color-brand-300: oklch(0.84 0.09 300); --color-brand-400: oklch(0.585 0.19 300);
+  --color-brand-500: oklch(0.55 0.21 300); --color-brand-600: oklch(0.5 0.2 300);
+  --color-brand-700: oklch(0.4 0.14 300); --color-brand-800: oklch(0.34 0.1 300);
+  --color-brand-900: oklch(0.29 0.08 300); --color-brand-950: oklch(0.23 0.05 300);
+  --text-color-brand-100: oklch(0.95 0.03 300); --text-color-brand-200: oklch(0.9 0.06 300);
+  --text-color-brand-300: oklch(0.84 0.09 300); --text-color-brand-400: oklch(0.79 0.12 300);
+  --text-color-brand-500: oklch(0.77 0.12 300);
+  --border-color-brand-400: oklch(0.72 0.15 300); --border-color-brand-500: oklch(0.62 0.19 300);
+  --border-color-brand-600: oklch(0.5 0.15 300); --border-color-brand-700: oklch(0.44 0.12 300);
+  --border-color-brand-800: oklch(0.38 0.1 300);
+  --color-ink-strong: oklch(1 0 0); --color-veil: oklch(1 0 0); --color-focus: oklch(.79 .12 300);
+  --color-page: oklch(.165 .012 var(--dark-hue)); --color-rail: oklch(.185 .013 var(--dark-hue)); --color-sheet: oklch(.205 .014 var(--dark-hue));
+  --color-tile: oklch(.205 .014 var(--dark-hue)); --color-popover: oklch(.225 .015 var(--dark-hue));
+}
+
+/* ── The scales, from the lightness above or that of the mode ───────────────────── */
+:root, .on-photo {
+  --color-red-400: oklch(var(--fill-400) .128 27); --color-red-500: oklch(var(--fill-500) .19 27);
+  --color-red-600: oklch(var(--fill-600) .19 27); --color-red-700: oklch(var(--fill-700) .174 27);
+  --color-red-900: oklch(var(--fill-900) .041 27); --color-red-950: oklch(var(--fill-950) .025 27);
+  --text-color-red-100: oklch(var(--text-100) .13 27); --text-color-red-200: oklch(var(--text-200) .13 27);
+  --text-color-red-300: oklch(var(--text-300) .13 27); --text-color-red-400: oklch(var(--text-400) .13 27);
+  --border-color-red-500: oklch(var(--line-500) .1 27);
+  --border-color-red-700: oklch(var(--line-700) .1 27);
+  --border-color-red-800: oklch(var(--line-800) .088 27);
+  --border-color-red-900: oklch(var(--line-900) .062 27);
+  --color-rose-400: oklch(var(--fill-400) .13 12); --color-rose-500: oklch(var(--fill-500) .19 12);
+  --color-rose-950: oklch(var(--fill-950) .025 12); --text-color-rose-300: oklch(var(--text-300) .13 12);
+  --text-color-rose-400: oklch(var(--text-400) .13 12);
+  --text-color-rose-500: oklch(var(--text-500) .13 12);
+  --text-color-rose-600: oklch(var(--text-600) .13 12);
+  --border-color-rose-900: oklch(var(--line-900) .064 12);
+  --color-amber-400: oklch(var(--fill-400) .12 70); --color-amber-500: oklch(var(--fill-500) .116 70);
+  --color-amber-600: oklch(var(--fill-600) .102 70); --color-amber-700: oklch(var(--fill-700) .094 70);
+  --color-amber-800: oklch(var(--fill-800) .045 70); --color-amber-900: oklch(var(--fill-900) .045 70);
+  --color-amber-950: oklch(var(--fill-950) .037 70); --text-color-amber-100: oklch(var(--text-100) .11 70);
+  --text-color-amber-200: oklch(var(--text-200) .11 70);
+  --text-color-amber-300: oklch(var(--text-300) .11 70);
+  --text-color-amber-400: oklch(var(--text-400) .096 70);
+  --text-color-amber-500: oklch(var(--text-500) .11 70);
+  --text-color-amber-600: oklch(var(--text-600) .11 70);
+  --text-color-amber-700: oklch(var(--text-700) .11 70);
+  --text-color-amber-900: oklch(var(--text-900) .11 70);
+  --border-color-amber-400: oklch(var(--line-400) .1 70);
+  --border-color-amber-500: oklch(var(--line-500) .1 70);
+  --border-color-amber-600: oklch(var(--line-600) .1 70);
+  --border-color-amber-700: oklch(var(--line-700) .1 70);
+  --border-color-amber-800: oklch(var(--line-800) .09 70);
+  --border-color-amber-900: oklch(var(--line-900) .078 70);
+  --color-emerald-400: oklch(var(--fill-400) .11 162); --color-emerald-500: oklch(var(--fill-500) .11 162);
+  --color-emerald-600: oklch(var(--fill-600) .102 162); --color-emerald-900: oklch(var(--fill-900) .045 162);
+  --text-color-emerald-300: oklch(var(--text-300) .1 162);
+  --text-color-emerald-400: oklch(var(--text-400) .1 162);
+  --text-color-emerald-500: oklch(var(--text-500) .1 162);
+  --border-color-emerald-500: oklch(var(--line-500) .1 162);
+  --border-color-emerald-800: oklch(var(--line-800) .09 162);
+  --color-green-400: oklch(var(--fill-400) .13 150); --color-green-500: oklch(var(--fill-500) .13 150);
+  --color-green-600: oklch(var(--fill-600) .128 150); --color-green-900: oklch(var(--fill-900) .045 150);
+  --color-green-950: oklch(var(--fill-950) .045 150);
+  --text-color-green-300: oklch(var(--text-300) .11 150);
+  --text-color-green-400: oklch(var(--text-400) .11 150);
+  --border-color-green-700: oklch(var(--line-700) .1 150);
+  --border-color-green-800: oklch(var(--line-800) .1 150);
+  --color-sky-500: oklch(var(--fill-500) .11 235); --color-sky-600: oklch(var(--fill-600) .098 235);
+  --text-color-sky-200: oklch(var(--text-200) .09 235);
+  --text-color-sky-300: oklch(var(--text-300) .09 235);
+  --text-color-sky-400: oklch(var(--text-400) .09 235);
+  --text-color-sky-500: oklch(var(--text-500) .09 235);
+  --border-color-sky-500: oklch(var(--line-500) .1 235);
+  --color-blue-300: oklch(var(--fill-300) .09 258); --color-blue-400: oklch(var(--fill-400) .112 258);
+  --color-blue-500: oklch(var(--fill-500) .17 258); --color-blue-900: oklch(var(--fill-900) .039 258);
+  --color-blue-950: oklch(var(--fill-950) .023 258); --text-color-blue-300: oklch(var(--text-300) .1 258);
+  --text-color-blue-400: oklch(var(--text-400) .1 258);
+  --border-color-blue-700: oklch(var(--line-700) .1 258);
+  --border-color-blue-800: oklch(var(--line-800) .08 258);
+  --border-color-blue-900: oklch(var(--line-900) .058 258);
+  --color-indigo-500: oklch(var(--fill-500) .17 275);
+
+  /* violet was a second accent beside the brand scale */
+  --color-violet-400: var(--color-brand-400); --color-violet-500: var(--color-brand-500);
+  --color-violet-600: var(--color-brand-600); --color-violet-900: var(--color-brand-900);
+  --color-violet-950: var(--color-brand-950); --color-violet-700: var(--color-brand-600);
+  --text-color-violet-200: var(--text-color-brand-200);
+  --text-color-violet-300: var(--text-color-brand-300);
+  --text-color-violet-400: var(--text-color-brand-400);
+  --text-color-violet-500: var(--text-color-brand-500);
+  --border-color-violet-500: var(--border-color-brand-500);
+  --border-color-violet-600: var(--border-color-brand-600);
+  --border-color-violet-800: var(--border-color-brand-800);
+
+  --color-raised: var(--color-zinc-800); --color-line: var(--border-color-zinc-800); --color-edge: var(--border-color-zinc-500);
+  --color-ink: var(--text-color-zinc-100); --color-soft: var(--text-color-zinc-400);
+  --color-action: var(--color-brand-500); --color-action-hover: var(--color-brand-400); --color-on-action: oklch(1 0 0); --color-on-fill: oklch(1 0 0);
+  --color-danger: var(--color-red-500); --color-warning: var(--color-amber-400); --color-success: var(--color-emerald-500);
+  --color-caution: var(--color-amber-900); --color-tint-hover: var(--color-brand-800); --color-provenance: var(--text-color-amber-400); --color-page-ref: var(--text-color-sky-400); --color-link: var(--text-color-brand-400);
+}
+
+/* ── Light ────────────────────────────────────────────────────────────────────── */
+[data-mode="light"] {
+  color-scheme: light;
+  --fill-300: 0.6; --fill-400: 0.56; --fill-500: 0.53; --fill-600: 0.46; --fill-700: 0.42; --fill-800: 0.87;
+  --fill-900: 0.92; --fill-950: 0.95;
+  --text-100: 0.33; --text-200: 0.36; --text-300: 0.4; --text-400: 0.43; --text-500: 0.45; --text-600: 0.46;
+  --text-700: 0.47; --text-900: 0.47;
+  --line-400: 0.6; --line-500: 0.62; --line-600: 0.66; --line-700: 0.74; --line-800: 0.84; --line-900: 0.88;
+}
+
+/* ── Alap, light: the same light table, switched on ─────────────────────────────── */
+[data-look="base"][data-mode="light"] {
+  --text-color-amber-400: oklch(0.42 0.085 70);   /* deeper, for its own tint on a grey control */
+  --color-zinc-950: oklch(0.965 0.004 285); --color-zinc-900: oklch(1 0 0);
+  --color-zinc-800: oklch(0.945 0.006 285); --color-zinc-700: oklch(0.895 0.009 285);
+  --color-zinc-600: oklch(0.855 0.011 285); --color-zinc-500: oklch(0.74 0.014 285);
+  --color-zinc-400: oklch(0.58 0.018 285);
+  --text-color-zinc-100: oklch(0.22 0.022 290); --text-color-zinc-200: oklch(0.27 0.022 290);
+  --text-color-zinc-300: oklch(0.34 0.022 290); --text-color-zinc-400: oklch(0.42 0.02 290);
+  --text-color-zinc-500: oklch(0.445 0.02 290); --text-color-zinc-600: oklch(0.46 0.02 290);
+  --text-color-zinc-700: oklch(0.47 0.02 290); --text-color-zinc-900: oklch(1 0 0);
+  --border-color-zinc-900: oklch(0.915 0.007 285); --border-color-zinc-800: oklch(0.885 0.009 285);
+  --border-color-zinc-700: oklch(0.835 0.011 285); --border-color-zinc-600: oklch(0.73 0.015 285);
+  --border-color-zinc-500: oklch(0.6 0.02 285); --border-color-zinc-400: oklch(0.53 0.02 285);
+  --border-color-zinc-300: oklch(0.43 0.02 285);
+  --placeholder-color-zinc-500: oklch(0.48 0.02 285); --placeholder-color-zinc-600: oklch(0.48 0.02 285);
+  --placeholder-color-zinc-700: oklch(0.48 0.02 285);
+  --color-brand-300: oklch(0.45 0.19 300); --color-brand-400: oklch(0.49 0.21 300);
+  --color-brand-500: oklch(0.55 0.21 300); --color-brand-600: oklch(0.46 0.2 300);
+  --color-brand-700: oklch(0.86 0.065 300); --color-brand-800: oklch(0.895 0.047 300);
+  --color-brand-900: oklch(0.925 0.033 300); --color-brand-950: oklch(0.95 0.02 300);
+  --text-color-brand-100: oklch(0.3 0.12 300); --text-color-brand-200: oklch(0.35 0.15 300);
+  --text-color-brand-300: oklch(0.41 0.18 300); --text-color-brand-400: oklch(0.46 0.2 300);
+  --text-color-brand-500: oklch(0.48 0.2 300);
+  --border-color-brand-400: oklch(0.52 0.2 300); --border-color-brand-500: oklch(0.55 0.21 300);
+  --border-color-brand-600: oklch(0.68 0.14 300); --border-color-brand-700: oklch(0.78 0.09 300);
+  --border-color-brand-800: oklch(0.84 0.065 300);
+  --color-page: oklch(.965 .004 285); --color-rail: oklch(.938 .007 285); --color-sheet: oklch(1 0 0);
+  --color-tile: oklch(1 0 0); --color-popover: oklch(1 0 0);
+  --color-ink-strong: oklch(.18 .022 290); --color-veil: oklch(.22 .022 290); --color-focus: oklch(.5 .21 300);
+  --scrim: oklch(.2 .02 290 / .5);
+  --elevation-raised: 0 6px 20px -6px oklch(.22 .022 290 / .24);
+  --elevation-modal: 0 24px 60px -14px oklch(.22 .022 290 / .4);
+  --print: var(--color-sheet); --print-shadow: 0 0 0 1px oklch(.22 .022 290 / .06), 0 1px 3px oklch(.22 .022 290 / .12);
+  --tree-descent: oklch(.58 .02 285); --tree-marriage: oklch(.46 .02 285);
+  --graph-1: oklch(0.52 0.12 255); --graph-2: oklch(0.52 .118 160); --graph-3: oklch(0.52 0.12 350);
+  --graph-4: oklch(0.52 0.12 50); --graph-5: oklch(0.52 0.12 295); --graph-6: oklch(0.52 .104 230);
+  --graph-7: oklch(0.52 0.12 145); --graph-8: oklch(0.52 0.12 25); --graph-9: oklch(0.52 .108 95);
+  --graph-10: oklch(0.52 0.12 325); --graph-11: oklch(0.52 .092 185); --graph-12: oklch(0.52 0.12 10);
+}
+
+/* ── Album ────────────────────────────────────────────────────────────────────── */
+[data-look="album"] {
+  --dark-hue: 315;                   /* what lies on a photograph, in both modes */
+  --font-sans: 'Figtree', system-ui, sans-serif;
+  --font-display: 'Literata', Georgia, serif;
+  --font-mark: var(--font-display);
+  --page-width: 116rem; --page-pad: 3rem; --page-top: 0.75rem;
+  --photo-row: 210px; --photo-gap: 26px; --photo-frame: 9px;
+  --radius: 2px; --radius-md: 3px; --radius-lg: 4px; --radius-xl: 5px; --radius-2xl: 8px;
+  --mount: var(--color-sheet);       /* the white edge of a photograph */
+  --export-dark-bg: oklch(.165 .012 312); --export-dark-cardFill: oklch(.25 .016 312);
+  --export-dark-cardStroke: oklch(.37 .02 312);
+  --export-dark-probandStroke: oklch(.76 .11 325); --export-dark-avatarFill: oklch(.37 .02 312);
+  --export-dark-avatarText: oklch(.86 .01 312); --export-dark-nameFill: oklch(.955 .006 312);
+  --export-dark-dateFill: oklch(.77 .014 312); --export-dark-edgeStroke: oklch(.6 .02 312);
+  --export-dark-spouseStroke: oklch(.76 .11 325);
+  --export-light-bg: oklch(.972 .006 312); --export-light-cardFill: oklch(1 0 0);
+  --export-light-cardStroke: oklch(.86 .014 312);
+  --export-light-probandStroke: oklch(.38 .13 325); --export-light-avatarFill: oklch(.915 .01 312);
+  --export-light-avatarText: oklch(.35 .035 312); --export-light-nameFill: oklch(.25 .04 312);
+  --export-light-dateFill: oklch(.46 .03 312); --export-light-edgeStroke: oklch(.6 .03 312);
+  --export-light-spouseStroke: oklch(.38 .13 325);
+  --tree-descent: var(--border-color-zinc-400); --tree-marriage: var(--color-soft);
+}
+[data-look="album"][data-mode="light"] {
+  --elevation-raised: 0 6px 20px -6px oklch(.25 .04 315 / .22);
+  --elevation-modal: 0 24px 60px -16px oklch(.25 .04 315 / .38);
+  --color-zinc-950: oklch(0.972 0.006 312); --color-zinc-900: oklch(1 0 0);
+  --color-zinc-800: oklch(0.955 0.008 312); --color-zinc-700: oklch(0.915 0.01 312);
+  --color-zinc-600: oklch(0.875 0.012 312); --color-zinc-500: oklch(0.76 0.015 312);
+  --color-zinc-400: oklch(0.6 0.02 312);
+  --text-color-zinc-100: oklch(0.25 0.04 312); --text-color-zinc-200: oklch(0.29 0.04 312);
+  --text-color-zinc-300: oklch(0.35 0.035 312); --text-color-zinc-400: oklch(0.43 0.03 312);
+  --text-color-zinc-500: oklch(0.46 0.03 312); --text-color-zinc-600: oklch(0.475 0.03 312);
+  --text-color-zinc-700: oklch(0.485 0.03 312); --text-color-zinc-900: oklch(1 0 312);
+  --border-color-zinc-900: oklch(0.93 0.01 312); --border-color-zinc-800: oklch(0.905 0.01 312);
+  --border-color-zinc-700: oklch(0.86 0.014 312); --border-color-zinc-600: oklch(0.76 0.02 312);
+  --border-color-zinc-500: oklch(0.62 0.03 312); --border-color-zinc-400: oklch(0.55 0.03 312);
+  --border-color-zinc-300: oklch(0.45 0.03 312);
+  --placeholder-color-zinc-500: oklch(0.5 0.03 312); --placeholder-color-zinc-600: oklch(0.5 0.03 312);
+  --placeholder-color-zinc-700: oklch(0.5 0.03 312);
+  --color-brand-300: oklch(0.42 0.13 325); --color-brand-400: oklch(0.46 0.15 325);
+  --color-brand-500: oklch(0.38 0.13 325); --color-brand-600: oklch(0.34 0.12 325);
+  --color-brand-700: oklch(0.88 0.04 325); --color-brand-800: oklch(0.91 0.03 325);
+  --color-brand-900: oklch(0.935 0.022 325); --color-brand-950: oklch(0.955 0.015 325);
+  --text-color-brand-100: oklch(0.28 0.08 325); --text-color-brand-200: oklch(0.33 0.11 325);
+  --text-color-brand-300: oklch(0.38 0.13 325); --text-color-brand-400: oklch(0.42 0.14 325);
+  --text-color-brand-500: oklch(0.44 0.14 325);
+  --border-color-brand-400: oklch(0.5 0.15 325); --border-color-brand-500: oklch(0.55 0.13 325);
+  --border-color-brand-600: oklch(0.68 0.1 325); --border-color-brand-700: oklch(0.78 0.07 325);
+  --border-color-brand-800: oklch(0.84 0.05 325);
+  --color-ink-strong: oklch(.2 .04 315); --color-veil: oklch(.25 .04 315); --color-focus: oklch(.46 .15 325);
+  --color-page: oklch(.972 .006 310); --color-rail: oklch(.985 .004 310); --color-sheet: oklch(1 0 0);
+  --color-tile: oklch(1 0 0); --color-popover: oklch(1 0 0);
+  --color-edge: oklch(.62 .03 312); --color-leaf: oklch(.22 .05 315);
+  --scrim: oklch(.22 .05 315 / .55);
+  --graph-1: oklch(0.52 0.12 255); --graph-2: oklch(0.52 .118 160); --graph-3: oklch(0.52 0.12 350);
+  --graph-4: oklch(0.52 0.12 50); --graph-5: oklch(0.52 0.12 295); --graph-6: oklch(0.52 .104 230);
+  --graph-7: oklch(0.52 0.12 145); --graph-8: oklch(0.52 0.12 25); --graph-9: oklch(0.52 .108 95);
+  --graph-10: oklch(0.52 0.12 325); --graph-11: oklch(0.52 .092 185); --graph-12: oklch(0.52 0.12 10);
+  /* Mounted photographs: the soft shadow of a print that lies on the page. */
+  --mount-lift: 0 5px 12px -5px oklch(.25 .04 315 / .22);
+  --mount-shadow: 0 0 0 1px oklch(.25 .04 315 / .06), 0 1px 2px oklch(.25 .04 315 / .14), var(--mount-lift);
+  --oval-shadow: 0 0 0 6px oklch(.25 .04 315 / .12), 0 8px 14px -4px oklch(.25 .04 315 / .28);
+  --page-shadow: 0 0 24px oklch(.25 .04 315 / .12);
+}
+
+/* In the evening: the dark leaf is the page now, and light falls on the prints. The mounts stay white, so
+   the photographs are the lightest things on the screen, and what can be pressed is as pale as they are. */
+[data-look="album"][data-mode="dark"] {
+  color-scheme: dark;
+  --color-zinc-950: oklch(0.235 0.045 315); --color-zinc-900: oklch(0.275 0.045 315);
+  --color-zinc-800: oklch(0.315 0.045 315); --color-zinc-700: oklch(0.365 0.045 315);
+  --color-zinc-600: oklch(0.42 0.045 315); --color-zinc-500: oklch(0.5 0.045 315);
+  --color-zinc-400: oklch(0.64 0.04 315);
+  --text-color-zinc-100: oklch(0.96 0.01 315); --text-color-zinc-200: oklch(0.93 0.014 315);
+  --text-color-zinc-300: oklch(0.89 0.018 315); --text-color-zinc-400: oklch(0.83 0.024 315);
+  --text-color-zinc-500: oklch(0.8 0.026 315); --text-color-zinc-600: oklch(0.785 0.026 315);
+  --text-color-zinc-700: oklch(0.78 0.026 315); --text-color-zinc-900: oklch(0.235 0.045 315);
+  --border-color-zinc-900: oklch(0.315 0.045 315); --border-color-zinc-800: oklch(0.36 0.045 315);
+  --border-color-zinc-700: oklch(0.43 0.045 315); --border-color-zinc-600: oklch(0.52 0.045 315);
+  --border-color-zinc-500: oklch(0.66 0.04 315); --border-color-zinc-400: oklch(0.72 0.036 315);
+  --border-color-zinc-300: oklch(0.83 0.024 315);
+  --placeholder-color-zinc-500: oklch(0.785 0.026 315); --placeholder-color-zinc-600: oklch(0.785 0.026 315);
+  --placeholder-color-zinc-700: oklch(0.785 0.026 315);
+  --color-brand-300: oklch(0.86 0.06 325); --color-brand-400: oklch(0.56 0.14 325);
+  --color-brand-500: oklch(0.5 0.14 325); --color-brand-600: oklch(0.46 0.13 325);
+  --color-brand-700: oklch(0.42 0.1 325); --color-brand-800: oklch(0.38 0.085 325);
+  --color-brand-900: oklch(0.34 0.07 325); --color-brand-950: oklch(0.29 0.055 325);
+  --text-color-brand-100: oklch(0.96 0.02 325); --text-color-brand-200: oklch(0.93 0.035 325);
+  --text-color-brand-300: oklch(0.9 0.05 325); --text-color-brand-400: oklch(0.87 0.065 325);
+  --text-color-brand-500: oklch(0.84 0.075 325);
+  --border-color-brand-400: oklch(0.8 0.08 325); --border-color-brand-500: oklch(0.7 0.1 325);
+  --border-color-brand-600: oklch(0.58 0.1 325); --border-color-brand-700: oklch(0.5 0.085 325);
+  --border-color-brand-800: oklch(0.44 0.07 325);
+  --color-page: oklch(.235 .045 315); --color-rail: oklch(.25 .045 315); --color-sheet: oklch(.275 .045 315);
+  --color-tile: oklch(.275 .045 315); --color-popover: oklch(.295 .045 315);
+  --color-focus: oklch(.9 .05 325); --color-leaf: oklch(.17 .04 315);
+  --color-action: oklch(.89 .045 325); --color-action-hover: oklch(.95 .025 325); --color-on-action: oklch(.24 .07 320);
+  --mount: oklch(.95 .008 315);
+  --scrim: oklch(.13 .03 315 / .72);
+  --mount-lift: 0 8px 18px -6px oklch(.1 .03 315 / .7);
+  --mount-shadow: 0 1px 2px oklch(.1 .03 315 / .5), var(--mount-lift);
+  --oval-shadow: 0 0 0 5px oklch(.95 .008 315), 0 10px 18px -4px oklch(.1 .03 315 / .7);
+  --page-shadow: 0 0 28px oklch(.1 .03 315 / .55);
+}
+
+[data-look="album"] .on-photo {
+  --color-brand-300: oklch(0.86 0.06 325); --color-brand-400: oklch(0.56 0.14 325);
+  --color-brand-500: oklch(0.5 0.15 325); --color-brand-600: oklch(0.46 0.14 325);
+  --color-brand-700: oklch(0.4 0.1 325); --color-brand-800: oklch(0.36 0.08 325);
+  --color-brand-900: oklch(0.32 0.07 325); --color-brand-950: oklch(0.26 0.05 325);
+  --text-color-brand-100: oklch(0.95 0.02 325); --text-color-brand-200: oklch(0.91 0.04 325);
+  --text-color-brand-300: oklch(0.87 0.06 325); --text-color-brand-400: oklch(0.83 0.08 325);
+  --text-color-brand-500: oklch(0.8 0.09 325);
+  --border-color-brand-400: oklch(0.74 0.1 325); --border-color-brand-500: oklch(0.66 0.11 325);
+  --border-color-brand-600: oklch(0.55 0.1 325); --border-color-brand-700: oklch(0.47 0.08 325);
+  --border-color-brand-800: oklch(0.42 0.07 325);
+  --color-focus: oklch(.87 .06 325);
+}
+
+/* ── Branches ─────────────────────────────────────────────────────────────────── */
+[data-look="branches"] {
+  --dark-hue: 200;
+  --font-sans: 'Schibsted Grotesk', system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-mark: var(--font-sans);
+  --page-width: none; --page-pad: 1.25rem; --page-top: 0.875rem;
+  --person-column: clamp(22rem, 25vw, 27rem);
+  --photo-row: 190px; --photo-gap: 16px;
+  --radius: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 10px; --radius-2xl: 14px;
+  --color-on-line: var(--color-on-fill);                                    /* the letter on the disc of a line */
+  --export-dark-line-1: oklch(.74 .13 250); --export-dark-line-2: oklch(.78 .12 60);
+  --export-dark-line-3: oklch(.58 .12 155); --export-dark-line-4: oklch(.68 .17 350);
+  --export-dark-line-0: oklch(.5 .012 200); --export-light-line-0: oklch(.72 .012 200);
+  --export-light-line-1: oklch(.54 .15 250); --export-light-line-2: oklch(.555 .13 52);
+  --export-light-line-3: oklch(.38 .09 155); --export-light-line-4: oklch(.53 .16 350);
+  --graph-1: var(--color-soft); --graph-2: var(--color-soft); --graph-3: var(--color-soft);
+  --graph-4: var(--color-soft); --graph-5: var(--color-soft); --graph-6: var(--color-soft);
+  --graph-7: var(--color-soft); --graph-8: var(--color-soft); --graph-9: var(--color-soft);
+  --graph-10: var(--color-soft); --graph-11: var(--color-soft); --graph-12: var(--color-soft);
+  --export-dark-bg: oklch(.165 .012 200); --export-dark-cardFill: oklch(.25 .016 200);
+  --export-dark-cardStroke: oklch(.37 .02 200);
+  --export-dark-probandStroke: oklch(.8 .02 200); --export-dark-avatarFill: oklch(.37 .02 200);
+  --export-dark-avatarText: oklch(.86 .01 200); --export-dark-nameFill: oklch(.955 .006 200);
+  --export-dark-dateFill: oklch(.77 .014 200); --export-dark-edgeStroke: oklch(.6 .02 200);
+  --export-dark-spouseStroke: oklch(.8 .02 200);
+  --export-light-bg: oklch(.972 .006 200); --export-light-cardFill: oklch(1 0 0);
+  --export-light-cardStroke: oklch(.86 .014 200);
+  --export-light-probandStroke: oklch(.24 .025 215); --export-light-avatarFill: oklch(.915 .01 200);
+  --export-light-avatarText: oklch(.35 .035 200); --export-light-nameFill: oklch(.25 .04 200);
+  --export-light-dateFill: oklch(.46 .03 200); --export-light-edgeStroke: oklch(.6 .03 200);
+  --export-light-spouseStroke: oklch(.24 .025 215);
+  --tree-descent: var(--border-color-zinc-400); --tree-marriage: var(--border-color-zinc-400);
+}
+[data-look="branches"][data-mode="light"] {
+  --scrim: oklch(.24 .025 215 / .5);
+  --elevation-raised: 0 4px 16px -4px oklch(.24 .025 215 / .2);
+  --elevation-modal: 0 20px 48px -12px oklch(.24 .025 215 / .32);
+  --color-zinc-950: oklch(0.978 0.004 200); --color-zinc-900: oklch(1 0 0);
+  --color-zinc-800: oklch(0.955 0.005 200); --color-zinc-700: oklch(0.915 0.007 200);
+  --color-zinc-600: oklch(0.875 0.008 200); --color-zinc-500: oklch(0.76 0.01 200);
+  --color-zinc-400: oklch(0.6 0.013 200);
+  --text-color-zinc-100: oklch(0.25 0.026 200); --text-color-zinc-200: oklch(0.29 0.026 200);
+  --text-color-zinc-300: oklch(0.35 0.023 200); --text-color-zinc-400: oklch(0.43 0.019 200);
+  --text-color-zinc-500: oklch(0.46 0.019 200); --text-color-zinc-600: oklch(0.475 0.019 200);
+  --text-color-zinc-700: oklch(0.485 0.019 200); --text-color-zinc-900: oklch(1 0.0 200);
+  --border-color-zinc-900: oklch(0.93 0.007 200); --border-color-zinc-800: oklch(0.905 0.007 200);
+  --border-color-zinc-700: oklch(0.86 0.009 200); --border-color-zinc-600: oklch(0.76 0.013 200);
+  --border-color-zinc-500: oklch(0.62 0.019 200); --border-color-zinc-400: oklch(0.55 0.019 200);
+  --border-color-zinc-300: oklch(0.45 0.019 200);
+  --placeholder-color-zinc-500: oklch(0.5 0.02 200); --placeholder-color-zinc-600: oklch(0.5 0.02 200);
+  --placeholder-color-zinc-700: oklch(0.5 0.02 200);
+  /* The action is the ink itself: the four family lines are the only colours. */
+  --color-brand-300: oklch(0.35 0.03 215); --color-brand-400: oklch(0.36 0.03 215);
+  --color-brand-500: oklch(0.24 0.025 215); --color-brand-600: oklch(0.3 0.028 215);
+  --color-brand-700: oklch(0.87 0.014 215); --color-brand-800: oklch(0.9 0.012 215);
+  --color-brand-900: oklch(0.925 0.01 215); --color-brand-950: oklch(0.95 0.008 215);
+  --text-color-brand-100: oklch(0.22 0.025 215); --text-color-brand-200: oklch(0.24 0.025 215);
+  --text-color-brand-300: oklch(0.28 0.028 215); --text-color-brand-400: oklch(0.31 0.03 215);
+  --text-color-brand-500: oklch(0.36 0.03 215);
+  --border-color-brand-400: oklch(0.36 0.03 215); --border-color-brand-500: oklch(0.45 0.025 215);
+  --border-color-brand-600: oklch(0.62 0.02 215); --border-color-brand-700: oklch(0.74 0.016 215);
+  --border-color-brand-800: oklch(0.82 0.012 215);
+  --color-ink-strong: oklch(.18 .025 215); --color-veil: oklch(.24 .025 215); --color-focus: oklch(.24 .025 215);
+  --color-page: oklch(.978 .004 170); --color-rail: oklch(.988 .003 170); --color-sheet: oklch(1 0 0);
+  --color-tile: oklch(1 0 0); --color-popover: oklch(1 0 0);
+  --color-edge: oklch(.62 .02 210);
+  /* The grandparent lines. Their lightness differs too: rust and a lighter green are one olive to a red-blind eye. */
+  --color-line-1: oklch(.54 .15 250); --color-line-2: oklch(.555 .13 52);
+  --color-line-3: oklch(.38 .09 155); --color-line-4: oklch(.53 .16 350);
+  --color-line-0: oklch(.72 .012 200);                                      /* outside all four */
+}
+
+/* The map at night: a neutral ground, darker and cooler than the others, on which the lines shine. The action
+   stays the ink, which is light here. */
+[data-look="branches"][data-mode="dark"] {
+  color-scheme: dark;
+  --color-zinc-950: oklch(0.19 0.012 215); --color-zinc-900: oklch(0.225 0.014 215);
+  --color-zinc-800: oklch(0.265 0.015 215); --color-zinc-700: oklch(0.32 0.017 215);
+  --color-zinc-600: oklch(0.38 0.018 215); --color-zinc-500: oklch(0.47 0.018 215);
+  --color-zinc-400: oklch(0.61 0.018 215);
+  --text-color-zinc-900: oklch(0.19 0.012 215);
+  --border-color-zinc-900: oklch(0.265 0.015 215); --border-color-zinc-800: oklch(0.31 0.016 215);
+  --border-color-zinc-700: oklch(0.38 0.018 215); --border-color-zinc-600: oklch(0.47 0.018 215);
+  --border-color-zinc-500: oklch(0.6 0.018 215); --border-color-zinc-400: oklch(0.68 0.018 215);
+  --color-brand-300: oklch(0.8 0.02 215); --color-brand-400: oklch(0.5 0.03 215);
+  --color-brand-500: oklch(0.44 0.03 215); --color-brand-600: oklch(0.4 0.03 215);
+  --color-brand-700: oklch(0.38 0.025 215); --color-brand-800: oklch(0.34 0.02 215);
+  --color-brand-900: oklch(0.3 0.018 215); --color-brand-950: oklch(0.25 0.015 215);
+  --text-color-brand-100: oklch(0.96 0.008 215); --text-color-brand-200: oklch(0.94 0.01 215);
+  --text-color-brand-300: oklch(0.91 0.012 215); --text-color-brand-400: oklch(0.88 0.015 215);
+  --text-color-brand-500: oklch(0.84 0.018 215);
+  --border-color-brand-400: oklch(0.8 0.02 215); --border-color-brand-500: oklch(0.68 0.02 215);
+  --border-color-brand-600: oklch(0.55 0.02 215); --border-color-brand-700: oklch(0.47 0.02 215);
+  --border-color-brand-800: oklch(0.41 0.02 215);
+  --color-page: oklch(.19 .012 215); --color-rail: oklch(.205 .013 215); --color-sheet: oklch(.225 .014 215);
+  --color-tile: oklch(.225 .014 215); --color-popover: oklch(.25 .015 215);
+  --color-focus: oklch(.93 .012 215);
+  --color-action: oklch(.93 .012 215); --color-action-hover: oklch(1 0 0); --color-on-action: oklch(.19 .012 215);
+  --color-line-1: oklch(.74 .13 258); --color-line-2: oklch(.83 .13 72);
+  --color-line-3: oklch(.62 .12 155); --color-line-4: oklch(.72 .16 350);
+  --color-line-0: oklch(.52 .012 215); --color-on-line: oklch(.17 .012 215);
+}
+
+[data-look="branches"] .on-photo {
+  --color-brand-300: oklch(0.8 0.02 200); --color-brand-400: oklch(0.5 0.03 200);
+  --color-brand-500: oklch(0.44 0.03 200); --color-brand-600: oklch(0.4 0.03 200);
+  --color-brand-700: oklch(0.38 0.025 200); --color-brand-800: oklch(0.34 0.02 200);
+  --color-brand-900: oklch(0.29 0.02 200); --color-brand-950: oklch(0.23 0.015 200);
+  --text-color-brand-100: oklch(0.95 0.01 200); --text-color-brand-200: oklch(0.92 0.012 200);
+  --text-color-brand-300: oklch(0.87 0.015 200); --text-color-brand-400: oklch(0.82 0.02 200);
+  --text-color-brand-500: oklch(0.78 0.02 200);
+  --border-color-brand-400: oklch(0.72 0.02 200); --border-color-brand-500: oklch(0.62 0.02 200);
+  --border-color-brand-600: oklch(0.5 0.02 200); --border-color-brand-700: oklch(0.44 0.02 200);
+  --border-color-brand-800: oklch(0.38 0.02 200);
+  --color-focus: oklch(.87 .015 200);
+}
+
+/* ── Rules that no token covers ──────────────────────────────────────────────────
+   Form only. A colour in here is a token, so that it follows the mode by itself. */
+:root .on-photo { color-scheme: dark; color: var(--color-ink); }
+/* A field needs an edge of 3:1; the same border step is a hairline everywhere else. */
+:root :is(input, select, textarea) {
+  --border-color-zinc-600: var(--color-edge); --border-color-zinc-700: var(--color-edge);
+}
+/* By daylight a grey field on a white sheet looks switched off, so what can be filled in or pressed is
+   white there. Branches keeps its grey ones. */
+[data-mode="light"]:not([data-look="branches"]) :is(select, .select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])) { background-color: var(--color-sheet); }
+[data-look="base"][data-mode="light"] :is(.ui-secondary, .ui-search) { background: var(--color-sheet); }
+[data-look="base"][data-mode="light"] :is(.ui-secondary, .ui-search):enabled:hover { border-color: var(--color-edge); background: var(--color-raised); }
+:root :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+[data-look="album"] :is(h1, h2, h3) { font-family: var(--font-display); }
+/* The contact sheet: the photographs run to the edges of the page. */
+[data-look="base"] .photo-grid { margin-inline: calc(-1 * var(--page-pad)); }
+@media (min-width: 1900px) { [data-look="base"] { --photo-row: 290px; } }
+/* Labels are written as words. The older dialogs and sections still ask for spaced capitals. */
+:root .uppercase { text-transform: none; letter-spacing: 0; }
+/* A window lies on one veil, without blur, and has no lines between its parts. */
+:root .backdrop-blur-sm { backdrop-filter: none; }
+:root .picker-scrim { background: var(--scrim); }
+/* The older windows bring a black veil. By daylight it is the one of the look. */
+[data-mode="light"] .fixed.inset-0[class*="bg-black/"]:not(.on-photo) { background: var(--scrim); }
+:root .fixed button.rounded-full.w-8.h-8 { background: none; border-radius: var(--radius-lg); }
+/* The tree: prints on the table. Violet is the chosen one, not the marriages. */
+[data-look="base"] .tree-print { transition: box-shadow 120ms; }
+[data-look="base"] .tree-print:hover { box-shadow: 0 0 0 2px var(--color-edge); }
+[data-look="base"] .tree-print[aria-pressed="true"] { box-shadow: 0 0 0 5px var(--border-color-brand-500); }
+[data-look="base"] .tree-print:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
+:root .tree-family { border-radius: var(--radius-lg); height: var(--spacing-control-sm); }
+:root .tree-person { border-left: 0; padding-left: 0.75rem; }
+/* The page of a person: heads in ink, text a step larger, space instead of lines. */
+[data-look="base"] .person-panel { animation: ui-in 160ms ease-out; }
+:root .person-panel section { --text-xs: 0.83rem; border: 0; padding-block: 1.125rem 0.5rem; }
+:root .person-panel section h3 { font-size: 1rem; font-weight: 600; color: var(--color-ink); }
+:root .person-panel .italic { font-style: normal; }
+[data-look="base"] .person-panel .photo-grid { margin-inline: -1.25rem; }
+[data-look="base"] .person-tabs { border: 0; padding: 0.5rem 0.625rem 0; gap: 0.125rem; }
+[data-look="base"] .person-tabs > button { flex: 1 1 auto; height: var(--spacing-control-sm); padding: 0 0.5rem; margin: 0; border: 0; border-radius: var(--radius-lg); white-space: nowrap; text-transform: none; }
+[data-look="base"] .person-tabs > button[aria-current] { background: var(--color-raised); font-weight: 600; }
+:root .rel-row { display: flex; width: calc(100% + 1rem); margin-inline: -0.5rem; }
+:root .rel-row > button:first-child { flex: 1; min-width: 0; max-width: none; gap: 0.75rem; padding: 0.25rem 0.5rem; border: 0; border-radius: var(--radius-lg); background: none; text-align: left; }
+:root .rel-row > button:first-child:hover { background: color-mix(in oklab, var(--color-veil) 6%, transparent); }
+:root .rel-row img, :root .rel-row > button:first-child > div { border-radius: var(--radius-md); }
+:root .rel-row > button:not(:first-child) { width: 1.75rem; height: 1.75rem; border-radius: var(--radius-lg); }
+:root .rel-row > button:focus-visible { opacity: 1; }
+/* The words before the values are as wide as the longest of them. */
+:root .person-panel section .w-20 { width: 7rem; }
+:root .person-panel section .flex:has(> .w-20) + .cite, :root .person-panel section .flex:has(> .w-20) + div > .cite { margin: 0 0 0.25rem 7.5rem; }
+:root .picker-scrim p.font-semibold { font-size: 1.05rem; color: var(--color-ink); }
+:root .photo-people { padding: 0 0 0.25rem; border: 0; background: none; }
+:root .person-panel section { overflow-wrap: anywhere; }
+/* A narrow window, or a large zoom: the page of the person covers the tree, and the bar keeps the title. */
+@media (max-width: 1000px) {
+  [data-look="base"] .person-panel { position: absolute; inset: 0 0 0 auto; z-index: 40; width: min(440px, 100%) !important; }
+  .ui-bar .ui-meta, .ui-bar .ui-search > :not(svg) { display: none; }
+  .ui-bar .ui-search { flex: none; min-width: 0; width: var(--spacing-control); justify-content: center; padding: 0; margin-left: auto; }
+}
+/* A place name is long: it gets a line of its own under the date. */
+:root .date-and-place > .flex > :last-child { flex-basis: 100%; }
+/* Ticks and dots in the older dialogs, which leave them to the browser. */
+:root { accent-color: var(--color-action); }
+/* The smallest print in the older dialogs is a step larger. */
+:root .fixed .text-\[11px\] { font-size: 0.8rem; line-height: 1.45; }
+/* Statistics: figures on the page, not in boxes, and one colour for every bar. */
+:root .tree-stats .bg-zinc-900 { background: var(--color-sheet); border-color: transparent; }
+:root .tree-stats h3 { font-size: 1rem; color: var(--color-ink); }
+:root .tree-stats .bg-indigo-500 { background: var(--color-action); }
+/* Amber is a source that is there; the offer to add one is only a quiet word. */
+:root .cite > button:not([data-cited]) { border-color: transparent; padding-inline: 0; }
+/* ── The shell ── */
+/* In the bar the title and the count stand on one line. */
+.ui-bar .ui-heading { display: flex; align-items: baseline; gap: 0.625rem; }
+.ui-bar .ui-title { font-size: 1.4rem; line-height: 1.2; letter-spacing: -0.01em; }
+.ui-bar .ui-back { font-size: var(--text-xs); flex-shrink: 0; }
+/* Where it is tight the search gives way first, then the count, and the title last. */
+.ui-bar .ui-meta { font-size: var(--text-xs); flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* At 200% zoom the bar takes a second row rather than lose its buttons. */
+@media (max-width: 760px) { .ui-bar, .ui-bar .ui-actions { flex-wrap: wrap; row-gap: 0.5rem; } }
+/* The open tab: a violet field in Default, the word underlined in Album, a bar at the edge in Branches. */
+[data-look="base"] .rail-button[aria-current] { background: color-mix(in oklab, var(--color-action) 20%, transparent); }
+[data-look="album"] .rail-button[aria-current] .rail-word { text-decoration: underline 2px var(--color-action); text-underline-offset: 0.35em; }
+[data-look="album"] [data-folded] .rail-button[aria-current]::after { content: ''; position: absolute; inset: auto 0.625rem 0.1875rem; height: 2px; background: var(--color-action); }
+[data-look="branches"] .rail-button[aria-current] { background: var(--color-raised); }
+[data-look="branches"] .rail-button[aria-current]::before { content: ''; position: absolute; inset: 0.375rem auto 0.375rem 0; width: 3px; border-radius: 3px; background: var(--color-action); }
+/* Where the rail is nearly as light as the page, a hairline parts them. */
+:is([data-look="album"], [data-look="branches"]) .rail { box-shadow: inset -1px 0 0 var(--color-line); }
+/* ── Album: the parts of its own ── */
+/* Mounted photographs: a white edge and the soft shadow of a print that lies on the page. */
+[data-look="album"] .photo-print { padding: var(--photo-frame); background: var(--mount); box-shadow: var(--mount-shadow); }
+[data-look="album"] .photo-print > .absolute { inset: var(--photo-frame); }
+[data-look="album"] .photo-caption { margin-top: 0.5rem; padding-left: 1px; font-family: var(--font-display); font-size: 0.85rem; }
+[data-look="album"] .photo-tile[data-selected] .photo-open { box-shadow: none; }
+[data-look="album"] .photo-tile:is([data-selected], [data-open]) .photo-print { box-shadow: 0 0 0 3px var(--color-action), var(--mount-lift); }
+/* On the dark leaf the edge is all it needs. */
+[data-look="album"] .leaf-print { border: 9px solid oklch(1 0 0); box-shadow: 0 10px 28px -10px oklch(.1 .04 315 / .8); }
+@media (min-width: 1900px) { [data-look="album"] { --photo-row: 260px; --photo-gap: 30px; } }
+/* A large title, at one place on every tab. */
+[data-look="album"] .ui-page { margin-inline: 0; }
+[data-look="album"] .ui-bar { min-height: 5rem; }
+[data-look="album"] .ui-bar .ui-title { font-size: 2.35rem; font-weight: 500; line-height: 1.3; }
+[data-look="album"] h2, [data-look="album"] h3 { text-wrap: balance; }
+/* One family of controls: white with one edge. */
+[data-look="album"] :is(.ui-secondary, .ui-track, .tree-family) { background: var(--color-sheet); border-color: var(--color-edge); }
+[data-look="album"] :is(.ui-secondary, .tree-family):enabled:hover { border-color: var(--color-ink); }
+/* The tree: ovals with a white edge, and thin lines in ink. */
+[data-look="album"] .tree-mount { border-radius: 50%; background: var(--mount); box-shadow: 0 0 0 5px var(--mount), var(--oval-shadow); transition: box-shadow 120ms; }
+[data-look="album"] .tree-oval:hover .tree-mount { box-shadow: 0 0 0 5px var(--mount), 0 0 0 7px var(--color-edge); }
+[data-look="album"] .tree-oval[aria-pressed="true"] .tree-mount { box-shadow: 0 0 0 5px var(--mount), 0 0 0 10px var(--color-action); }
+[data-look="album"] .tree-oval:focus-visible .tree-mount { box-shadow: 0 0 0 5px var(--mount), 0 0 0 9px var(--color-focus); }
+/* In the evening mount and ring are both pale: a gap in the colour of the page keeps them apart. */
+[data-look="album"][data-mode="dark"] .photo-tile:is([data-selected], [data-open]) .photo-print { box-shadow: 0 0 0 4px var(--color-page), 0 0 0 7px var(--color-action); }
+[data-look="album"][data-mode="dark"] .tree-oval[aria-pressed="true"] .tree-mount { box-shadow: 0 0 0 5px var(--mount), 0 0 0 9px var(--color-page), 0 0 0 13px var(--color-action); }
+[data-look="album"][data-mode="dark"] .tree-oval:focus-visible .tree-mount { box-shadow: 0 0 0 5px var(--mount), 0 0 0 9px var(--color-page), 0 0 0 13px var(--color-focus); }
+[data-look="album"] .tree-oval[aria-pressed="true"] .tree-name { color: var(--color-link); }
+[data-look="album"] .fixed :is(h2, h3.font-semibold) { font-size: 1.15rem; }
+[data-look="album"] input { text-overflow: ellipsis; }
+[data-look="album"] .picker-scrim > div { background: var(--color-sheet); }
+[data-look="album"] .picker-scrim p.font-semibold { font-family: var(--font-display); }
+/* The person as a spread: the dark leaf at the left, the life at the right. */
+[data-look="album"] .person-spread { display: grid; grid-template: auto minmax(0, 1fr) / clamp(14rem, 17vw, 19rem) minmax(0, 1fr); width: clamp(36rem, 58vw - .58 * var(--rail), 62rem); animation: ui-in 160ms ease-out; box-shadow: var(--page-shadow); }
+[data-look="album"] .person-leaf { grid-row: 1 / -1; }
+[data-look="album"] .leaf-actions > button { justify-content: flex-start; font-weight: 400; }
+[data-look="album"] .person-tabs { flex-wrap: wrap; column-gap: clamp(0.75rem, 0.9vw, 1.5rem); padding: 0.875rem 3rem 0 1.75rem; border: 0; }
+[data-look="album"] .person-tabs > button:not(:last-child) { flex: none; padding-block: 0.375rem; font-size: 0.8125rem; text-transform: none; }
+[data-look="album"] .person-tabs > button:last-child { position: absolute; top: 0.625rem; right: 0.625rem; }
+[data-look="album"] .person-panel :is(section, .overflow-y-auto > .px-5) { padding-inline: 1.75rem; }
+[data-look="album"] .person-panel section h3 { font-size: 1.1rem; font-weight: 600; }
+[data-look="album"] .person-panel .photo-grid { --photo-gap: 14px; --photo-frame: 5px; }
+[data-look="album"] .rel-row img, [data-look="album"] .rel-row > button:first-child > div { border-radius: 50%; }
+[data-look="album"] .rel-row > button:first-child .font-medium { font-family: var(--font-display); }
+/* A photo beside the gallery. */
+[data-look="album"] .photo-page { width: clamp(30rem, 48vw - .48 * var(--rail), 58rem); animation: ui-in 160ms ease-out; box-shadow: var(--page-shadow); }
+[data-look="album"] .photo-page-facts { columns: 2; column-gap: 2.5rem; }
+[data-look="album"] .photo-page-facts > * { margin-bottom: 1.5rem; }
+[data-look="album"] .photo-page-facts :is(li, p) { break-inside: avoid; }
+[data-look="album"] .photo-page-facts :is(h2, h3) { break-after: avoid; }
+[data-look="album"] :is(.photo-page, .photo-viewer) h2 { font-size: 1.4rem; font-weight: 500; }
+[data-look="album"] :is(.photo-page, .photo-viewer) li img { border-radius: 50%; }
+@media (max-width: 1420px) {
+  [data-look="album"] { --page-pad: 2rem; }
+  [data-look="album"] .person-tabs { column-gap: 0.75rem; padding-inline: 1.25rem 2.75rem; }
+  [data-look="album"] .person-panel :is(section, .overflow-y-auto > .px-5) { padding-inline: 1.25rem; }
+}
+@media (max-width: 1100px) {
+  [data-look="album"] :is(.person-spread, .photo-page) { position: absolute; inset: 0 0 0 auto; z-index: 40; width: min(46rem, 100%); }
+}
+@media (max-width: 760px) {
+  [data-look="album"] .person-spread { display: block; overflow-y: auto; width: 100%; }
+}
+/* ── Branches: the parts of its own ── */
+[data-look="branches"] .photo-open { border-radius: var(--radius); }
+[data-look="branches"] .photo-caption { margin-top: 0.375rem; }
+@media (min-width: 1900px) { [data-look="branches"] { --photo-row: 230px; } }
+/* The tree: stations on wide streams. Whoever is chosen has a second ring in ink. */
+[data-look="branches"] .station-face { transition: box-shadow 120ms; }
+[data-look="branches"] .tree-station:hover .station-face { box-shadow: 0 0 0 3px var(--color-page), 0 0 0 5px var(--color-edge); }
+[data-look="branches"] .tree-station[aria-pressed="true"] .station-face { box-shadow: 0 0 0 3px var(--color-page), 0 0 0 6px var(--color-ink); }
+[data-look="branches"] .tree-station:focus-visible .station-face { outline: 3px solid var(--color-focus); outline-offset: 10px; }
+/* In this font a tabular full stop is as wide as a figure: only years alone are set so, not dates in words. */
+[data-look="branches"] :is(.person-panel header, .photo-viewer, .fixed) .tabular-nums { font-variant-numeric: normal; }
+/* Other lines come in softly when somebody else is chosen. */
+@media (prefers-reduced-motion: no-preference) { [data-look="branches"] .line-mark { animation: ui-in 180ms ease-out; } }
+/* The chosen person, in every tab. */
+[data-look="branches"] .person-panel { border-left: 1px solid var(--color-line); animation: ui-in 140ms ease-out; }
+[data-look="branches"] .person-tabs { padding-inline: 0.625rem; overflow-x: auto; }
+[data-look="branches"] .person-tabs > button { flex: 1 1 auto; padding: 0.625rem 0.25rem; white-space: nowrap; text-transform: none; }
+[data-look="branches"] .person-panel .photo-grid { --photo-gap: 4px; }
+[data-look="branches"] .rel-row img { border-radius: 50%; }
+/* Beside the person panel a narrow window leaves the tools of the tree one tight row. */
+@media (max-width: 1439px) {
+  [data-look="branches"] .tree-tools { column-gap: 0; }
+  [data-look="branches"] .tree-tools button { padding-inline: 0.125rem; min-width: 1.75rem; }
+  [data-look="branches"] .tree-tools [role="group"] > :first-child { padding-left: 0.25rem; }
+}
+@media (max-width: 1100px) {
+  [data-look="branches"] .person-panel { position: absolute; inset: 0 0 0 auto; z-index: 40; width: min(26rem, 100%) !important; }
+}
+
+[data-look="branches"] :is(.note-content, .note-preview) a, [data-look="branches"] a.note-person-ref { text-decoration: underline; text-underline-offset: 2px; }

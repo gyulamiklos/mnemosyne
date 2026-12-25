@@ -22,13 +22,15 @@ from pathlib import Path
 from typing import Optional
 
 from . import library_roots
-from .export_utils import _sha256_file
+from .export_utils import _build_local_image_index, _sha256_file
 from .gedcom_import import (
     _name_norms,
     store_session, get_session, clear_session,
     store_rollback, _try_delete_file,
     _would_create_cycle,
 )
+from .image_utils import load_image_bgr
+from .privacy import placeholder_stable_id, remap_mentions
 
 # ── Fields ────────────────────────────────────────────────────────────────────
 
@@ -41,6 +43,10 @@ _READ_FIELDS = (
     'burial_year', 'burial_date', 'burial_place',
 )
 
+# Asked for only where the incoming database has them: a missing column would
+# drop the whole table.
+_LATER_FIELDS = ('religion', 'nationality', 'cause_of_death', 'education', 'notes')
+
 _MERGE_FIELDS = (
     'title', 'last_name', 'first_name', 'middle_name', 'nickname',
     'sex', 'occupation',
@@ -48,7 +54,89 @@ _MERGE_FIELDS = (
     'christening_year', 'christening_date', 'christening_place',
     'death_year', 'death_date', 'death_place',
     'burial_year', 'burial_date', 'burial_place',
-)
+) + _LATER_FIELDS
+
+_NAME_PARTS = ('title', 'last_name', 'first_name', 'middle_name')
+
+# Columns whose text can hold a link to a person or a document, by the id they
+# have over there.
+_LINKING_COLUMNS = {
+    'persons': ('notes',), 'person_notes': ('content',), 'events': ('description',),
+    'documents': ('description',), 'sources': ('description',),
+}
+
+
+def columns_of(fields) -> list[str]:
+    """The columns behind compared fields: a date is stored with its year."""
+    out: list[str] = []
+    for f in fields:
+        if f == 'date':
+            out += ['date', 'year']
+        elif f.endswith('_date'):
+            out += [f, f.replace('_date', '_year')]
+        else:
+            out.append(f)
+    return out
+
+
+class _FolderArchive:
+    """An unpacked hub package, read the way a ZIP is. Its files stay on the disk."""
+
+    def __init__(self, folder: Path):
+        self._folder = folder
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return None
+
+    def namelist(self) -> list[str]:
+        return [p.relative_to(self._folder).as_posix() for p in self._folder.rglob('*') if p.is_file()]
+
+    def read(self, name: str) -> bytes:
+        return (self._folder / name).read_bytes()
+
+
+def _open_archive(archive: bytes | Path):
+    return _FolderArchive(archive) if isinstance(archive, Path) else zipfile.ZipFile(io.BytesIO(archive))
+
+
+class _Choices:
+    """What a pull from the family hub settled record by record (`hub_pull.py`).
+
+    `{'known': {table: {incoming id: local id}}, 'create': {table: incoming ids},
+    'fields': {table: {incoming id: fields to take over}}}`. A plain merge has none of
+    this: it adds whatever it does not recognise and leaves the rest as it is.
+    """
+
+    def __init__(self, pull: Optional[dict]):
+        self.on = pull is not None
+        self._pull = pull or {}
+        # The live tree offers the photos of a known event as a choice of their own.
+        self.photos_are_asked = bool(self._pull.get('photos_are_asked'))
+        self.created: set[tuple[str, int]] = set()
+
+    def known(self, table: str, row: dict) -> Optional[int]:
+        return self._pull.get('known', {}).get(table, {}).get(row['id'])
+
+    def wanted(self, table: str, row: dict) -> bool:
+        return not self.on or row['id'] in self._pull.get('create', {}).get(table, ())
+
+    def chosen(self, table: str, row: dict) -> bool:
+        """Somebody asked for this very record, so leaving it out has to be told."""
+        return self.on and self.wanted(table, row)
+
+    def fields(self, table: str, incoming_id: int) -> list[str]:
+        return self._pull.get('fields', {}).get(table, {}).get(incoming_id, [])
+
+    def made(self, table: str, local_id: int) -> None:
+        self.created.add((table, local_id))
+
+    def joins(self, *records: tuple[str, Optional[int]]) -> bool:
+        """Whether a row tying these records together may be added. In a pull one of them
+        has to be new: a tie that is missing between known ones was removed here."""
+        return not self.on or any(r in self.created for r in records)
 
 
 def _safe_rows(conn: sqlite3.Connection, sql: str) -> list[dict]:
@@ -107,16 +195,43 @@ def _claim_stable_id(
     return str(uuid.uuid4())
 
 
+def _placeholder_matches(incoming: list[dict], local: list[dict]) -> dict[int, int]:
+    """{incoming person id: local person id} wherever a placeholder is involved.
+
+    An archive may carry a "?" for somebody its sender holds back. It is known
+    by the `uuid5` of the original's stable id, so it can be told from the
+    receiver's own copy of the person; and the other way round, the real person
+    can arrive after their placeholder did.
+    """
+    by_sid = {p['stable_id']: p['id'] for p in local if p.get('stable_id')}
+    by_placeholder_sid = {placeholder_stable_id(s): i for s, i in by_sid.items()}
+    out: dict[int, int] = {}
+    for p in incoming:
+        sid = p.get('stable_id')
+        if not sid:
+            continue
+        if p.get('is_placeholder'):
+            # The real person first: they may have the placeholder as well.
+            found = by_placeholder_sid.get(sid) or by_sid.get(sid)
+        else:
+            found = None if sid in by_sid else by_sid.get(placeholder_stable_id(sid))
+        if found is not None:
+            out[p['id']] = found
+    return out
+
+
 # ── Read incoming ZIP DB ──────────────────────────────────────────────────────
 
-def read_zip_db(zip_data: bytes) -> dict:
+def read_zip_db(zip_data: bytes | Path) -> dict:
     """
-    Extract project.db from a Mnemosyne export ZIP and read genealogy tables.
+    Extract project.db from a Mnemosyne export ZIP (or the folder of an unpacked
+    hub package) and read genealogy tables.
     Returns dict with keys: persons, relations, documents, document_persons,
     events, event_persons, event_description_citations.
     """
     share_manifest: Optional[dict] = None
-    with zipfile.ZipFile(io.BytesIO(zip_data)) as zf:
+    package: Optional[dict] = None
+    with _open_archive(zip_data) as zf:
         if 'project.db' not in zf.namelist():
             raise ValueError("ZIP does not contain project.db")
         db_bytes = zf.read('project.db')
@@ -129,6 +244,8 @@ def read_zip_db(zip_data: bytes) -> dict:
                 share_manifest = json.loads(zf.read('share.json').decode('utf-8'))
             except (ValueError, UnicodeDecodeError):
                 share_manifest = None
+        if 'package.json' in zf.namelist():
+            package = json.loads(zf.read('package.json').decode('utf-8'))
 
     with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as tmp:
         tmp.write(db_bytes)
@@ -144,7 +261,10 @@ def read_zip_db(zip_data: bytes) -> dict:
         def _sid(table: str) -> str:
             return ", stable_id" if _has_column(conn, table, "stable_id") else ""
 
-        persons = _safe_rows(conn, f"SELECT {', '.join(_READ_FIELDS)}{_sid('persons')} FROM persons")
+        placeholder = ", is_placeholder" if _has_column(conn, "persons", "is_placeholder") else ""
+        later = "".join(f", {c}" for c in _LATER_FIELDS if _has_column(conn, "persons", c))
+        persons = _safe_rows(
+            conn, f"SELECT {', '.join(_READ_FIELDS)}{later}{_sid('persons')}{placeholder} FROM persons")
 
         relations = _safe_rows(conn,
             "SELECT id, type, person_a_id, person_b_id, "
@@ -153,9 +273,10 @@ def read_zip_db(zip_data: bytes) -> dict:
 
         # is_text arrived in schema v6; older export ZIPs simply don't have it.
         is_text_col = ", is_text" if _has_column(conn, "documents", "is_text") else ""
+        date_col = ", date" if _has_column(conn, "documents", "date") else ""
         documents = _safe_rows(conn,
             "SELECT id, person_id, stored_name, filename, mime_type, "
-            f"title, doc_type, year, description{is_text_col}{_sid('documents')} FROM documents"
+            f"title, doc_type, year{date_col}, description{is_text_col}{_sid('documents')} FROM documents"
         )
 
         document_persons = _safe_rows(conn,
@@ -204,8 +325,11 @@ def read_zip_db(zip_data: bytes) -> dict:
             "SELECT id FROM clusters WHERE label >= 0 AND person_id IS NOT NULL"
         )
         # Faces belonging to those named clusters (includes embeddings).
+        # A hub package has no embeddings, and names its photos by stable_id.
+        embedding = "embedding, det_score, cluster_id, manually_assigned" if package is None else \
+            "NULL AS embedding, det_score, cluster_id, 0 AS manually_assigned"
         faces = _safe_rows(conn,
-            f"SELECT id, image_id, bbox_json, embedding, det_score, cluster_id, manually_assigned "
+            f"SELECT id, image_id, bbox_json, {embedding} "
             f"FROM faces WHERE cluster_id IN ({named_cl_ids_sql})"
         )
 
@@ -216,9 +340,12 @@ def read_zip_db(zip_data: bytes) -> dict:
         # an older ZIP lacks some of them.
         extra = "".join(f", {c}" for c in ("content_hash", "source_path", "root_id", "rel_path")
                         if _has_column(conn, "images", c))
+        location = "path, mtime, exif_date, scan_status, meta_json" if package is None else \
+            ("'images/' || stable_id || '.jpg' AS path, NULL AS mtime, exif_date, "
+             "'done' AS scan_status, NULL AS meta_json, stable_id, original_hash, width, height")
         images = _safe_rows(conn,
-            f"SELECT id, path, mtime, exif_date, scan_status, meta_json{extra} "
-            f"FROM images WHERE id IN ({face_image_ids})"
+            f"SELECT id, {location}{extra} FROM images"
+            + (f" WHERE id IN ({face_image_ids})" if package is None else "")
         )
         library_roots_rows = _safe_rows(conn,
             "SELECT id, stable_id, kind, last_known_path FROM library_roots")
@@ -266,6 +393,8 @@ def read_zip_db(zip_data: bytes) -> dict:
         'event_images':     event_images_data,
         # None unless the archive came from a share profile.
         'share_manifest':   share_manifest,
+        # The manifest of a package made for a hub, else None.
+        'package':          package,
         # Deliberately absent: `share_profiles`. It is the sender's own record
         # of who they share with, the export strips it, and merging one into
         # the recipient's project would be meaningless — its rules name person
@@ -474,8 +603,11 @@ def build_merge_preview(
     existing_by_sid = {
         p['stable_id']: p for p in existing_persons if p.get('stable_id')
     }
+    via_placeholder = _placeholder_matches(incoming_data['persons'], existing_persons)
     for p in incoming_data['persons']:
         ex = existing_by_sid.get(p.get('stable_id')) if p.get('stable_id') else None
+        if p['id'] in via_placeholder:
+            ex = existing_by_id[via_placeholder[p['id']]]
         if not ex or ex['id'] in claimed_ex_ids:
             continue
         tentative_remap[p['id']] = ex['id']
@@ -633,6 +765,7 @@ def build_merge_preview(
 
         rows.append({
             'incoming_id':     inc_id,
+            'is_placeholder':  bool(p.get('is_placeholder')),
             'name':            p.get('name'),
             'first_name':      p.get('first_name'),
             'last_name':       p.get('last_name'),
@@ -664,13 +797,20 @@ def execute_merge(
     decisions:     list[dict],
     db_path:       Path,
     docs_dir:      Path,
-    zip_data:      bytes,
+    zip_data:      bytes | Path,
     options:       dict,
+    pull:          Optional[dict] = None,
+    rollback:      Optional[dict] = None,
 ) -> tuple[dict, dict]:
     """
     Apply merge decisions in a single connection.
     Returns (stats, rollback_data).
     options: {include_documents, include_events, merge_strategy: 'fill_missing'|'incoming_priority'}
+    A decision may carry `fields`: then exactly these are taken over, empty ones included.
+    `pull` settles the same for every other record, see `_Choices`. `rollback` may be a
+    dict of the caller's, which is then filled in as the work goes on: if this raises, it
+    says what to undo. Its `remaps` say which local row each incoming one became, and
+    `created` which (table, id) are new here.
     """
     include_docs    = options.get('include_documents', True)
     include_events  = options.get('include_events', True)
@@ -687,8 +827,11 @@ def execute_merge(
         'persons_created': 0, 'persons_merged':  0, 'persons_skipped': 0,
         'relations_added': 0, 'events_added':    0, 'documents_added': 0,
         'images_imported': 0, 'clusters_linked': 0, 'sources_added':   0,
+        'not_taken': 0,     # chosen in a pull, but they do not fit
     }
-    rollback: dict = {
+    choices = _Choices(pull)
+    rollback = {} if rollback is None else rollback
+    rollback.update({
         'created_person_ids': [], 'added_relation_ids': [],
         'added_note_ids':     [], 'added_event_ids':    [],
         'added_documents':    [], 'merged_snapshots':   [],
@@ -699,7 +842,44 @@ def execute_merge(
         'added_cluster_ids':  [],
         'added_image_ids':    [],   # [{id, path, owns_file}] — see the images section
         'added_face_ids':     [],
-    }
+        # Undone before everything else, see execute_rollback
+        'added_rows':         [],   # [(table, rowid, {column: id})] of rows that tie records together
+        'updated_rows':       [],   # [{table, id, before}]
+        'updated_files':      [],   # [{path, before}]
+        'added_root_ids':     [],
+        'remaps':             {},
+    })
+
+    # Texts that came from over there, still pointing at the ids of over there.
+    foreign_texts: set[tuple[str, str, int]] = set()
+    foreign_files: list[Path] = []
+
+    def came(table: str, local_id: int, columns=None) -> None:
+        foreign_texts.update((table, c, local_id) for c in _LINKING_COLUMNS.get(table, ())
+                             if columns is None or c in columns)
+
+    def made(table: str, local_id: int) -> None:
+        choices.made(table, local_id)
+        came(table, local_id)
+
+    def tie(table: str, or_ignore: bool = False, **values) -> None:
+        cur = conn.execute(
+            f"INSERT {'OR IGNORE ' if or_ignore else ''}INTO {table} ({', '.join(values)}) "
+            f"VALUES ({', '.join('?' * len(values))})", [*values.values()])
+        if cur.rowcount == 1:
+            rollback['added_rows'].append((table, cur.lastrowid, {c: v for c, v in values.items() if c.endswith('_id')}))
+
+    def take_over(table: str, row: dict, local_id: int) -> None:
+        """The fields chosen for a record that is here already."""
+        columns = [c for c in columns_of(choices.fields(table, row['id'])) if c not in ('people', 'body')]
+        if not columns:
+            return
+        old = conn.execute(f"SELECT {', '.join(columns)} FROM {table} WHERE id = ?", (local_id,)).fetchone()
+        rollback['updated_rows'].append({'table': table, 'id': local_id, 'before': dict(old)})
+        conn.execute(f"UPDATE {table} SET {', '.join(f'{c} = ?' for c in columns)} WHERE id = ?",
+                     [*(row.get(c) for c in columns), local_id])
+        conn.commit()
+        came(table, local_id, columns)
 
     # incoming_id → local DB id (None = skipped)
     id_remap: dict[int, Optional[int]] = {}
@@ -714,6 +894,9 @@ def execute_merge(
     cl_id_remap:   dict[int, int]           = {}
 
     # ── 1. Persons ────────────────────────────────────────────────────────────
+    via_placeholder = _placeholder_matches(
+        incoming_data['persons'],
+        [dict(r) for r in conn.execute("SELECT id, stable_id FROM persons")])
     for p in incoming_data['persons']:
         inc_id = p['id']
         dec    = dec_map.get(inc_id, {})
@@ -726,11 +909,53 @@ def execute_merge(
 
         local_id: Optional[int] = None
 
+        # A placeholder brings nothing but its relations: it lands on the person
+        # it stands for, or on nobody. Which one is a matter of identity, so it
+        # goes before the decision made on the screen.
+        if p.get('is_placeholder'):
+            local_id = via_placeholder.get(inc_id) or (
+                dec.get('merge_with_id') if action == 'merge' else None)
+            if local_id is None:
+                cur = conn.execute(
+                    "INSERT INTO persons (stable_id, is_placeholder) VALUES (?, 1)",
+                    (_claim_stable_id(conn, 'persons', p.get('stable_id')),))
+                local_id = cur.lastrowid
+                choices.made('persons', local_id)
+                rollback['created_person_ids'].append(local_id)
+                stats['persons_created'] += 1
+            else:
+                stats['persons_merged'] += 1
+            conn.commit()
+            id_remap[inc_id] = local_id
+            continue
+
+        # The person behind a placeholder received earlier: they take its place,
+        # and with it the relations it was holding.
+        stand_in = via_placeholder.get(inc_id)
+        if stand_in is not None and dec.get('merge_with_id') in (None, stand_in):
+            updates = {f: p.get(f) for f in _MERGE_FIELDS if p.get(f) is not None}
+            updates.update(name=p.get('name'), stable_id=p.get('stable_id'), is_placeholder=0)
+            old = conn.execute("SELECT * FROM persons WHERE id = ?", (stand_in,)).fetchone()
+            rollback['merged_snapshots'].append({'id': stand_in, 'before': {f: old[f] for f in updates}})
+            conn.execute(
+                f"UPDATE persons SET {', '.join(f'{k} = ?' for k in updates)} WHERE id = ?",
+                [*updates.values(), stand_in])
+            conn.commit()
+            made('persons', stand_in)
+            id_remap[inc_id] = stand_in
+            stats['persons_merged'] += 1
+            continue
+
         if action == 'merge' and dec.get('merge_with_id'):
             merge_id = dec['merge_with_id']
             ex = conn.execute("SELECT * FROM persons WHERE id = ?", (merge_id,)).fetchone()
             if ex:
-                if strategy == 'fill_missing':
+                if 'fields' in dec:
+                    updates = {c: p.get(c) for c in columns_of(dec['fields'])}
+                    if any(c in updates for c in _NAME_PARTS):
+                        parts = [updates.get(c, ex[c]) for c in _NAME_PARTS]
+                        updates['name'] = ' '.join(x.strip() for x in parts if x and x.strip()) or p.get('name')
+                elif strategy == 'fill_missing':
                     updates = {f: p.get(f) for f in _MERGE_FIELDS if ex[f] is None and p.get(f) is not None}
                 else:
                     updates = {f: p.get(f) for f in _MERGE_FIELDS if p.get(f) is not None}
@@ -740,6 +965,7 @@ def execute_merge(
                     set_clause = ', '.join(f"{k} = ?" for k in updates)
                     conn.execute(f"UPDATE persons SET {set_clause} WHERE id = ?", [*updates.values(), merge_id])
                     conn.commit()
+                    came('persons', merge_id, updates)
                 local_id = merge_id
                 id_remap[inc_id] = merge_id
                 stats['persons_merged'] += 1
@@ -752,8 +978,9 @@ def execute_merge(
                 " birth_date, birth_year, birth_place, "
                 " christening_date, christening_year, christening_place, "
                 " death_date, death_year, death_place, "
-                " burial_date, burial_year, burial_place) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " burial_date, burial_year, burial_place, "
+                " religion, nationality, cause_of_death, education, notes) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     _claim_stable_id(conn, 'persons', p.get('stable_id')),
                     name, p.get('title'), p.get('first_name'), p.get('last_name'),
@@ -762,10 +989,12 @@ def execute_merge(
                     p.get('christening_date'), p.get('christening_year'), p.get('christening_place'),
                     p.get('death_date'), p.get('death_year'), p.get('death_place'),
                     p.get('burial_date'), p.get('burial_year'), p.get('burial_place'),
+                    *(p.get(f) for f in _LATER_FIELDS),
                 ),
             )
             conn.commit()
             local_id = cur.lastrowid
+            made('persons', local_id)
             id_remap[inc_id] = local_id
             rollback['created_person_ids'].append(local_id)
             stats['persons_created'] += 1
@@ -777,9 +1006,10 @@ def execute_merge(
         if a is None or b is None:
             continue
 
-        known = _find_by_stable_id(conn, 'relations', rel.get('stable_id'))
+        known = choices.known('relations', rel) or _find_by_stable_id(conn, 'relations', rel.get('stable_id'))
         if known is not None:
             rel_id_remap[rel['id']] = known
+            take_over('relations', rel, known)
             continue
 
         rtype = rel.get('type', 'parent')
@@ -797,11 +1027,13 @@ def execute_merge(
         if dup:
             rel_id_remap[rel['id']] = dup[0]
             continue
+        if not choices.wanted('relations', rel):
+            continue
 
         if rtype == 'parent':
-            if conn.execute("SELECT COUNT(*) FROM relations WHERE type='parent' AND person_b_id=?", (b,)).fetchone()[0] >= 2:
-                continue
-            if _would_create_cycle(a, b, conn):
+            if conn.execute("SELECT COUNT(*) FROM relations WHERE type='parent' AND person_b_id=?", (b,)).fetchone()[0] >= 2 \
+                    or _would_create_cycle(a, b, conn):
+                stats['not_taken'] += choices.chosen('relations', rel)
                 continue
 
         cur = conn.execute(
@@ -812,6 +1044,7 @@ def execute_merge(
              rel.get('divorce_year'), rel.get('divorce_place')),
         )
         conn.commit()
+        choices.made('relations', cur.lastrowid)
         rel_id_remap[rel['id']] = cur.lastrowid
         rollback['added_relation_ids'].append(cur.lastrowid)
         stats['relations_added'] += 1
@@ -826,9 +1059,11 @@ def execute_merge(
         # A note we have seen before is the same note even if its text has been
         # edited since — which is precisely the case the content check below
         # cannot recognise, and would import as a second copy.
-        known = _find_by_stable_id(conn, 'person_notes', note.get('stable_id'))
+        known = choices.known('person_notes', note) or \
+            _find_by_stable_id(conn, 'person_notes', note.get('stable_id'))
         if known is not None:
             note_id_remap[note['id']] = known
+            take_over('person_notes', note, known)
             continue
         # Skip if identical content already exists for this person.
         dup = conn.execute(
@@ -838,6 +1073,8 @@ def execute_merge(
         if dup:
             note_id_remap[note['id']] = dup[0]
             continue
+        if not choices.wanted('person_notes', note):
+            continue
         cur = conn.execute(
             "INSERT INTO person_notes (stable_id, person_id, title, content, sort_order, created_at, updated_at) "
             "VALUES (?,?,?,?,?,datetime('now'),datetime('now'))",
@@ -845,6 +1082,7 @@ def execute_merge(
              local_pid, title, content, note.get('sort_order') or 0),
         )
         conn.commit()
+        made('person_notes', cur.lastrowid)
         note_id_remap[note['id']] = cur.lastrowid
         rollback['added_note_ids'].append(cur.lastrowid)
 
@@ -861,18 +1099,21 @@ def execute_merge(
                 for ep in ev_eps
                 if ep['person_id'] in id_remap and id_remap[ep['person_id']] is not None
             ]
-            if not local_participants:
+            known = choices.known('events', ev)
+            if known is None and not local_participants and (ev_eps or not choices.chosen('events', ev)):
+                stats['not_taken'] += choices.chosen('events', ev)      # nobody of it was taken
                 continue
 
             ev_title  = ev.get('title')
             ev_date   = ev.get('date')
-            first_pid = local_participants[0][0]
+            first_pid = local_participants[0][0] if local_participants else None
 
             # An event we have seen before, whatever its title says now. The
             # title+date check below cannot recognise one whose title was
             # edited on either side, and imports it a second time.
-            known = _find_by_stable_id(conn, 'events', ev.get('stable_id'))
             if known is None:
+                known = _find_by_stable_id(conn, 'events', ev.get('stable_id'))
+            if known is None and first_pid is not None:
                 # The fallback: same first participant, same title, same date.
                 # It returns the *event* id so the remap can be recorded — a
                 # deduplicated event that left `ev_id_remap` empty dropped its
@@ -887,6 +1128,16 @@ def execute_merge(
                 known = dup[0] if dup else None
             if known is not None:
                 ev_id_remap[ev['id']] = known
+                take_over('events', ev, known)
+                if 'people' in choices.fields('events', ev['id']):
+                    present = {r[0] for r in conn.execute(
+                        "SELECT person_id FROM event_persons WHERE event_id = ?", (known,))}
+                    for pid, role in local_participants:
+                        if pid not in present:
+                            tie('event_persons', event_id=known, person_id=pid, role=role, featured=0)
+                    conn.commit()
+                continue
+            if not choices.wanted('events', ev):
                 continue
 
             cur = conn.execute(
@@ -897,6 +1148,7 @@ def execute_merge(
                  ev.get('year'), ev.get('place'), ev.get('description')),
             )
             new_ev_id = cur.lastrowid
+            made('events', new_ev_id)
             ev_id_remap[ev['id']] = new_ev_id
             for pid, role in local_participants:
                 conn.execute(
@@ -911,25 +1163,22 @@ def execute_merge(
                 )
             conn.commit()
 
-            all_merged = all(
-                dec_map.get(ep['person_id'], {}).get('action') == 'merge'
-                for ep in ev_eps
-                if ep['person_id'] in id_remap and id_remap[ep['person_id']] is not None
-            )
-            if all_merged:
-                rollback['added_event_ids'].append(new_ev_id)
+            rollback['added_event_ids'].append(new_ev_id)
             stats['events_added'] += 1
 
     # ── 5. Documents ──────────────────────────────────────────────────────────
     if include_docs:
         docs_dir.mkdir(parents=True, exist_ok=True)
         doc_id_remap = {}
+        linked: dict[int, list[int]] = {}
+        for dp in incoming_data.get('document_persons', []):
+            linked.setdefault(dp['document_id'], []).append(dp['person_id'])
         # Incoming documents that turned out to be ones we already hold. They
         # keep their local id for the citation and link remaps below, but
         # nothing of theirs is written again — their bytes are on disk already.
         reused_doc_inc_ids: set[int] = set()
         try:
-            with zipfile.ZipFile(io.BytesIO(zip_data)) as zf:
+            with _open_archive(zip_data) as zf:
                 zip_names = set(zf.namelist())
                 for doc in incoming_data['documents']:
                     # A document with no owner belongs to the project, not to a
@@ -937,7 +1186,12 @@ def execute_merge(
                     # on its own. One with an owner we did not import does not.
                     unowned = doc['person_id'] is None
                     local_pid = None if unowned else id_remap.get(doc['person_id'])
-                    if local_pid is None and not unowned:
+                    known = choices.known('documents', doc)
+                    chosen = known is None and choices.chosen('documents', doc)
+                    if chosen and local_pid is None and not unowned:    # somebody else of it was taken
+                        local_pid = next((p for d in linked.get(doc['id'], ()) if (p := id_remap.get(d)) is not None), None)
+                    if known is None and local_pid is None and not unowned:
+                        stats['not_taken'] += chosen
                         continue
 
                     # Documents had no dedup at all before `stable_id`: every
@@ -946,14 +1200,26 @@ def execute_merge(
                     # heuristic fallback here on purpose — two scans of the same
                     # certificate are legitimately two documents, and only a
                     # shared identity says otherwise.
-                    known = _find_by_stable_id(conn, 'documents', doc.get('stable_id'))
+                    if known is None:
+                        known = _find_by_stable_id(conn, 'documents', doc.get('stable_id'))
+                    arc = f"documents/{doc['stored_name']}"
                     if known is not None:
                         doc_id_remap[doc['id']] = known
                         reused_doc_inc_ids.add(doc['id'])
+                        take_over('documents', doc, known)
+                        if 'body' in choices.fields('documents', doc['id']) and arc in zip_names:
+                            body = docs_dir / conn.execute(
+                                "SELECT stored_name FROM documents WHERE id = ?", (known,)).fetchone()[0]
+                            rollback['updated_files'].append(
+                                {'path': str(body), 'before': body.read_bytes() if body.is_file() else None})
+                            body.write_bytes(zf.read(arc))
+                            foreign_files.append(body)
+                        continue
+                    if not choices.wanted('documents', doc):
                         continue
 
-                    arc = f"documents/{doc['stored_name']}"
                     if arc not in zip_names:
+                        stats['not_taken'] += chosen
                         continue
                     ext = Path(doc['stored_name']).suffix
                     new_stored = f"{uuid.uuid4().hex}{ext}"
@@ -964,20 +1230,20 @@ def execute_merge(
                     # opaque file: no Markdown rendering, no text editor.
                     cur = conn.execute(
                         "INSERT INTO documents "
-                        "(stable_id, person_id, stored_name, filename, mime_type, title, doc_type, year, description, is_text, created_at) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now'))",
+                        "(stable_id, person_id, stored_name, filename, mime_type, title, doc_type, year, date, description, is_text, created_at) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,datetime('now'))",
                         (_claim_stable_id(conn, 'documents', doc.get('stable_id')),
                          local_pid, new_stored, doc.get('filename'), mime,
-                         doc.get('title'), doc.get('doc_type'), doc.get('year'), doc.get('description'),
+                         doc.get('title'), doc.get('doc_type'), doc.get('year'), doc.get('date'), doc.get('description'),
                          1 if doc.get('is_text') else 0),
                     )
                     new_doc_id = cur.lastrowid
                     doc_id_remap[doc['id']] = new_doc_id
                     conn.commit()
-                    # Documents of newly created persons go away with the person;
-                    # these two cases have to name themselves for an undo.
-                    if unowned or dec_map.get(doc['person_id'], {}).get('action') == 'merge':
-                        rollback['added_documents'].append({'id': new_doc_id, 'stored_name': new_stored})
+                    made('documents', new_doc_id)
+                    if doc.get('is_text'):
+                        foreign_files.append(docs_dir / new_stored)
+                    rollback['added_documents'].append({'id': new_doc_id, 'stored_name': new_stored})
                     stats['documents_added'] += 1
 
                 # Extra files beyond each document's primary one (v10+) — every
@@ -1006,17 +1272,21 @@ def execute_merge(
                 new_pid    = id_remap.get(dp['person_id'])
                 if new_doc_id is None or new_pid is None:
                     continue
-                conn.execute(
-                    "INSERT OR IGNORE INTO document_persons (document_id, person_id, role) VALUES (?,?,?)",
-                    (new_doc_id, new_pid, dp.get('role')),
-                )
+                if not (choices.joins(('documents', new_doc_id))
+                        or 'people' in choices.fields('documents', dp['document_id'])):
+                    continue
+                tie('document_persons', or_ignore=True, document_id=new_doc_id, person_id=new_pid, role=dp.get('role'))
             conn.commit()
 
         except zipfile.BadZipFile:
             pass
 
     # ── 6. Images + Faces + Clusters ─────────────────────────────────────────
-    if options.get('include_images', True) and incoming_data.get('clusters'):
+    if options.get('include_images', True) and incoming_data.get('package') is not None:
+        _merge_package_photos(conn, incoming_data, zip_data, db_path, choices, id_remap,
+                              img_id_remap, cl_id_remap, rollback, stats)
+        _root_new_images(conn, db_path, rollback)
+    elif options.get('include_images', True) and incoming_data.get('clusters'):
         imported_dir = db_path.parent / "imported" / "images"
         imported_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1047,7 +1317,7 @@ def execute_merge(
         }
 
         try:
-            with zipfile.ZipFile(io.BytesIO(zip_data)) as zf:
+            with _open_archive(zip_data) as zf:
                 zip_names = set(zf.namelist())
 
                 # ── 6a. Clusters ──────────────────────────────────────────────
@@ -1203,19 +1473,14 @@ def execute_merge(
         except zipfile.BadZipFile:
             pass
 
-        # The merged photos join this project's library roots now rather than
-        # at the next activation (library_roots.assign_unrooted).
-        library_roots.assign_unrooted(
-            conn, db_path.parent.name, db_path.parent,
-            library_roots.roots_config(lr_cfg, db_path.parent.name))
-        conn.commit()
+        _root_new_images(conn, db_path, rollback)
 
     # ── 7. Sources + Citations ────────────────────────────────────────────────
     if include_sources:
         for src in incoming_data.get('sources', []):
             # Identity first, then the title/author/year fallback — a source
             # whose title was corrected on either side is still the same source.
-            known = _find_by_stable_id(conn, 'sources', src.get('stable_id'))
+            known = choices.known('sources', src) or _find_by_stable_id(conn, 'sources', src.get('stable_id'))
             if known is None:
                 dup = conn.execute(
                     "SELECT id FROM sources WHERE title IS ? AND author IS ? AND year IS ?",
@@ -1224,6 +1489,9 @@ def execute_merge(
                 known = dup[0] if dup else None
             if known is not None:
                 src_id_remap[src['id']] = known
+                take_over('sources', src, known)
+                continue
+            if not choices.wanted('sources', src):
                 continue
             local_doc_id = doc_id_remap.get(src['document_id']) if src.get('document_id') else None
             local_ev_id  = ev_id_remap.get(src['event_id'])    if src.get('event_id')    else None
@@ -1238,6 +1506,7 @@ def execute_merge(
             )
             conn.commit()
             new_src_id = cur.lastrowid
+            made('sources', new_src_id)
             src_id_remap[src['id']] = new_src_id
             rollback['added_source_ids'].append(new_src_id)
             stats['sources_added'] += 1
@@ -1260,14 +1529,11 @@ def execute_merge(
                 "AND relation_id IS ?",
                 (local_pid, local_src_id, cit.get('fact'), local_rel_id),
             ).fetchone()
-            if dup:
+            if dup or not choices.joins(('persons', local_pid), ('sources', local_src_id),
+                                        ('relations', local_rel_id)):
                 continue
-            conn.execute(
-                "INSERT INTO citations (source_id, person_id, fact, detail, notes, relation_id) "
-                "VALUES (?,?,?,?,?,?)",
-                (local_src_id, local_pid, cit.get('fact'), cit.get('detail'), cit.get('notes'),
-                 local_rel_id),
-            )
+            tie('citations', source_id=local_src_id, person_id=local_pid, fact=cit.get('fact'),
+                detail=cit.get('detail'), notes=cit.get('notes'), relation_id=local_rel_id)
         conn.commit()
 
         for nc in incoming_data.get('note_citations', []):
@@ -1283,12 +1549,10 @@ def execute_merge(
                 "SELECT id FROM note_citations WHERE note_id = ? AND source_id IS ? AND marker IS ?",
                 (local_note_id, local_src_id, nc.get('marker')),
             ).fetchone()
-            if dup:
+            if dup or not (choices.joins(('person_notes', local_note_id)) or choices.fields('person_notes', nc['note_id'])):
                 continue
-            conn.execute(
-                "INSERT INTO note_citations (note_id, source_id, marker, detail, custom_label) VALUES (?,?,?,?,?)",
-                (local_note_id, local_src_id, nc.get('marker'), nc.get('detail'), nc.get('custom_label')),
-            )
+            tie('note_citations', note_id=local_note_id, source_id=local_src_id, marker=nc.get('marker'),
+                detail=nc.get('detail'), custom_label=nc.get('custom_label'))
         conn.commit()
 
         # Body references of text documents — same shape, keyed to the document.
@@ -1303,13 +1567,10 @@ def execute_merge(
                 "SELECT id FROM document_citations WHERE document_id = ? AND marker IS ?",
                 (local_doc_id, dc.get('marker')),
             ).fetchone()
-            if dup:
+            if dup or not (choices.joins(('documents', local_doc_id)) or choices.fields('documents', dc['document_id'])):
                 continue
-            conn.execute(
-                "INSERT INTO document_citations (document_id, source_id, marker, detail, custom_label) "
-                "VALUES (?,?,?,?,?)",
-                (local_doc_id, local_src_id, dc.get('marker'), dc.get('detail'), dc.get('custom_label')),
-            )
+            tie('document_citations', document_id=local_doc_id, source_id=local_src_id, marker=dc.get('marker'),
+                detail=dc.get('detail'), custom_label=dc.get('custom_label'))
         conn.commit()
 
         # References inside a document's description field — same shape again.
@@ -1324,13 +1585,10 @@ def execute_merge(
                 "SELECT id FROM document_description_citations WHERE document_id = ? AND marker IS ?",
                 (local_doc_id, ddc.get('marker')),
             ).fetchone()
-            if dup:
+            if dup or not (choices.joins(('documents', local_doc_id)) or choices.fields('documents', ddc['document_id'])):
                 continue
-            conn.execute(
-                "INSERT INTO document_description_citations (document_id, source_id, marker, detail, custom_label) "
-                "VALUES (?,?,?,?,?)",
-                (local_doc_id, local_src_id, ddc.get('marker'), ddc.get('detail'), ddc.get('custom_label')),
-            )
+            tie('document_description_citations', document_id=local_doc_id, source_id=local_src_id, marker=ddc.get('marker'),
+                detail=ddc.get('detail'), custom_label=ddc.get('custom_label'))
         conn.commit()
 
         # References inside an event's description — the same shape once more,
@@ -1346,13 +1604,10 @@ def execute_merge(
                 "SELECT id FROM event_description_citations WHERE event_id = ? AND marker IS ?",
                 (local_ev_id, edc.get('marker')),
             ).fetchone()
-            if dup:
+            if dup or not (choices.joins(('events', local_ev_id)) or choices.fields('events', edc['event_id'])):
                 continue
-            conn.execute(
-                "INSERT INTO event_description_citations (event_id, source_id, marker, detail, custom_label) "
-                "VALUES (?,?,?,?,?)",
-                (local_ev_id, local_src_id, edc.get('marker'), edc.get('detail'), edc.get('custom_label')),
-            )
+            tie('event_description_citations', event_id=local_ev_id, source_id=local_src_id, marker=edc.get('marker'),
+                detail=edc.get('detail'), custom_label=edc.get('custom_label'))
         conn.commit()
 
     # ── 8. Event images ───────────────────────────────────────────────────────
@@ -1362,10 +1617,9 @@ def execute_merge(
             local_img_id = img_id_remap.get(ei['image_id'])
             if local_ev_id is None or local_img_id is None:
                 continue
-            conn.execute(
-                "INSERT OR IGNORE INTO event_images (event_id, image_id) VALUES (?,?)",
-                (local_ev_id, local_img_id),
-            )
+            if choices.joins(('events', local_ev_id)) if choices.photos_are_asked \
+                    else choices.joins(('events', local_ev_id), ('images', local_img_id)):
+                tie('event_images', or_ignore=True, event_id=local_ev_id, image_id=local_img_id)
         conn.commit()
 
     # Photos attached to text documents. Only images that actually came across
@@ -1377,11 +1631,9 @@ def execute_merge(
             local_img_id = img_id_remap.get(di['image_id'])
             if local_doc_id is None or local_img_id is None:
                 continue
-            conn.execute(
-                "INSERT OR IGNORE INTO document_images (document_id, image_id, sort_order, caption) "
-                "VALUES (?,?,?,?)",
-                (local_doc_id, local_img_id, di.get('sort_order') or 0, di.get('caption')),
-            )
+            if choices.joins(('documents', local_doc_id), ('images', local_img_id)):
+                tie('document_images', or_ignore=True, document_id=local_doc_id, image_id=local_img_id,
+                    sort_order=di.get('sort_order') or 0, caption=di.get('caption'))
         conn.commit()
 
     # ── 9. Auto-set thumbnail for persons without one ─────────────────────────
@@ -1412,5 +1664,152 @@ def execute_merge(
             )
     conn.commit()
 
+    # ── 10. Links inside texts ────────────────────────────────────────────────
+    # A mention names a person or a document by its id over there, which is
+    # somebody else's here. Last, because every section adds to the remaps.
+    for table, column, row_id in foreign_texts:
+        text = conn.execute(f"SELECT {column} FROM {table} WHERE id = ?", (row_id,)).fetchone()[0]
+        moved = remap_mentions(text or '', id_remap.get, doc_id_remap.get)
+        if text and moved != text:
+            conn.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (moved, row_id))
+    conn.commit()
+    for path in foreign_files:
+        text = path.read_bytes().decode('utf-8', 'replace')
+        moved = remap_mentions(text, id_remap.get, doc_id_remap.get)
+        if moved != text:
+            path.write_bytes(moved.encode('utf-8'))
+
+    rollback['created'] = choices.created
+    rollback['remaps'] = {
+        'persons': id_remap, 'relations': rel_id_remap, 'person_notes': note_id_remap, 'events': ev_id_remap,
+        'documents': doc_id_remap, 'sources': src_id_remap, 'images': img_id_remap}
     conn.close()
     return stats, rollback
+
+
+# ── Photos of a hub package ───────────────────────────────────────────────────
+
+def _root_new_images(conn: sqlite3.Connection, db_path: Path, rollback: dict) -> None:
+    """The merged photos join this project's library roots now rather than at the
+    next activation (library_roots.assign_unrooted)."""
+    def roots() -> set[int]:
+        return {r[0] for r in conn.execute("SELECT id FROM library_roots")}
+
+    before = roots()
+    library_roots.assign_unrooted(
+        conn, db_path.parent.name, db_path.parent,
+        library_roots.roots_config(library_roots.read_config(db_path.parent.parent), db_path.parent.name))
+    conn.commit()
+    rollback['added_root_ids'] = sorted(roots() - before)
+
+
+def _overlap(a: list[float], b: list[float]) -> float:
+    both = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    either = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both
+    return both / either if either > 0 else 0
+
+
+def _merge_package_photos(
+    conn: sqlite3.Connection, incoming: dict, archive: bytes | Path, db_path: Path, choices: _Choices,
+    id_remap: dict, img_id_remap: dict, cl_id_remap: dict, rollback: dict, stats: dict,
+) -> None:
+    """Web images, with names on faces and no embeddings.
+
+    A photo whose original is on this machine is referenced, never copied: in this
+    project already, or in another one. Only otherwise is the web image saved. The
+    boxes are in the coordinates of the web image, so they are scaled to the file that
+    is used. A face somebody here has named or dismissed stays as it is.
+    """
+    images = {i['id']: i for i in incoming['images']}
+    faces_on: dict[int, list[dict]] = {}
+    for face in incoming['faces']:
+        faces_on.setdefault(face['image_id'], []).append(face)
+    person_of = {c['id']: id_remap.get(c['person_id']) for c in incoming['clusters']}
+    elsewhere = _build_local_image_index(db_path.parent.parent, db_path.parent.name)
+    folder = db_path.parent / "imported" / "images"
+    clusters: dict[int, int] = {}
+
+    def cluster_for(person_id: int) -> int:
+        if person_id not in clusters:
+            row = conn.execute(
+                "SELECT id FROM clusters WHERE person_id = ? AND label != -1 AND is_private = 0 ORDER BY id",
+                (person_id,)).fetchone()
+            if row is None:
+                label = max((conn.execute("SELECT MAX(label) FROM clusters").fetchone()[0] or 0) + 1, 0)
+                row = [conn.execute("INSERT INTO clusters (label, person_id) VALUES (?, ?)",
+                                    (label, person_id)).lastrowid]
+                rollback['added_cluster_ids'].append(row[0])
+                stats['clusters_linked'] += 1
+            clusters[person_id] = row[0]
+        return clusters[person_id]
+
+    with _open_archive(archive) as zf:
+        for img in images.values():
+            original = img.get('original_hash')
+            known = choices.known('images', img) or _find_by_stable_id(conn, 'images', img.get('stable_id'))
+            if known is None:
+                row = conn.execute("SELECT id FROM images WHERE content_hash IS NOT NULL AND content_hash IN (?, ?) "
+                                   "ORDER BY id", (original, img.get('content_hash'))).fetchone()
+                known = row and row[0]
+            if known is None and not choices.wanted('images', img):
+                img_id_remap[img['id']] = None
+                continue
+            name_them = known is None or not choices.on or 'people' in choices.fields('images', img['id'])
+            if known is None:
+                path = elsewhere.get(f"hash:{original}")
+                owns_file = not (path and _sha256_file(Path(path)) == original)
+                if owns_file:
+                    folder.mkdir(parents=True, exist_ok=True)
+                    path = str(folder / f"{uuid.uuid4().hex}_{img['stable_id']}.jpg")
+                    Path(path).write_bytes(zf.read(img['path']))
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO images (stable_id, path, mtime, exif_date, scan_status, content_hash) "
+                    "VALUES (?,?,?,?,'done',?)",
+                    (_claim_stable_id(conn, 'images', img.get('stable_id')), path, os.stat(path).st_mtime,
+                     img.get('exif_date'), img.get('content_hash') if owns_file else original))
+                if cur.rowcount == 1:
+                    known = cur.lastrowid
+                    choices.made('images', known)
+                    rollback['added_image_ids'].append({'id': known, 'path': path, 'owns_file': owns_file})
+                    stats['images_imported'] += 1
+                else:       # this project has that very file, and no hash for it yet
+                    known = conn.execute("SELECT id FROM images WHERE path = ?", (path,)).fetchone()[0]
+            img_id_remap[img['id']] = known
+            named = [(f, person_of[f['cluster_id']]) for f in faces_on.get(img['id'], ())
+                     if person_of.get(f['cluster_id']) is not None]
+            if named and name_them:
+                _name_faces(conn, img, known, named, cluster_for, cl_id_remap, rollback)
+            conn.commit()
+
+
+def _name_faces(
+    conn: sqlite3.Connection, img: dict, image_id: int, named: list[tuple[dict, int]], cluster_for,
+    cl_id_remap: dict, rollback: dict,
+) -> None:
+    pixels = load_image_bgr(Path(conn.execute("SELECT path FROM images WHERE id = ?", (image_id,)).fetchone()[0]))
+    if pixels is None or not img.get('width') or not img.get('height'):
+        return      # not there now: without its size the boxes cannot be placed
+    across, down = pixels.shape[1] / img['width'], pixels.shape[0] / img['height']
+    here = [dict(r) for r in conn.execute(
+        "SELECT f.id, f.bbox_json, f.dismissed, f.cluster_id, f.manually_assigned, c.person_id FROM faces f "
+        "LEFT JOIN clusters c ON c.id = f.cluster_id WHERE f.image_id = ?", (image_id,))]
+    for face, person_id in named:
+        x1, y1, x2, y2 = json.loads(face['bbox_json'])
+        box = [round(x1 * across, 1), round(y1 * down, 1), round(x2 * across, 1), round(y2 * down, 1)]
+        found = max(here, key=lambda f: _overlap(json.loads(f['bbox_json']), box), default=None)
+        if found is not None and _overlap(json.loads(found['bbox_json']), box) >= 0.5:
+            if found['person_id'] is not None or found['dismissed']:
+                continue
+            cluster = cluster_for(person_id)
+            rollback['updated_rows'].append({'table': 'faces', 'id': found['id'], 'before': {
+                'cluster_id': found['cluster_id'], 'manually_assigned': found['manually_assigned']}})
+            conn.execute("UPDATE faces SET cluster_id = ?, manually_assigned = 1 WHERE id = ?", (cluster, found['id']))
+            found['person_id'] = person_id
+        else:
+            cluster = cluster_for(person_id)
+            # An empty embedding: the clustering leaves such a face alone.
+            cur = conn.execute(
+                "INSERT INTO faces (image_id, bbox_json, embedding, det_score, cluster_id, manually_assigned, dismissed) "
+                "VALUES (?,?,?,?,?,1,0)", (image_id, json.dumps(box), b"", face.get('det_score') or 0.0, cluster))
+            rollback['added_face_ids'].append(cur.lastrowid)
+        cl_id_remap[face['cluster_id']] = cluster

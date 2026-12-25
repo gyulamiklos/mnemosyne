@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
+import { useAbilities, useArrangement } from '../abilities'
 import { useBackdropClose } from '../modalBackdrop'
 import type { LinkedCluster, PersonFull, Relation, ImageItem, ImagePerson, PersonDocument, DocumentType, Source, Citation } from '../types'
 import NameEditor, { NameParts, namePartsFromPerson, deriveDisplayName } from './NameEditor'
@@ -13,8 +14,13 @@ import NoteEditorComponent from './NoteEditor'
 import EventTimeline from './EventTimeline'
 import RelationPathModal from './RelationPathModal'
 import { docTypeLabel, builtinDocTypeOptions } from '../docTypes'
+import { copyOf } from '../fileCopy'
 import { plainMentions } from '../markdown'
+import { refreshNames } from './PersonSelect'
 import { useFamilyContext, FamilyContextLines, personLifeSummary } from '../familyContext'
+import { Button, IconButton, PhotoGrid } from '../ui'
+import { forTheViewer, PhotoFacts, PhotoViewer } from './PhotoViewer'
+import { LineName, RingAvatar, useLines } from '../lineMarks'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -31,14 +37,6 @@ function fmtDate(iso: string, locale: string) {
 function formatDate(date: string | null | undefined, fallbackYear: number | null | undefined, locale: string): string | null {
   if (date) return formatPartialDate(date, locale)
   return fallbackYear != null ? String(fallbackYear) : null
-}
-
-function lifespan(p: PersonFull, locale: string) {
-  const b = [formatDate(p.birth_date, p.birth_year, locale), p.birth_place].filter(Boolean).join(', ')
-  const d = [formatDate(p.death_date, p.death_year, locale), p.death_place].filter(Boolean).join(', ')
-  if (!b && !d) return null
-  if (p.death_year || p.death_place || p.death_date) return `${b || '?'} – ${d || '?'}`
-  return b ? `* ${b}` : null
 }
 
 function calcAge(p: PersonFull): { age: number; alive: boolean } | null {
@@ -167,18 +165,19 @@ function parseMeta(json: string | null): { width?: number; height?: number; make
   try { return JSON.parse(json) } catch { return {} }
 }
 
-function Lightbox({ images, idx, onClose, onChange, onNavigateTo }: {
+function Lightbox({ images: listed, idx, onClose, onChange, onNavigateTo }: {
   images: ImageItem[]
   idx: number
   onClose: () => void
   onChange: (i: number) => void
   onNavigateTo: (id: number) => void
 }) {
-  const t = useT()
-  const dateLocale = useDateLocale()
+  // Whoever loses their name on a photo loses it from their photos: the open one stays.
+  const [images] = useState(listed)
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (!forTheViewer(e)) return
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose() }
       if (e.key === 'ArrowLeft')  onChange(Math.max(0, idx - 1))
       if (e.key === 'ArrowRight') onChange(Math.min(images.length - 1, idx + 1))
     }
@@ -193,85 +192,14 @@ function Lightbox({ images, idx, onClose, onChange, onNavigateTo }: {
     staleTime: 120_000,
     enabled: img.face_count > 0,
   })
-  const exifMeta = parseMeta(img.meta_json)
-  const backdrop = useBackdropClose(onClose)
-
-  return createPortal(
-    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/90" {...backdrop}>
-      {/* Nav arrows */}
-      <button onClick={e => { e.stopPropagation(); onChange(idx - 1) }} disabled={idx === 0}
-        className="absolute left-4 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-zinc-800/80 hover:bg-zinc-700 disabled:opacity-20 flex items-center justify-center text-zinc-200 text-2xl transition-colors z-10">‹</button>
-      <button onClick={e => { e.stopPropagation(); onChange(idx + 1) }} disabled={idx === images.length - 1}
-        className="absolute right-4 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-zinc-800/80 hover:bg-zinc-700 disabled:opacity-20 flex items-center justify-center text-zinc-200 text-2xl transition-colors z-10">›</button>
-
-      {/* Card */}
-      <div
-        className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col mx-16"
-        style={{ maxHeight: '92vh', width: 'min(860px, calc(100vw - 120px))' }}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Image area */}
-        <div className="bg-zinc-950 flex items-center justify-center overflow-hidden relative" style={{ maxHeight: '68vh', minHeight: 200 }}>
-          <img
-            key={img.id}
-            src={api.imageViewUrl(img.id, 1400)}
-            alt={img.filename}
-            className="max-w-full max-h-full object-contain"
-            style={{ maxHeight: '68vh' }}
-          />
-          <div className="absolute bottom-2 right-2 bg-black/60 rounded-lg px-2 py-0.5 text-xs text-zinc-400 tabular-nums">
-            {idx + 1} / {images.length}
-          </div>
-        </div>
-
-        {/* Metadata */}
-        <div className="px-5 py-4 flex items-start justify-between gap-4 overflow-y-auto">
-          <div className="min-w-0 flex-1 space-y-2">
-            <div>
-              <p className="font-semibold text-zinc-100 truncate" title={img.filename}>{img.filename}</p>
-              <p className="text-xs text-zinc-500 truncate mt-0.5" title={img.path}>{img.path}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500">
-              {img.exif_date && (
-                <span className="flex items-center gap-1 text-zinc-300 font-medium">
-                  <svg className="w-3 h-3 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                  {new Date(img.exif_date).toLocaleString(dateLocale)}
-                </span>
-              )}
-              {(exifMeta.make || exifMeta.model) && (
-                <span>{[exifMeta.make, exifMeta.model].filter(Boolean).join(' ')}</span>
-              )}
-              {exifMeta.width && exifMeta.height && (
-                <span>{exifMeta.width} × {exifMeta.height}</span>
-              )}
-            </div>
-            {persons.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-zinc-600">{t('person.lightboxPersons')}</span>
-                {persons.map(p => (
-                  <button key={p.person_id}
-                    onClick={() => { onNavigateTo(p.person_id); onClose() }}
-                    className="inline-flex items-center gap-1 pl-0.5 pr-2 py-0.5 bg-zinc-800 border border-zinc-700 hover:border-zinc-500 hover:bg-zinc-700 rounded-full text-xs text-zinc-300 transition-colors cursor-pointer">
-                    <img src={api.faceThumbnailUrl(p.face_id, 32)} alt=""
-                      className="w-4 h-4 rounded-full object-cover shrink-0" />
-                    {p.person_name ?? t('images.unnamed')}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <button onClick={onClose}
-            className="p-1.5 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 rounded-lg transition-colors shrink-0">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body
+  const exifMeta = parseMeta(img.meta_json), t = useT(), { files } = useAbilities()
+  return (
+    <PhotoViewer imageId={img.id} label={files ? img.filename : t('ui.photo')} index={idx} count={images.length} onStep={step => onChange(idx + step)} onClose={onClose}>
+      <PhotoFacts img={img} persons={persons}
+        camera={[exifMeta.make, exifMeta.model].filter(Boolean).join(' ')}
+        size={exifMeta.width && exifMeta.height ? `${exifMeta.width} × ${exifMeta.height}` : undefined}
+        onPerson={p => () => { onNavigateTo(p.person_id); onClose() }} />
+    </PhotoViewer>
   )
 }
 
@@ -279,22 +207,13 @@ function Lightbox({ images, idx, onClose, onChange, onNavigateTo }: {
 
 function PhotoGallery({ images, onOpen }: { images: ImageItem[]; onOpen: (i: number) => void }) {
   const dateLocale = useDateLocale()
-  return (
-    <div className="grid grid-cols-3 gap-1.5">
-      {images.map((img, i) => (
-        <button key={img.id} onClick={() => onOpen(i)}
-          className="aspect-square rounded-lg overflow-hidden bg-zinc-800 hover:ring-2 hover:ring-brand-400 transition-all group relative">
-          <img src={api.imageViewUrl(img.id, 360)} alt=""
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-          {img.exif_date && (
-            <div className="absolute bottom-0 left-0 right-0 bg-black/60 px-1.5 py-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-              <p className="text-xs text-zinc-300 text-center leading-tight">{fmtDate(img.exif_date, dateLocale)}</p>
-            </div>
-          )}
-        </button>
-      ))}
-    </div>
-  )
+  const t = useT()
+  const look = useArrangement(), { files } = useAbilities()
+  const sheet = useMemo(() => images.map(img => {
+    const { width, height } = parseMeta(img.meta_json)
+    return { id: img.id, ratio: width && height ? width / height : undefined, label: [img.exif_date && fmtDate(img.exif_date, dateLocale), files && img.filename].filter(Boolean).join(', ') || t('images.noDate') }
+  }), [images, dateLocale, files, t])
+  return <PhotoGrid label={t('person.photosSection')} photos={sheet} rowHeight={look === 'album' ? 112 : look === 'branches' ? 92 : 104} onOpen={onOpen} />
 }
 
 // ── Avatar ────────────────────────────────────────────────────────────────────
@@ -317,6 +236,32 @@ function Avatar({ person, size }: { person: PersonFull; size: number }) {
   )
 }
 
+function personYears(p: PersonFull): string {
+  const born = p.birth_date ? parseInt(p.birth_date) : p.birth_year, died = p.death_date ? parseInt(p.death_date) : p.death_year
+  if (born && died) return `${born}–${died}`
+  return born ? `* ${born}` : died ? `† ${died}` : ''
+}
+
+/** The portrait on the dark leaf: a print with its white edge. */
+function LeafPortrait({ person }: { person: PersonFull }) {
+  const [failed, setFailed] = useState(false)
+  return person.thumbnail_face_id && !failed
+    ? <img src={api.faceThumbnailUrl(person.thumbnail_face_id, 480)} alt="" onError={() => setFailed(true)} className="leaf-print w-full aspect-[5/6] object-cover" />
+    : <span aria-hidden="true" className="leaf-print w-full aspect-[5/6] flex items-center justify-center font-display text-6xl text-soft bg-raised">{displayInitials(person)}</span>
+}
+
+/** The face in the corner of the person's page, running to its edges. */
+function Portrait({ person }: { person: PersonFull }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className="shrink-0 w-42 min-h-44 max-h-64 relative bg-raised">
+      {person.thumbnail_face_id && !failed
+        ? <img src={api.faceThumbnailUrl(person.thumbnail_face_id, 400)} alt="" onError={() => setFailed(true)} className="absolute inset-0 w-full h-full object-cover" />
+        : <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-5xl font-medium text-soft">{displayInitials(person)}</span>}
+    </div>
+  )
+}
+
 // ── PersonPicker ──────────────────────────────────────────────────────────────
 
 function _personLifespan(p: PersonFull): string {
@@ -327,7 +272,7 @@ function _personLifespan(p: PersonFull): string {
   return years || p.birth_place || ''
 }
 
-function PersonPicker({ persons, excludeIds, relations, label, headerExtra, onSelect, onClose }: {
+export function PersonPicker({ persons, excludeIds, relations, label, headerExtra, onSelect, onClose }: {
   persons: PersonFull[]
   excludeIds: Set<number>
   relations: Relation[]
@@ -346,6 +291,7 @@ function PersonPicker({ persons, excludeIds, relations, label, headerExtra, onSe
   const [newBirthYear, setNewBirthYear] = useState('')
   const [newSex, setNewSex] = useState<'' | 'M' | 'F'>('')
   const [creating, setCreating] = useState(false)
+  const { edit: canCreate } = useAbilities()
 
   const personById = useMemo(() => new Map(persons.map(p => [p.id, p])), [persons])
 
@@ -375,7 +321,7 @@ function PersonPicker({ persons, excludeIds, relations, label, headerExtra, onSe
   }, [relations, personById])
 
   const filtered = persons
-    .filter(p => !excludeIds.has(p.id))
+    .filter(p => !p.is_placeholder && !excludeIds.has(p.id))
     .filter(p => (p.name ?? '').toLowerCase().includes(search.toLowerCase()))
     .slice(0, 12)
 
@@ -409,7 +355,7 @@ function PersonPicker({ persons, excludeIds, relations, label, headerExtra, onSe
     const INPUT = 'w-full bg-zinc-700 border border-zinc-600 rounded-lg px-3 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-brand-400'
     const LABEL = 'block text-xs text-zinc-500 mb-0.5'
     return (
-      <div className="fixed inset-0 z-[200] flex items-center justify-center" {...backdrop}>
+      <div className="picker-scrim fixed inset-0 z-[200] flex items-center justify-center" {...backdrop}>
         <div className="bg-zinc-800 border border-zinc-700 rounded-2xl shadow-2xl w-96 flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
           <div className="px-4 pt-3 pb-2 border-b border-zinc-700">
             <div className="flex items-center gap-2">
@@ -465,7 +411,7 @@ function PersonPicker({ persons, excludeIds, relations, label, headerExtra, onSe
   }
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center" {...backdrop}>
+    <div className="picker-scrim fixed inset-0 z-[200] flex items-center justify-center" {...backdrop}>
       <div className="bg-zinc-800 border border-zinc-700 rounded-2xl shadow-2xl w-96 flex flex-col overflow-hidden" style={{ maxHeight: 480 }} onClick={e => e.stopPropagation()}>
         <div className="px-4 pt-3 pb-2 border-b border-zinc-700">
           <p className="text-xs font-semibold text-zinc-300 mb-2">{label}</p>
@@ -506,13 +452,13 @@ function PersonPicker({ persons, excludeIds, relations, label, headerExtra, onSe
             )
           })}
         </div>
-        <div className="border-t border-zinc-700">
+        {canCreate && <div className="border-t border-zinc-700">
           <button onClick={() => setMode('create')}
             className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-zinc-700/60 transition-colors">
-            <div className="w-8 h-8 rounded-full bg-brand-700 flex items-center justify-center shrink-0 text-white text-base font-bold">+</div>
+            <div className="w-8 h-8 rounded-full bg-brand-700 flex items-center justify-center shrink-0 text-ink-strong text-base font-bold">+</div>
             <span className="text-sm text-brand-300 font-medium">{t('person.createNew')}</span>
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   )
@@ -586,6 +532,20 @@ function CoParentChoice({ options, persons, relations, value, onChange }: {
 
 type PickerMode = 'parent' | 'spouse' | 'child' | 'sibling' | null
 
+/** Who it is, inside the button that opens them: a row that tells people of one name apart. */
+function RelFace({ person }: { person: PersonFull }) {
+  const { nameOrder } = useSettings()
+  const lined = useArrangement() === 'branches'
+  const name = displayPersonName(person, nameOrder)
+  return <>
+    {lined ? <RingAvatar person={person} size={44} /> : <Avatar person={person} size={40} />}
+    <span className="min-w-0">
+      <span className="block text-sm font-medium text-ink break-words leading-tight">{name}</span>
+      <span className="block text-xs text-soft truncate">{personLifeSummary(person)}</span>
+    </span>
+  </>
+}
+
 function RelRow({
   label, persons, groups, editing, onNavigate, onRemove, addLabel, onAdd, addDisabled,
   relPrivacy, onTogglePrivacy,
@@ -609,7 +569,6 @@ function RelRow({
   onTogglePrivacy?: (relId: number, isPrivate: boolean) => Promise<void>
 }) {
   const t = useT()
-  const { nameOrder } = useSettings()
   const [privacyBusy, setPrivacyBusy] = useState<Set<number>>(new Set())
   if (!editing && persons.length === 0) return null
 
@@ -624,13 +583,14 @@ function RelRow({
     const priv = relPrivacy?.get(p.id)
     const isPrivate = priv?.isPrivate ?? false
     return (
-      <div key={p.id} className="inline-flex items-center group">
+      <div key={p.id} className={`rel-row inline-flex items-center group`}>
         <button
           onClick={() => onNavigate(p.id)}
+          disabled={p.is_placeholder}
+          title={p.is_placeholder ? t('person.privatePerson') : undefined}
           className="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/60 hover:border-zinc-500 rounded-full transition-colors max-w-[160px]"
         >
-          <Avatar person={p} size={20} />
-          <span className="text-xs text-zinc-200 truncate leading-none">{displayPersonName(p, nameOrder)}</span>
+          <RelFace person={p} />
         </button>
         {priv && onTogglePrivacy && (
           <button
@@ -696,17 +656,24 @@ function DocUploadForm({ personId, onDone }: { personId: number; onDone: () => v
   const { data: docTypes = [] } = useQuery<DocumentType[]>({ queryKey: ['doc-types'], queryFn: api.documentTypes.list })
   const fileRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
+  const [lost, setLost] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [docType, setDocType] = useState('other')
   const [year, setYear] = useState('')
   const [uploading, setUploading] = useState(false)
   const [dragOver, setDragOver] = useState(false)
+  const { report } = useAbilities()
 
   function handleDrop(e: React.DragEvent) {
     e.preventDefault()
     setDragOver(false)
-    const f = e.dataTransfer.files[0]
-    if (f) setFile(f)
+    void choose(e.dataTransfer.files[0])
+  }
+  // Copied at once: a file that changes while the form is filled in can no longer be read.
+  async function choose(chosen?: File) {
+    const copy = chosen ? await copyOf(chosen) : null
+    setFile(copy)
+    setLost(chosen && !copy ? chosen.name : null)
   }
 
   async function submit() {
@@ -721,7 +688,7 @@ function DocUploadForm({ personId, onDone }: { personId: number; onDone: () => v
       qc.invalidateQueries({ queryKey: ['person-docs', personId] })
       onDone()
     } catch (e) {
-      alert(t('person.uploadFailed', { e: String(e) }))
+      report(t('person.uploadFailed', { e: String(e) }))
     } finally {
       setUploading(false)
     }
@@ -737,13 +704,14 @@ function DocUploadForm({ personId, onDone }: { personId: number; onDone: () => v
         onClick={() => fileRef.current?.click()}
         className={`border-2 border-dashed rounded-lg px-3 py-3 text-center cursor-pointer transition-colors ${dragOver ? 'border-brand-400 bg-brand-500/10' : 'border-zinc-700 hover:border-zinc-500'}`}
       >
-        <input ref={fileRef} type="file" className="hidden" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+        <input ref={fileRef} type="file" className="hidden" onChange={e => void choose(e.target.files?.[0])} />
         {file ? (
           <p className="text-xs text-zinc-200 truncate">{file.name}</p>
         ) : (
           <p className="text-xs text-zinc-500">{t('person.uploadDropZone')}</p>
         )}
       </div>
+      {lost && <p role="alert" className="text-xs text-red-400">{t('docs.unreadable', { name: lost })}</p>}
 
       <input
         value={title}
@@ -800,12 +768,7 @@ function DocLinkExistingModal({ personId, linkedDocIds, onClose }: {
   const { data: types = [] }   = useQuery<DocumentType[]>({ queryKey: ['doc-types'], queryFn: api.documentTypes.list })
   const [search, setSearch] = useState('')
   const [linking, setLinking] = useState<number | null>(null)
-
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
-  }, [onClose])
+  useEscapeFirst(onClose)
 
   const typeMap = new Map(types.map(dt => [dt.key, dt.label]))
   const available = allDocs.filter(d => !linkedDocIds.has(d.id))
@@ -832,7 +795,7 @@ function DocLinkExistingModal({ personId, linkedDocIds, onClose }: {
         onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 pt-4 pb-3 border-b border-zinc-800 shrink-0">
           <p className="text-sm font-semibold text-zinc-100">{t('person.linkExistingDoc')}</p>
-          <button onClick={onClose} className="w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors">
+          <button onClick={onClose} className="w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-ink-strong transition-colors">
             <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" d="M6 6l12 12M6 18L18 6"/></svg>
           </button>
         </div>
@@ -877,22 +840,31 @@ function DocLinkExistingModal({ personId, linkedDocIds, onClose }: {
   )
 }
 
+/** The key is pressed on the button in the column that opened this, so it is taken before the column hears it. */
+function useEscapeFirst(onClose: () => void) {
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', h, true)
+    return () => window.removeEventListener('keydown', h, true)
+  }, [onClose])
+}
+
 // ── DocPreviewModal ───────────────────────────────────────────────────────────
 
 function DocPreviewModal({ doc, onClose }: { doc: PersonDocument; onClose: () => void }) {
   const t = useT()
   const url = api.documents.fileUrl(doc.id)
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
-  }, [onClose])
+  useEscapeFirst(onClose)
   const backdrop = useBackdropClose(onClose)
 
   return createPortal(
-    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/95" {...backdrop}>
+    <div className="on-photo fixed inset-0 z-[300] flex items-center justify-center bg-black/95" {...backdrop}>
       <button onClick={onClose}
-        className="absolute top-4 right-4 w-9 h-9 rounded-full bg-zinc-800/80 hover:bg-zinc-700 flex items-center justify-center text-zinc-300 hover:text-white text-lg transition-colors">
+        className="absolute top-4 right-4 w-9 h-9 rounded-full bg-zinc-800/80 hover:bg-zinc-700 flex items-center justify-center text-zinc-300 hover:text-ink-strong text-lg transition-colors">
         ✕
       </button>
       {isImage(doc.mime_type) ? (
@@ -934,7 +906,9 @@ function DocRow({ doc, onUnlink, onNavToDocument }: { doc: PersonDocument; onUnl
   const [saving, setSaving] = useState(false)
   const [promoting, setPromoting] = useState(false)
   const [privacyBusy, setPrivacyBusy] = useState(false)
-  const canPreview = isImage(doc.mime_type) || isPdf(doc.mime_type) || isAudio(doc.mime_type)
+  const can = useAbilities()
+  const shown = can.shows(doc.mime_type)
+  const canPreview = shown && (isImage(doc.mime_type) || isPdf(doc.mime_type) || isAudio(doc.mime_type))
 
   async function togglePrivacy() {
     setPrivacyBusy(true)
@@ -1021,7 +995,7 @@ function DocRow({ doc, onUnlink, onNavToDocument }: { doc: PersonDocument; onUnl
     <>
       {previewing && <DocPreviewModal doc={doc} onClose={() => setPreviewing(false)} />}
       <div className="flex items-center gap-2.5 py-1.5 group">
-        {isImage(doc.mime_type) ? (
+        {shown && isImage(doc.mime_type) ? (
           <button onClick={() => setPreviewing(true)} className="shrink-0 rounded overflow-hidden w-10 h-10 bg-zinc-800 border border-zinc-700">
             <img src={api.documents.fileUrl(doc.id)} alt="" className="w-10 h-10 object-cover" />
           </button>
@@ -1061,7 +1035,7 @@ function DocRow({ doc, onUnlink, onNavToDocument }: { doc: PersonDocument; onUnl
             )}
           </div>
         </div>
-        <button
+        {can.privacy && <button
           onClick={togglePrivacy}
           disabled={privacyBusy}
           title={doc.is_private ? t('person.privacyOn') : t('person.privacyOff')}
@@ -1076,7 +1050,7 @@ function DocRow({ doc, onUnlink, onNavToDocument }: { doc: PersonDocument; onUnl
               <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 019.9-1" />
             </svg>
           )}
-        </button>
+        </button>}
         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
           {canPreview && (
             <button onClick={() => setPreviewing(true)} title={t('person.preview')}
@@ -1087,7 +1061,7 @@ function DocRow({ doc, onUnlink, onNavToDocument }: { doc: PersonDocument; onUnl
               </svg>
             </button>
           )}
-          {doc.source_id == null && (
+          {can.edit && doc.source_id == null && (
             <button onClick={promote} disabled={promoting} title={t('person.addToSourceLib')}
               className="w-6 h-6 rounded flex items-center justify-center text-zinc-500 hover:text-amber-400 hover:bg-zinc-700 transition-colors">
               {promoting ? (
@@ -1111,18 +1085,18 @@ function DocRow({ doc, onUnlink, onNavToDocument }: { doc: PersonDocument; onUnl
               <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
             </svg>
           </a>
-          <button onClick={() => onNavToDocument ? onNavToDocument(doc.id, true) : setEditing(true)} title={t('person.editDocTitle')}
+          {can.edit && <button onClick={() => onNavToDocument ? onNavToDocument(doc.id, true) : setEditing(true)} title={t('person.editDocTitle')}
             className="w-6 h-6 rounded flex items-center justify-center text-zinc-500 hover:text-zinc-200 hover:bg-zinc-700 transition-colors">
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2.25 2.25 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H9v-2.414a2 2 0 01.586-1.414z" />
             </svg>
-          </button>
-          <button onClick={onUnlink} title={t('person.unlinkDocTitle')}
+          </button>}
+          {can.edit && <button onClick={onUnlink} title={t('person.unlinkDocTitle')}
             className="w-6 h-6 rounded flex items-center justify-center text-zinc-600 hover:text-amber-400 hover:bg-zinc-700 transition-colors">
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
-          </button>
+          </button>}
         </div>
       </div>
     </>
@@ -1163,6 +1137,7 @@ function CitationsInline({
   const [detail, setDetail] = useState('')
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const { edit: canEdit } = useAbilities()
 
   // Any document can back a citation, not only the ones already promoted into
   // the source library — see `pickDocument` below. Only fetched once the
@@ -1225,12 +1200,13 @@ function CitationsInline({
   }
 
   const count = citations.length
+  if (!canEdit && count === 0) return null
 
   return (
-    <div className="mt-1">
+    <div className="cite mt-1">
       {/* ── collapsed trigger ── */}
       {!expanded && (
-        <button
+        <button data-cited={count > 0 || undefined}
           onClick={() => { setExpanded(true); if (count === 0) setAdding(true) }}
           className={`inline-flex items-center gap-1 text-xs font-medium rounded-full px-2 py-0.5 border transition-colors ${
             count > 0
@@ -1308,17 +1284,17 @@ function CitationsInline({
                     </a>
                   )}
                 </div>
-                <button onClick={() => removeCitation(c.id)} title={t('person.removeCitation')}
+                {canEdit && <button onClick={() => removeCitation(c.id)} title={t('person.removeCitation')}
                   className="shrink-0 mt-0.5 opacity-0 group-hover/c:opacity-100 text-zinc-600 hover:text-red-400 transition-all">
                   <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                   </svg>
-                </button>
+                </button>}
               </div>
             ))}
 
             {/* add form */}
-            {adding ? (
+            {!canEdit ? null : adding ? (
               <div className="space-y-1.5 pt-1 border-t border-zinc-800">
                 {picked ? (
                   <div className="flex items-center gap-2 bg-zinc-800/70 border border-amber-700/40 rounded px-2 py-1">
@@ -1417,6 +1393,8 @@ interface Props {
   onNavToEvent?: (eventId: number) => void
   onNavToDocument?: (docId: number, editMode?: boolean) => void
   onDeleted?: () => void
+  /** Where one can go from here, and more that belongs to the person and not to the tree. */
+  links?: React.ReactNode
 }
 
 // blank details state derived from a person
@@ -1439,12 +1417,24 @@ function detailsFromPerson(p: PersonFull) {
   }
 }
 
-export default function PersonPanel({ person, persons, relations, onClose, onNavigateTo, onNavToEvent, onNavToDocument, onDeleted }: Props) {
+/** The marriage in words, where there is nothing to open. */
+function marriageLine(t: ReturnType<typeof useT>, rel: Relation): string[] {
+  const line = (label: string, year: number | null, place: string | null) => year || place ? [`${label}: ${[year, place].filter(Boolean).join(', ')}`] : []
+  return [...line(t('person.marriagePrefix'), rel.marriage_year, rel.marriage_place), ...line(t('person.divorcePrefix'), rel.divorce_year, rel.divorce_place)]
+}
+
+export default function PersonPanel({ person, persons, relations, onClose, onNavigateTo, onNavToEvent, onNavToDocument, onDeleted, links }: Props) {
   const t = useT()
   const qc = useQueryClient()
   const { nameOrder } = useSettings()
+  const can = useAbilities()
+  const look = useArrangement()
+  /** Two pages of an album: the portrait on the dark leaf, the life beside it. */
+  const spread = look === 'album'
+  /** The four lines run through it: who somebody belongs to comes first. */
+  const lined = look === 'branches'
+  const lines = useLines()
   const dateLocale = useDateLocale()
-  const [visible, setVisible] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [mergePickerOpen, setMergePickerOpen] = useState(false)
@@ -1486,16 +1476,12 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
 
   // tab
   const [activeTab, setActiveTab] = useState<'bio' | 'events' | 'documents' | 'notes'>('bio')
+  const tabs: (typeof activeTab)[] = ['bio', ...(can.sees.photos ? ['events'] as const : []), ...(can.sees.everything ? ['documents', 'notes'] as const : [])]
   const [autoPhotoEventType, setAutoPhotoEventType] = useState<string | null>(null)
 
   // documents
   const [showUploadForm, setShowUploadForm] = useState(false)
   const [showLinkForm, setShowLinkForm] = useState(false)
-
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => setVisible(true))
-    return () => cancelAnimationFrame(raf)
-  }, [])
 
   // Reset details and tab when person changes
   useEffect(() => {
@@ -1587,10 +1573,20 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
     qc.invalidateQueries({ queryKey: ['person-images', person.id] })
   }
 
+  const privacyMut = useMutation({
+    mutationFn: (isPrivate: boolean) => api.persons.togglePrivacy(person.id, isPrivate),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['persons'] })
+      // Clusters and photos carry the person along.
+      qc.invalidateQueries({ queryKey: ['clusters'] })
+    },
+    onError: e => can.report(String((e as Error).message)),
+  })
+
   const saveMut = useMutation({
     mutationFn: (patch: Parameters<typeof api.persons.update>[1]) => api.persons.update(person.id, patch),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['persons'] })
+      refreshNames(qc)
       // A place or a vocabulary value typed here is a suggestion everywhere
       // else the moment it is saved — without these it only shows up after a
       // reload.
@@ -1796,14 +1792,14 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
     setDeleting(true)
     try {
       await api.persons.delete(person.id)
-      qc.invalidateQueries({ queryKey: ['persons'] })
+      refreshNames(qc)
       qc.invalidateQueries({ queryKey: ['relations'] })
       onDeleted?.()
       onClose()
     } catch (e) {
       setDeleting(false)
       setConfirmDelete(false)
-      alert(String(e))
+      can.report(String(e))
     }
   }
 
@@ -1812,15 +1808,14 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
     setMerging(true)
     try {
       const surviving = await api.persons.mergeInto(mergePending.id, person.id)
-      qc.invalidateQueries({ queryKey: ['persons'] })
+      refreshNames(qc)
       qc.invalidateQueries({ queryKey: ['relations'] })
-      qc.invalidateQueries({ queryKey: ['events'] })
       setMergePending(null)
       onClose()
       onNavigateTo(surviving.id)
     } catch (e) {
       setMerging(false)
-      alert(String(e))
+      can.report(String(e))
     }
   }
 
@@ -1887,15 +1882,9 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
     setExpandedRelId(rel.id)
   }
 
-  const span = lifespan(person, dateLocale)
   const ageInfo = calcAge(person)
 
-  // Header action strip: relate + merge + [delete] + close, w-8 each with gap-1.5,
-  // offset right-3. The title block pads against this so long names wrap instead
-  // of sliding underneath the icons.
-  const canDeletePerson = person.clusters.length === 0
-  const headerBtnCount  = canDeletePerson ? 4 : 3
-  const HEADER_ACTIONS_W = headerBtnCount * 32 + (headerBtnCount - 1) * 6 + 12 + 8
+  const canDeletePerson = can.edit && person.clusters.length === 0
   const images = imagesPage?.items ?? []
   const visibleImages = showAllPhotos ? images : images.slice(0, PHOTOS_CAP)
 
@@ -1914,57 +1903,210 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
   }
 
   const SEX_LABEL: Record<string, string> = { M: t('person.sexMale'), F: t('person.sexFemale') }
-  const backdrop = useBackdropClose(onClose)
+
+  const photoSection = (
+    <section className="px-5 py-4 border-b border-zinc-800/80">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">
+          {`${t('person.photosSection')}${imagesPage ? ` (${imagesPage.total})` : ''}`}
+        </h3>
+        {images.length > PHOTOS_CAP && (
+          <button onClick={() => setShowAllPhotos(s => !s)}
+            className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors">
+            {showAllPhotos ? t('person.showLess') : t('person.showAll', { n: images.length })}
+          </button>
+        )}
+      </div>
+      {loadingImgs ? (
+        <div className="grid grid-cols-3 gap-1.5">
+          {Array.from({ length: PHOTOS_CAP }).map((_, i) => <div key={i} className="aspect-square rounded-lg bg-zinc-800 animate-pulse" />)}
+        </div>
+      ) : images.length === 0 ? (
+        <p className="text-sm text-zinc-600 italic">{t('person.noPhotosSection')}</p>
+      ) : (
+        <>
+          <PhotoGallery images={visibleImages} onOpen={setLightboxIdx} />
+          {!showAllPhotos && images.length > PHOTOS_CAP && (
+            <button onClick={() => setShowAllPhotos(true)}
+              className="mt-2 w-full text-xs text-zinc-500 hover:text-zinc-300 transition-colors py-1">
+              {t('person.morePhotos', { n: images.length - PHOTOS_CAP })}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  )
+
+  const relationsSection = (
+    <section className="px-5 py-4 border-b border-zinc-800/80">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">{t('person.relations')}</h3>
+        {!can.edit ? null : !editingRelations ? (
+          <button onClick={() => setEditingRelations(true)}
+            className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors">{t('person.relEdit')}</button>
+        ) : (
+          <button onClick={() => { setEditingRelations(false); setRelWarning(null) }}
+            className="text-xs text-brand-400 hover:text-brand-300 font-medium transition-colors">{t('person.relDone')}</button>
+        )}
+      </div>
+
+      {relWarning && (
+        <div className="flex items-start gap-2 text-xs text-amber-300 bg-amber-950/40 border border-amber-800/40 rounded-lg px-3 py-2 mb-3">
+          <svg className="w-3.5 h-3.5 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3m0 3h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+          </svg>
+          <span className="flex-1">{relWarning}</span>
+          <button onClick={() => setRelWarning(null)} className="text-amber-600 hover:text-amber-400 transition-colors shrink-0">✕</button>
+        </div>
+      )}
+
+      <div className="space-y-3.5">
+        <RelRow label={t('person.parents')} persons={parents} editing={editingRelations} onNavigate={onNavigateTo}
+          onRemove={p => handleRemove('parent', p)} addLabel={t('person.addParent')} onAdd={() => setPickerMode('parent')} addDisabled={parents.length >= 2}
+          relPrivacy={parentRelPrivacy} onTogglePrivacy={can.privacy ? handleToggleRelPrivacy : undefined} />
+
+        {/* Spouses — rendered manually for marriage details */}
+        {(editingRelations || spouseRelations.length > 0) && (
+          <div>
+            <p className="text-xs text-zinc-600 uppercase tracking-wider mb-1.5">{t('person.spouses')}</p>
+            <div className="space-y-2">
+              {spouseRelations.map(({ rel, p }) => (
+                <div key={rel.id}>
+                  <div className="flex flex-col">
+                    <div className="rel-row inline-flex items-center group">
+                      <button onClick={() => onNavigateTo(p.id)}
+                        disabled={p.is_placeholder}
+                        title={p.is_placeholder ? t('person.privatePerson') : undefined}
+                        className="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/60 hover:border-zinc-500 rounded-full transition-colors max-w-[160px]">
+                        <RelFace person={p} />
+                      </button>
+                      {can.privacy && <button
+                        onClick={() => handleToggleRelPrivacy(rel.id, !rel.is_private)}
+                        title={rel.is_private ? t('person.privacyOn') : t('person.privacyOff')}
+                        className={`ml-0.5 w-4 h-4 flex items-center justify-center transition-colors shrink-0 ${rel.is_private ? 'text-amber-400' : 'text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-zinc-300'}`}
+                      >
+                        {rel.is_private ? (
+                          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                            <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 0110 0v4" />
+                          </svg>
+                        ) : (
+                          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                            <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 019.9-1" />
+                          </svg>
+                        )}
+                      </button>}
+                      {editingRelations && (
+                        <button onClick={() => handleRemove('spouse', p)}
+                          className="ml-0.5 w-4 h-4 rounded-full bg-zinc-700 hover:bg-red-700 flex items-center justify-center text-xs text-zinc-400 hover:text-white transition-colors shrink-0"
+                          title={t('person.removeRelation')}>✕</button>
+                      )}
+                    </div>
+                    {!can.edit ? <div className="ml-12 px-1.5 text-xs text-soft">
+                      {marriageLine(t, rel).map(line => <p key={line}>{line}</p>)}
+                      <CitationsInline personId={person.id} fact="marriage" relationId={rel.id} citations={marriageCitations(rel.id)} sources={sources} onMutated={invalidateCitations} />
+                    </div> : <button
+                      onClick={() => openMarriage(rel)}
+                      className={`ml-12 text-left inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded transition-colors ${expandedRelId === rel.id ? 'text-brand-400 bg-brand-500/10' : 'text-zinc-500 hover:text-zinc-300'}`}
+                    >
+                      {rel.marriage_year || rel.marriage_place
+                        ? `${t('person.marriagePrefix')}: ${[rel.marriage_year, rel.marriage_place].filter(Boolean).join(', ')}`
+                        : t('person.addMarriageDetails')}
+                      {/* Whether the marriage is backed by a source is
+                          readable without opening the row — the same
+                          amber the citation pill uses. */}
+                      {marriageCitations(rel.id).length > 0 && (
+                        <span className="inline-flex items-center gap-0.5 text-amber-400"
+                          title={marriageCitations(rel.id).length > 1
+                            ? t('person.citeSrcCountPlural', { n: marriageCitations(rel.id).length })
+                            : t('person.citeSrcCount', { n: marriageCitations(rel.id).length })}>
+                          <BookIcon />
+                          {marriageCitations(rel.id).length > 1 && marriageCitations(rel.id).length}
+                        </span>
+                      )}
+                    </button>}
+                  </div>
+                  {can.edit && expandedRelId === rel.id && (
+                    <div className="mt-2 ml-2 pl-3 border-l border-zinc-700 space-y-1.5">
+                      <div className="flex gap-1.5">
+                        <input type="number" placeholder={t('person.marriageYear')}
+                          value={marriageEdits[rel.id]?.marriage_year ?? ''}
+                          onChange={e => setMarriageEdits(m => ({ ...m, [rel.id]: { ...m[rel.id], marriage_year: e.target.value } }))}
+                          className="w-24 bg-zinc-800 border border-zinc-700 rounded px-2 py-0.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400" />
+                        <PlaceInput placeholder={t('person.location')}
+                          value={marriageEdits[rel.id]?.marriage_place ?? ''}
+                          onChange={v => setMarriageEdits(m => ({ ...m, [rel.id]: { ...m[rel.id], marriage_place: v } }))}
+                          className="w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-0.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400" />
+                      </div>
+                      <div className="flex gap-1.5">
+                        <input type="number" placeholder={t('person.divorceYear')}
+                          value={marriageEdits[rel.id]?.divorce_year ?? ''}
+                          onChange={e => setMarriageEdits(m => ({ ...m, [rel.id]: { ...m[rel.id], divorce_year: e.target.value } }))}
+                          className="w-24 bg-zinc-800 border border-zinc-700 rounded px-2 py-0.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400" />
+                        <PlaceInput placeholder={t('person.location')}
+                          value={marriageEdits[rel.id]?.divorce_place ?? ''}
+                          onChange={v => setMarriageEdits(m => ({ ...m, [rel.id]: { ...m[rel.id], divorce_place: v } }))}
+                          className="w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-0.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400" />
+                      </div>
+                      <CitationsInline
+                        personId={person.id}
+                        fact="marriage"
+                        relationId={rel.id}
+                        citations={marriageCitations(rel.id)}
+                        sources={sources}
+                        onMutated={invalidateCitations}
+                      />
+                      <div className="flex gap-1.5 pt-0.5">
+                        <button onClick={() => saveMarriage(rel.id)} disabled={updateRelMut.isPending}
+                          className="px-3 py-0.5 text-xs font-medium bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-white rounded transition-colors">
+                          {t('person.save')}
+                        </button>
+                        <button onClick={() => setExpandedRelId(null)}
+                          className="px-3 py-0.5 text-xs text-zinc-500 hover:text-zinc-300 transition-colors">
+                          {t('person.cancel')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {editingRelations && (
+                <button onClick={() => setPickerMode('spouse')}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 text-xs text-zinc-500 hover:text-zinc-200 bg-zinc-800 hover:bg-zinc-700 border border-dashed border-zinc-700 hover:border-zinc-500 rounded-full transition-colors">
+                  {t('person.addSpouse')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <RelRow label={t('person.children')} persons={children} groups={childGroups} editing={editingRelations} onNavigate={onNavigateTo}
+          onRemove={p => handleRemove('parent', p)} addLabel={t('person.addChild')}
+          onAdd={() => {
+            // One spouse is not a choice worth making — preselect it, so the
+            // common case adds the child to both parents with no extra click.
+            setChildCoParentId(spouseRelations.length === 1 ? spouseRelations[0].p.id : null)
+            setPickerMode('child')
+          }}
+          relPrivacy={childRelPrivacy} onTogglePrivacy={can.privacy ? handleToggleRelPrivacy : undefined} />
+        <RelRow label={t('person.siblings')} persons={siblings} editing={editingRelations} onNavigate={onNavigateTo}
+          onRemove={p => handleRemove('sibling', p)} addLabel={t('person.addSibling')} onAdd={() => setPickerMode('sibling')}
+          relPrivacy={siblingRelPrivacy} onTogglePrivacy={can.privacy ? handleToggleRelPrivacy : undefined} />
+
+        {!editingRelations && parents.length === 0 && spouseRelations.length === 0 && children.length === 0 && siblings.length === 0 && (
+          <p className="text-sm text-zinc-600 italic">{t('person.noRelations')}</p>
+        )}
+      </div>
+    </section>
+  )
 
   return (
     <>
-      <div className="absolute inset-0 transition-opacity duration-300"
-        style={{ background: 'rgba(0,0,0,0.5)', opacity: visible ? 1 : 0 }}
-        {...backdrop} />
-
       <div
-        className="absolute right-0 top-0 bottom-0 flex flex-col bg-zinc-900 shadow-2xl transition-transform duration-300 ease-out overflow-hidden"
-        style={{ width: 440, borderLeft: '1px solid rgba(63,63,70,0.6)', transform: visible ? 'translateX(0)' : 'translateX(100%)' }}
+        className={spread ? 'person-panel person-spread relative h-full shrink-0 bg-sheet overflow-hidden'
+          : 'person-panel relative h-full shrink-0 flex flex-col bg-sheet overflow-hidden'}
+        style={spread ? undefined : { width: lined ? 'var(--person-column)' : 'min(440px, 46%)' }}
         onClick={e => e.stopPropagation()}
       >
-        {/*
-          One flex strip instead of four independently positioned buttons: keeps the
-          row gapless when the conditional delete button is absent, and gives the
-          header a single known width to pad against (see HEADER_ACTIONS_W).
-        */}
-        <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
-          {/* Find relation */}
-          <button onClick={() => setRelatePickerOpen(true)} title={t('person.findPath')}
-            className="w-8 h-8 rounded-full bg-zinc-700 hover:bg-zinc-600 flex items-center justify-center text-zinc-400 hover:text-white transition-colors shrink-0">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <circle cx="5" cy="12" r="2" />
-              <circle cx="19" cy="5" r="2" />
-              <circle cx="19" cy="19" r="2" />
-              <path strokeLinecap="round" d="M7 12h4l3-5m-3 5l3 5" />
-            </svg>
-          </button>
-
-          {/* Merge — always visible (useful even with clusters) */}
-          <button onClick={() => setMergePickerOpen(true)} title={t('person.mergeWith')}
-            className="w-8 h-8 rounded-full bg-zinc-700 hover:bg-zinc-600 flex items-center justify-center text-zinc-400 hover:text-white transition-colors shrink-0">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-            </svg>
-          </button>
-
-          {canDeletePerson && (
-            <button onClick={() => setConfirmDelete(true)} title={t('person.deletePerson')}
-              className="w-8 h-8 rounded-full bg-zinc-700 hover:bg-red-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors shrink-0">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
-            </button>
-          )}
-
-          <button onClick={onClose} title={t('person.close')}
-            className="w-8 h-8 rounded-full bg-zinc-700 hover:bg-zinc-600 flex items-center justify-center text-zinc-300 hover:text-white transition-colors text-sm shrink-0">✕</button>
-        </div>
-
         {confirmDelete && (
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 rounded-none">
             <div className="bg-zinc-800 border border-zinc-700 rounded-xl p-5 shadow-2xl w-64 text-center">
@@ -2009,72 +2151,121 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
         )}
 
         {/* ── Header ── */}
-        <div className="shrink-0 px-5 pt-5 pb-4 border-b border-zinc-800">
-          <div className="flex gap-4 items-start">
-            <Avatar person={person} size={72} />
-            <div className="flex-1 min-w-0 pt-0.5">
-              {editingHeader ? (
-                <div className="mb-2">
-                  <NameEditor
-                    autoFocus
-                    value={headerData.nameParts}
-                    onChange={nameParts => setHeaderData(d => ({ ...d, nameParts }))}
-                  />
-                </div>
-              ) : (
-                <h2
-                  className="text-lg font-bold text-zinc-100 leading-snug break-words"
-                  title={displayPersonName(person, nameOrder)}
-                >
-                  {/*
-                    Floated spacer reserves only the band the action strip actually
-                    covers (its lower edge sits ~24px into the h2), so a long name
-                    wraps under the icons and keeps full width from line 2 on.
-                  */}
-                  <span aria-hidden className="float-right" style={{ width: HEADER_ACTIONS_W - 20, height: 26 }} />
-                  {displayPersonName(person, nameOrder)}
-                  {person.sex && <span className="ml-1.5 text-sm font-normal text-zinc-500">{person.sex === 'M' ? '♂' : '♀'}</span>}
-                </h2>
-              )}
-              {!editingHeader && person.nickname && (
-                <p className="text-sm text-zinc-500 mt-0.5">„{person.nickname}"</p>
-              )}
-              {!editingHeader && (
-                <div className="mt-1 space-y-0.5">
-                  {span && <p className="text-xs text-zinc-400">{span}</p>}
-                  {ageInfo && (
-                    <p className="text-xs text-zinc-500">
-                      {ageInfo.alive
-                        ? t('person.ageTodayDisplay', { n: ageInfo.age })
-                        : t('person.ageLived', { n: ageInfo.age })}
-                    </p>
-                  )}
-                  <p className="text-xs text-zinc-600">{person.face_count > 0 ? t('person.photosInApp', { n: person.face_count }) : t('person.noPhotos')}</p>
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="flex gap-2 mt-3 ml-[88px]">
+        {spread ? (
+          <header className="person-leaf on-photo flex flex-col overflow-y-auto bg-leaf px-6 pt-7 pb-4">
+            <LeafPortrait person={person} />
             {editingHeader ? (
-              <>
-                <button onClick={saveHeader} disabled={saveMut.isPending}
-                  className="px-3 py-1 text-xs font-medium bg-brand-500 hover:bg-brand-600 text-white rounded-lg transition-colors">{t('person.save')}</button>
-                <button onClick={() => setEditingHeader(false)}
-                  className="px-3 py-1 text-xs text-zinc-400 hover:text-zinc-200 bg-zinc-800 rounded-lg transition-colors">{t('person.cancel')}</button>
-              </>
+              <div className="mt-5">
+                <NameEditor autoFocus value={headerData.nameParts} onChange={nameParts => setHeaderData(d => ({ ...d, nameParts }))} />
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button variant="primary" onClick={saveHeader} busy={saveMut.isPending}>{t('person.save')}</Button>
+                  <Button variant="quiet" onClick={() => setEditingHeader(false)}>{t('person.cancel')}</Button>
+                </div>
+              </div>
             ) : (
-              <button onClick={startHeaderEdit}
-                className="px-3 py-1 text-xs text-zinc-500 hover:text-zinc-200 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded-lg transition-colors">{t('person.edit')}</button>
+              <div className="mt-5">
+                <h2 className={`font-medium leading-[1.2] break-words hyphens-auto text-balance ${displayPersonName(person, nameOrder).length > 45 ? 'text-lg' : displayPersonName(person, nameOrder).length > 26 ? 'text-xl' : 'text-2xl'}`}>{displayPersonName(person, nameOrder)}</h2>
+                {person.nickname && <p className="mt-1 font-display text-soft">„{person.nickname}”</p>}
+                <p className="mt-1.5 text-sm text-soft tabular-nums">
+                  {[personYears(person), ageInfo && t(ageInfo.alive ? 'person.ageTodayDisplay' : 'person.ageLived', { n: ageInfo.age })].filter(Boolean).join(', ')}
+                </p>
+              </div>
             )}
-          </div>
-        </div>
+            <div className="leaf-actions mt-auto pt-6 -mx-2.5 flex flex-col items-stretch">
+              {can.edit && !editingHeader && <Button variant="quiet" icon="edit" onClick={startHeaderEdit}>{t('person.editName')}</Button>}
+              <Button variant="quiet" icon="network" title={t('person.findPath')} onClick={() => setRelatePickerOpen(true)}>{t('person.pathShort')}</Button>
+              {can.edit && <Button variant="quiet" icon="merge" title={t('person.mergeWith')} onClick={() => setMergePickerOpen(true)}>{t('person.mergeShort')}</Button>}
+              {can.privacy && <Button variant="quiet" icon={person.is_private ? 'lock' : 'lock-open'} active={person.is_private} disabled={privacyMut.isPending}
+                title={person.is_private ? t('person.personPrivacyOn') : t('person.personPrivacyOff')} onClick={() => privacyMut.mutate(!person.is_private)}>
+                {person.is_private ? t('images.private') : t('images.makePrivate')}
+              </Button>}
+              {canDeletePerson && <Button variant="quiet" icon="trash" onClick={() => setConfirmDelete(true)}>{t('person.deletePerson')}</Button>}
+            </div>
+          </header>
+        ) : lined ? (
+          <header className="shrink-0 px-5 pt-3 pb-1">
+            <div className="flex justify-end -mr-2.5">
+              {can.edit && !editingHeader && <IconButton icon="edit" label={t('person.editName')} onClick={startHeaderEdit} />}
+              {can.privacy && <IconButton icon={person.is_private ? 'lock' : 'lock-open'} active={person.is_private} disabled={privacyMut.isPending}
+                label={person.is_private ? t('person.personPrivacyOn') : t('person.personPrivacyOff')} onClick={() => privacyMut.mutate(!person.is_private)} />}
+              <IconButton icon="network" label={t('person.findPath')} onClick={() => setRelatePickerOpen(true)} />
+              {can.edit && <IconButton icon="merge" label={t('person.mergeWith')} onClick={() => setMergePickerOpen(true)} />}
+              {canDeletePerson && <IconButton icon="trash" label={t('person.deletePerson')} onClick={() => setConfirmDelete(true)} />}
+              <IconButton icon="close" label={t('person.close')} onClick={onClose} />
+            </div>
+            {editingHeader ? (
+              <div className="pt-1 pb-2">
+                <NameEditor autoFocus value={headerData.nameParts} onChange={nameParts => setHeaderData(d => ({ ...d, nameParts }))} />
+                <div className="mt-3 flex gap-2">
+                  <Button variant="primary" onClick={saveHeader} busy={saveMut.isPending}>{t('person.save')}</Button>
+                  <Button variant="quiet" onClick={() => setEditingHeader(false)}>{t('person.cancel')}</Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-4">
+                <RingAvatar person={person} size={112} />
+                <div className="min-w-0 flex-1">
+                  <h2 className={`font-semibold leading-[1.15] break-words hyphens-auto ${displayPersonName(person, nameOrder).length > 26 ? 'text-lg' : 'text-[1.4rem]'}`}>{displayPersonName(person, nameOrder)}</h2>
+                  {person.nickname && <p className="mt-0.5 text-sm text-soft">„{person.nickname}”</p>}
+                  <p className="mt-1 text-sm text-soft tabular-nums">
+                    {[personYears(person), ageInfo && t(ageInfo.alive ? 'person.ageTodayDisplay' : 'person.ageLived', { n: ageInfo.age })].filter(Boolean).join(', ')}
+                  </p>
+                </div>
+              </div>
+            )}
+            {lines && !lines.heads.length && lines.start?.id === person.id && <p className="mt-3 text-sm text-soft">{t('lines.noParents')}</p>}
+            {lines && lines.heads.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                {(lines.of.get(person.id) ?? []).map(l => <LineName key={l} line={l} />)}
+                {!lines.of.has(person.id) && <span className="text-sm text-soft">{t('lines.none')}</span>}
+              </div>
+            )}
+            {links && <div className="mt-3 flex flex-wrap gap-2">{links}</div>}
+          </header>
+        ) : (
+          <header className="shrink-0">
+            <div className="flex items-stretch">
+              {!editingHeader && <Portrait person={person} />}
+              <div className="flex-1 min-w-0 flex flex-col pl-4 pr-2 pt-2">
+                <div className="flex justify-end">
+                  {can.privacy && <IconButton icon={person.is_private ? 'lock' : 'lock-open'} active={person.is_private} disabled={privacyMut.isPending}
+                    label={person.is_private ? t('person.personPrivacyOn') : t('person.personPrivacyOff')} onClick={() => privacyMut.mutate(!person.is_private)} />}
+                  <IconButton icon="network" label={t('person.findPath')} onClick={() => setRelatePickerOpen(true)} />
+                  {can.edit && <IconButton icon="merge" label={t('person.mergeWith')} onClick={() => setMergePickerOpen(true)} />}
+                  {canDeletePerson && <IconButton icon="trash" label={t('person.deletePerson')} onClick={() => setConfirmDelete(true)} />}
+                  <IconButton icon="close" label={t('person.close')} onClick={onClose} />
+                </div>
+                {editingHeader ? (
+                  <div className="pt-1 pb-3 pr-2">
+                    <NameEditor autoFocus value={headerData.nameParts} onChange={nameParts => setHeaderData(d => ({ ...d, nameParts }))} />
+                    <div className="mt-3 flex gap-2">
+                      <Button variant="primary" onClick={saveHeader} busy={saveMut.isPending}>{t('person.save')}</Button>
+                      <Button variant="quiet" onClick={() => setEditingHeader(false)}>{t('person.cancel')}</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex-1 flex flex-col items-start pt-1 pr-2">
+                    <h2 className={`w-full font-semibold leading-[1.2] break-words ${displayPersonName(person, nameOrder).length > 26 ? 'text-lg' : 'text-[1.4rem]'}`}>{displayPersonName(person, nameOrder)}</h2>
+                    {person.nickname && <p className="text-sm text-soft">„{person.nickname}”</p>}
+                    <p className="mt-1 text-sm text-soft tabular-nums">
+                      {[personYears(person), ageInfo && t(ageInfo.alive ? 'person.ageTodayDisplay' : 'person.ageLived', { n: ageInfo.age })].filter(Boolean).join(', ')}
+                    </p>
+                    {can.edit && <Button variant="quiet" icon="edit" className="mt-auto -ml-2.5" onClick={startHeaderEdit}>{t('person.editName')}</Button>}
+                  </div>
+                )}
+              </div>
+            </div>
+            {links && <div className="px-5 pt-3 pb-1 flex flex-wrap gap-2">{links}</div>}
+          </header>
+        )}
 
         {/* ── Tab bar ── */}
-        <div className="shrink-0 flex border-b border-zinc-800">
-          {(['bio', 'events', 'documents', 'notes'] as const).map(tab => (
+        {(tabs.length > 1 || spread) && <div className="person-tabs shrink-0 flex justify-end border-b border-zinc-800">
+          {tabs.length > 1 && tabs.map(tab => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
+              aria-current={activeTab === tab || undefined}
               className={`flex-1 py-2 text-xs font-medium transition-colors capitalize ${
                 activeTab === tab
                   ? 'text-zinc-100 border-b-2 border-brand-400 -mb-px'
@@ -2084,7 +2275,8 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
               {tab === 'bio' ? t('person.tabBio') : tab === 'events' ? t('person.tabEvents') : tab === 'documents' ? (docs.length > 0 ? t('person.tabDocsN', { n: docs.length }) : t('person.tabDocs')) : (personNotes.length > 0 ? t('person.tabNotesN', { n: personNotes.length }) : t('person.tabNotes'))}
             </button>
           ))}
-        </div>
+          {spread && <IconButton icon="close" size="md" label={t('person.close')} onClick={onClose} />}
+        </div>}
 
         {/* ── Scroll body ── */}
         <div className="flex-1 overflow-y-auto">
@@ -2092,11 +2284,14 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
           {/* ── Bio tab ── */}
           {activeTab === 'bio' && <>
 
+          {lined && relationsSection}
+          {can.sees.photos && photoSection}
+
           {/* Details */}
           <section className="px-5 py-4 border-b border-zinc-800/80">
             <div className="flex items-center justify-between mb-2.5">
               <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">{t('person.details')}</h3>
-              {!editingDetails ? (
+              {!can.edit ? null : !editingDetails ? (
                 <button onClick={() => { setDetailsData(detailsFromPerson(person)); setEditingDetails(true) }}
                   className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors">
                   {hasDetails ? t('person.edit') : t('person.add')}
@@ -2111,10 +2306,10 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
               )}
             </div>
 
-            {editingDetails ? (
+            {can.edit && editingDetails ? (
               <div className="space-y-2">
                 {/* Birth */}
-                <div>
+                <div className="date-and-place">
                   <span className="text-xs text-zinc-500 block mb-1">{t('person.birth')}</span>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <DatePartPicker value={detailsData.birth_date} onChange={v => setDetailsData(d => ({ ...d, birth_date: v }))} />
@@ -2125,7 +2320,7 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
                   <CitationsInline personId={person.id} fact="birth" citations={citationsFor('birth')} sources={sources} onMutated={invalidateCitations} />
                 </div>
                 {/* Death */}
-                <div>
+                <div className="date-and-place">
                   <span className="text-xs text-zinc-500 block mb-1">{t('person.death')}</span>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <DatePartPicker value={detailsData.death_date} onChange={v => setDetailsData(d => ({ ...d, death_date: v }))} />
@@ -2215,13 +2410,13 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
                     <div className="flex gap-2 text-xs items-center">
                       <span className="text-zinc-500 w-20 shrink-0">{t('person.birth')}</span>
                       <span className="text-zinc-300 flex-1">{[formatDate(person.birth_date, person.birth_year, dateLocale), person.birth_place].filter(Boolean).join(', ')}</span>
-                      <button onClick={() => { setAutoPhotoEventType('birth'); setActiveTab('events') }} title={t('person.attachPhotoBirth')}
+                      {can.edit && <button onClick={() => { setAutoPhotoEventType('birth'); setActiveTab('events') }} title={t('person.attachPhotoBirth')}
                         className="text-zinc-600 hover:text-brand-400 transition-colors shrink-0">
                         <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                           <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
                         </svg>
-                      </button>
+                      </button>}
                     </div>
                     <CitationsInline personId={person.id} fact="birth" citations={citationsFor('birth')} sources={sources} onMutated={invalidateCitations} />
                   </div>
@@ -2231,13 +2426,13 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
                     <div className="flex gap-2 text-xs items-center">
                       <span className="text-zinc-500 w-20 shrink-0">{t('person.death')}</span>
                       <span className="text-zinc-300 flex-1">{[formatDate(person.death_date, person.death_year, dateLocale), person.death_place].filter(Boolean).join(', ')}</span>
-                      <button onClick={() => { setAutoPhotoEventType('death'); setActiveTab('events') }} title={t('person.attachPhotoDeath')}
+                      {can.edit && <button onClick={() => { setAutoPhotoEventType('death'); setActiveTab('events') }} title={t('person.attachPhotoDeath')}
                         className="text-zinc-600 hover:text-brand-400 transition-colors shrink-0">
                         <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                           <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
                         </svg>
-                      </button>
+                      </button>}
                     </div>
                     <CitationsInline personId={person.id} fact="death" citations={citationsFor('death')} sources={sources} onMutated={invalidateCitations} />
                   </div>
@@ -2321,165 +2516,10 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
             )}
           </section>
 
-          {/* Relations */}
-          <section className="px-5 py-4 border-b border-zinc-800/80">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">{t('person.relations')}</h3>
-              {!editingRelations ? (
-                <button onClick={() => setEditingRelations(true)}
-                  className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors">{t('person.relEdit')}</button>
-              ) : (
-                <button onClick={() => { setEditingRelations(false); setRelWarning(null) }}
-                  className="text-xs text-brand-400 hover:text-brand-300 font-medium transition-colors">{t('person.relDone')}</button>
-              )}
-            </div>
-
-            {relWarning && (
-              <div className="flex items-start gap-2 text-xs text-amber-300 bg-amber-950/40 border border-amber-800/40 rounded-lg px-3 py-2 mb-3">
-                <svg className="w-3.5 h-3.5 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3m0 3h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-                </svg>
-                <span className="flex-1">{relWarning}</span>
-                <button onClick={() => setRelWarning(null)} className="text-amber-600 hover:text-amber-400 transition-colors shrink-0">✕</button>
-              </div>
-            )}
-
-            <div className="space-y-3.5">
-              <RelRow label={t('person.parents')} persons={parents} editing={editingRelations} onNavigate={onNavigateTo}
-                onRemove={p => handleRemove('parent', p)} addLabel={t('person.addParent')} onAdd={() => setPickerMode('parent')} addDisabled={parents.length >= 2}
-                relPrivacy={parentRelPrivacy} onTogglePrivacy={handleToggleRelPrivacy} />
-
-              {/* Spouses — rendered manually for marriage details */}
-              {(editingRelations || spouseRelations.length > 0) && (
-                <div>
-                  <p className="text-xs text-zinc-600 uppercase tracking-wider mb-1.5">{t('person.spouses')}</p>
-                  <div className="space-y-2">
-                    {spouseRelations.map(({ rel, p }) => (
-                      <div key={rel.id}>
-                        <div className="flex items-center gap-1.5">
-                          <div className="inline-flex items-center group">
-                            <button onClick={() => onNavigateTo(p.id)}
-                              className="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/60 hover:border-zinc-500 rounded-full transition-colors max-w-[160px]">
-                              <Avatar person={p} size={20} />
-                              <span className="text-xs text-zinc-200 truncate leading-none">{displayPersonName(p, nameOrder)}</span>
-                            </button>
-                            <button
-                              onClick={() => handleToggleRelPrivacy(rel.id, !rel.is_private)}
-                              title={rel.is_private ? t('person.privacyOn') : t('person.privacyOff')}
-                              className={`ml-0.5 w-4 h-4 flex items-center justify-center transition-colors shrink-0 ${rel.is_private ? 'text-amber-400' : 'text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-zinc-300'}`}
-                            >
-                              {rel.is_private ? (
-                                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                                  <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 0110 0v4" />
-                                </svg>
-                              ) : (
-                                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                                  <rect x="3" y="11" width="18" height="11" rx="2" /><path strokeLinecap="round" d="M7 11V7a5 5 0 019.9-1" />
-                                </svg>
-                              )}
-                            </button>
-                            {editingRelations && (
-                              <button onClick={() => handleRemove('spouse', p)}
-                                className="ml-0.5 w-4 h-4 rounded-full bg-zinc-700 hover:bg-red-700 flex items-center justify-center text-xs text-zinc-400 hover:text-white transition-colors shrink-0"
-                                title={t('person.removeRelation')}>✕</button>
-                            )}
-                          </div>
-                          <button
-                            onClick={() => openMarriage(rel)}
-                            className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded transition-colors ${expandedRelId === rel.id ? 'text-brand-400 bg-brand-500/10' : 'text-zinc-500 hover:text-zinc-300'}`}
-                          >
-                            {rel.marriage_year || rel.marriage_place
-                              ? `${t('person.marriagePrefix')}: ${[rel.marriage_year, rel.marriage_place].filter(Boolean).join(', ')}`
-                              : t('person.addMarriageDetails')}
-                            {/* Whether the marriage is backed by a source is
-                                readable without opening the row — the same
-                                amber the citation pill uses. */}
-                            {marriageCitations(rel.id).length > 0 && (
-                              <span className="inline-flex items-center gap-0.5 text-amber-400"
-                                title={marriageCitations(rel.id).length > 1
-                                  ? t('person.citeSrcCountPlural', { n: marriageCitations(rel.id).length })
-                                  : t('person.citeSrcCount', { n: marriageCitations(rel.id).length })}>
-                                <BookIcon />
-                                {marriageCitations(rel.id).length > 1 && marriageCitations(rel.id).length}
-                              </span>
-                            )}
-                          </button>
-                        </div>
-                        {expandedRelId === rel.id && (
-                          <div className="mt-2 ml-2 pl-3 border-l border-zinc-700 space-y-1.5">
-                            <div className="flex gap-1.5">
-                              <input type="number" placeholder={t('person.marriageYear')}
-                                value={marriageEdits[rel.id]?.marriage_year ?? ''}
-                                onChange={e => setMarriageEdits(m => ({ ...m, [rel.id]: { ...m[rel.id], marriage_year: e.target.value } }))}
-                                className="w-24 bg-zinc-800 border border-zinc-700 rounded px-2 py-0.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400" />
-                              <PlaceInput placeholder={t('person.location')}
-                                value={marriageEdits[rel.id]?.marriage_place ?? ''}
-                                onChange={v => setMarriageEdits(m => ({ ...m, [rel.id]: { ...m[rel.id], marriage_place: v } }))}
-                                className="w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-0.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400" />
-                            </div>
-                            <div className="flex gap-1.5">
-                              <input type="number" placeholder={t('person.divorceYear')}
-                                value={marriageEdits[rel.id]?.divorce_year ?? ''}
-                                onChange={e => setMarriageEdits(m => ({ ...m, [rel.id]: { ...m[rel.id], divorce_year: e.target.value } }))}
-                                className="w-24 bg-zinc-800 border border-zinc-700 rounded px-2 py-0.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400" />
-                              <PlaceInput placeholder={t('person.location')}
-                                value={marriageEdits[rel.id]?.divorce_place ?? ''}
-                                onChange={v => setMarriageEdits(m => ({ ...m, [rel.id]: { ...m[rel.id], divorce_place: v } }))}
-                                className="w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-0.5 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400" />
-                            </div>
-                            <CitationsInline
-                              personId={person.id}
-                              fact="marriage"
-                              relationId={rel.id}
-                              citations={marriageCitations(rel.id)}
-                              sources={sources}
-                              onMutated={invalidateCitations}
-                            />
-                            <div className="flex gap-1.5 pt-0.5">
-                              <button onClick={() => saveMarriage(rel.id)} disabled={updateRelMut.isPending}
-                                className="px-3 py-0.5 text-xs font-medium bg-brand-500 hover:bg-brand-400 disabled:opacity-50 text-white rounded transition-colors">
-                                {t('person.save')}
-                              </button>
-                              <button onClick={() => setExpandedRelId(null)}
-                                className="px-3 py-0.5 text-xs text-zinc-500 hover:text-zinc-300 transition-colors">
-                                {t('person.cancel')}
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                    {editingRelations && (
-                      <button onClick={() => setPickerMode('spouse')}
-                        className="inline-flex items-center gap-1 h-7 px-2.5 text-xs text-zinc-500 hover:text-zinc-200 bg-zinc-800 hover:bg-zinc-700 border border-dashed border-zinc-700 hover:border-zinc-500 rounded-full transition-colors">
-                        {t('person.addSpouse')}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <RelRow label={t('person.children')} persons={children} groups={childGroups} editing={editingRelations} onNavigate={onNavigateTo}
-                onRemove={p => handleRemove('parent', p)} addLabel={t('person.addChild')}
-                onAdd={() => {
-                  // One spouse is not a choice worth making — preselect it, so the
-                  // common case adds the child to both parents with no extra click.
-                  setChildCoParentId(spouseRelations.length === 1 ? spouseRelations[0].p.id : null)
-                  setPickerMode('child')
-                }}
-                relPrivacy={childRelPrivacy} onTogglePrivacy={handleToggleRelPrivacy} />
-              <RelRow label={t('person.siblings')} persons={siblings} editing={editingRelations} onNavigate={onNavigateTo}
-                onRemove={p => handleRemove('sibling', p)} addLabel={t('person.addSibling')} onAdd={() => setPickerMode('sibling')}
-                relPrivacy={siblingRelPrivacy} onTogglePrivacy={handleToggleRelPrivacy} />
-
-              {!editingRelations && parents.length === 0 && spouseRelations.length === 0 && children.length === 0 && siblings.length === 0 && (
-                <p className="text-sm text-zinc-600 italic">{t('person.noRelations')}</p>
-              )}
-            </div>
-          </section>
+          {!lined && relationsSection}
 
           {/* Clusters */}
-          <section className="px-5 py-4 border-b border-zinc-800/80">
+          {can.faces && <section className="px-5 py-4 border-b border-zinc-800/80">
             <div className="flex items-center justify-between mb-2.5">
               <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">{t('person.clusters')}</h3>
               {person.clusters.length === 0 && (
@@ -2536,39 +2576,7 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
                 </div>
               </div>
             )}
-          </section>
-
-          {/* Photos */}
-          <section className="px-5 py-4 border-b border-zinc-800/80">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">
-                {`${t('person.photosSection')}${imagesPage ? ` (${imagesPage.total})` : ''}`}
-              </h3>
-              {images.length > PHOTOS_CAP && (
-                <button onClick={() => setShowAllPhotos(s => !s)}
-                  className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors">
-                  {showAllPhotos ? t('person.showLess') : t('person.showAll', { n: images.length })}
-                </button>
-              )}
-            </div>
-            {loadingImgs ? (
-              <div className="grid grid-cols-3 gap-1.5">
-                {Array.from({ length: PHOTOS_CAP }).map((_, i) => <div key={i} className="aspect-square rounded-lg bg-zinc-800 animate-pulse" />)}
-              </div>
-            ) : images.length === 0 ? (
-              <p className="text-sm text-zinc-600 italic">{t('person.noPhotosSection')}</p>
-            ) : (
-              <>
-                <PhotoGallery images={visibleImages} onOpen={setLightboxIdx} />
-                {!showAllPhotos && images.length > PHOTOS_CAP && (
-                  <button onClick={() => setShowAllPhotos(true)}
-                    className="mt-2 w-full text-xs text-zinc-500 hover:text-zinc-300 transition-colors py-1">
-                    {t('person.morePhotos', { n: images.length - PHOTOS_CAP })}
-                  </button>
-                )}
-              </>
-            )}
-          </section>
+          </section>}
 
           </> /* end bio tab */}
 
@@ -2593,7 +2601,7 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
               <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">
                 {`${t('person.docsSection')}${docs.length > 0 ? ` (${docs.length})` : ''}`}
               </h3>
-              <div className="flex items-center gap-2">
+              {can.edit && <div className="flex items-center gap-2">
                 <button
                   onClick={() => { setShowLinkForm(true); setShowUploadForm(false) }}
                   className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors"
@@ -2606,7 +2614,7 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
                 >
                   {showUploadForm ? t('person.cancel') : t('person.uploadDoc')}
                 </button>
-              </div>
+              </div>}
             </div>
 
             {showLinkForm && (
@@ -2642,10 +2650,10 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
           <section className="px-5 py-4">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">{t('person.notesSection')}</h3>
-              <button onClick={startNewNote}
+              {can.edit && <button onClick={startNewNote}
                 className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors">
                 {t('person.addNote')}
-              </button>
+              </button>}
             </div>
             <div className="space-y-3">
               {personNotes.map(note => (

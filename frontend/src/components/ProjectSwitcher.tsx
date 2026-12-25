@@ -1,10 +1,14 @@
-﻿import { useEffect, useRef, useState } from 'react'
+﻿import { useContext, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, downloadViaBrowser } from '../api'
 import { useT } from '../SettingsContext'
+import { RailContext } from '../rail'
+import { Icon, Popover } from '../ui'
 import ExportModal from './ExportModal'
+import { forgetJobs } from './hubShared'
 import MergeModal from './MergeModal'
 import ShareModal from './ShareModal'
+import type { Project } from '../types'
 
 export default function ProjectSwitcher({
   onExportStart,
@@ -29,7 +33,8 @@ export default function ProjectSwitcher({
   const [showMergeModal, setShowMergeModal] = useState(false)
   const [showShareModal, setShowShareModal] = useState(false)
   const importInputRef = useRef<HTMLInputElement>(null)
-  const ref = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const folded = useContext(RailContext)
 
   const { data: sharePersons = [] } = useQuery({
     queryKey: ['persons'], queryFn: api.persons.list, enabled: showShareModal,
@@ -44,19 +49,16 @@ export default function ProjectSwitcher({
     staleTime: 10_000,
   })
   const active = projects.find(p => p.is_active)
+  const label = active?.name ?? t('projects.collections')
+  const close = () => { setOpen(false); setCreating(false); setRenamingId(null) }
 
-  // Close dropdown on outside click
-  useEffect(() => {
-    function onDown(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false)
-        setCreating(false)
-        setRenamingId(null)
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [])
+  /** Another project is open now. ProjectScope (App) follows the list and forgets the data of the last one. */
+  function opened(project: Project) {
+    forgetJobs()
+    qc.setQueryData<Project[]>(['projects'], list =>
+      [...(list ?? []).filter(p => p.id !== project.id).map(p => ({ ...p, is_active: false })), { ...project, is_active: true }])
+    qc.invalidateQueries({ queryKey: ['projects'] })
+  }
 
   // A quiet background pass prunes images whose files vanished from disk —
   // it starts on backend startup (loading the last-active project) and again
@@ -81,20 +83,20 @@ export default function ProjectSwitcher({
 
   const switchMut = useMutation({
     mutationFn: (id: string) => api.project.activate(id),
-    onSuccess: () => {
+    onSuccess: project => {
       setOpen(false)
-      qc.invalidateQueries()
+      opened(project)
       setWatchingMaintenance(true)
     },
   })
 
   const createMut = useMutation({
     mutationFn: (name: string) => api.project.create(name),
-    onSuccess: () => {
+    onSuccess: project => {
       setCreating(false)
       setNewName('')
       setOpen(false)
-      qc.invalidateQueries()
+      opened(project)
     },
   })
 
@@ -110,13 +112,8 @@ export default function ProjectSwitcher({
     mutationFn: (id: string) => api.project.delete(id),
     onSuccess: (data) => {
       setOpen(false)
-      if (data.new_active) {
-        // Active project changed — invalidate everything (clusters, images, etc.)
-        qc.invalidateQueries()
-      } else {
-        // Inactive project deleted — only the list needs refreshing
-        qc.invalidateQueries({ queryKey: ['projects'] })
-      }
+      if (data.new_active) opened(data.new_active)
+      else qc.invalidateQueries({ queryKey: ['projects'] })
     },
     onError: (e) => alert(t('projects.deleteFailed', { e: String(e) })),
   })
@@ -139,7 +136,7 @@ export default function ProjectSwitcher({
     try {
       const result = await api.project.importZip(file)
       setOpen(false)
-      qc.invalidateQueries()
+      opened(result)
       setWatchingMaintenance(true)
       if (result.images_reused > 0 || result.images_new > 0) {
         setImportDedup({ reused: result.images_reused, added: result.images_new })
@@ -170,19 +167,13 @@ export default function ProjectSwitcher({
   }
 
   return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => { setOpen(o => !o); setCreating(false); setRenamingId(null) }}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 transition-colors text-sm text-zinc-200"
-      >
-        <svg className="w-3.5 h-3.5 text-zinc-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-            d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
-        </svg>
-        <span className="max-w-32 truncate">{active?.name ?? 'Collections'}</span>
-        <svg className="w-3 h-3 text-zinc-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
-        </svg>
+    <div>
+      {/* As wide as the rail; folded it is the folder alone, and the name is its tooltip. */}
+      <button ref={button} type="button" onClick={() => open ? close() : setOpen(true)} aria-expanded={open} aria-haspopup="dialog"
+        aria-label={folded ? label : undefined} title={folded ? undefined : label}
+        className={`rail-project ui-secondary w-full h-control flex items-center gap-2.5 rounded-lg border border-line bg-raised text-sm text-ink text-left transition-colors enabled:hover:border-edge ${folded ? 'justify-center' : 'px-2.5'}`}>
+        <Icon name="folder" className="w-[1.125rem] h-[1.125rem] text-soft" />
+        {!folded && <><span className="flex-1 min-w-0 truncate font-medium">{label}</span><Icon name="chevron-down" className="w-4 h-4 text-soft" /></>}
       </button>
 
       {/* Missing photos notice — after the background check found new ones */}
@@ -216,10 +207,10 @@ export default function ProjectSwitcher({
           </svg>
           <span>
             {importDedup.reused > 0 && (
-              <><span className="text-brand-300 font-medium">{importDedup.reused}</span> {importDedup.reused === 1 ? 'photo' : 'photos'} already on your machine — no duplicate saved.{' '}</>
+              <>{t(importDedup.reused === 1 ? 'project.photoReused' : 'project.photosReused', { n: importDedup.reused })}{' '}</>
             )}
             {importDedup.added > 0 && (
-              <><span className="text-zinc-100 font-medium">{importDedup.added}</span> new {importDedup.added === 1 ? 'photo' : 'photos'} imported.</>
+              t(importDedup.added === 1 ? 'project.photoAdded' : 'project.photosAdded', { n: importDedup.added })
             )}
           </span>
           <button onClick={() => setImportDedup(null)} className="ml-1 text-zinc-500 hover:text-zinc-300 transition-colors">
@@ -256,7 +247,7 @@ export default function ProjectSwitcher({
       )}
 
       {open && (
-        <div className="absolute right-0 top-full mt-1.5 w-72 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden">
+        <Popover anchor={button} align="start" onClose={close} label={t('projects.collections')} className="project-menu w-72">
           {/* Project list */}
           <div className="p-1.5 max-h-72 overflow-y-auto">
             {projects.length === 0 && (
@@ -376,7 +367,7 @@ export default function ProjectSwitcher({
           <div className="border-t border-zinc-800 p-2 flex flex-col gap-1.5">
             <div className="grid grid-cols-2 gap-1">
               <button
-                onClick={() => setShowExportModal(true)}
+                onClick={() => { setOpen(false); setShowExportModal(true) }}
                 disabled={exporting || importing}
                 title={t('projects.exportTooltip')}
                 className="px-2 py-1.5 text-xs text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 min-w-0 disabled:opacity-50 disabled:cursor-wait"
@@ -436,7 +427,7 @@ export default function ProjectSwitcher({
               </div>
             )}
           </div>
-        </div>
+        </Popover>
       )}
     </div>
   )

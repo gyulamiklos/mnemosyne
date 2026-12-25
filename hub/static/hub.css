@@ -1,0 +1,23 @@
+/* The pages without a script, in the style Alap by daylight. The colours are those of looks.css
+   (base, light) and the sizes of a phone (frontend/src/hub/hub.css) written out, the fonts those of the hub's page (frontend/hub-public/fonts). */
+@font-face { font-family: 'Hanken Grotesk'; font-weight: 400 700; font-display: swap; src: url(/app/fonts/hanken-grotesk-v12-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+1E00-1E9F; }
+@font-face { font-family: 'Hanken Grotesk'; font-weight: 400 700; font-display: swap; src: url(/app/fonts/hanken-grotesk-v12-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
+@font-face { font-family: 'Syne'; font-weight: 700; font-display: swap; src: url(/app/fonts/syne-v24-latin.woff2) format('woff2'); unicode-range: U+0000-00FF; }
+html { font-size: 17px; }
+body { margin: 0; font: 1rem/1.5 'Hanken Grotesk', system-ui, sans-serif; color: oklch(.22 .02 285); background: oklch(.965 .004 285); }
+main { box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; max-width: 27rem; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 2rem 1.25rem; }
+main > * { margin: 0 0 .5rem; }
+.brand { display: flex; align-items: center; gap: .625rem; margin-bottom: 2rem; font: 700 1.5rem/1.2 'Syne', system-ui, sans-serif; letter-spacing: -.02em; color: oklch(.45 .2 298); }
+.brand span { width: 2.75rem; height: 2.75rem; background: currentColor; mask: url(/app/logo-mask.svg) center / contain no-repeat; }
+h1 { font-size: 1.6rem; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+.en { color: oklch(.43 .02 285); }
+h1.en { font-size: 1rem; font-weight: 400; letter-spacing: 0; }
+form { margin-top: 1.5rem; }
+button { width: 100%; min-height: 56px; font: inherit; font-weight: 600; line-height: 1.25; color: #fff; background: oklch(.53 .2 298); border: 0; border-radius: 6px; cursor: pointer; }
+button span { display: block; }
+/* Only the reader's language, once lang.js has said which. */
+[data-lang="hu"] body [lang="en"], [data-lang="en"] body [lang="hu"] { display: none; }
+[data-lang="en"] .en { color: inherit; }
+[data-lang="en"] h1.en { font-size: 1.6rem; font-weight: 600; letter-spacing: -.01em; }
+button:hover { background: oklch(.47 .2 298); }
+button:focus-visible { outline: 2px solid oklch(.45 .2 298); outline-offset: 2px; }

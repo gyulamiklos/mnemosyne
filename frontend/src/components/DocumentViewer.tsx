@@ -11,6 +11,7 @@ import { docTypeLabel } from '../docTypes'
 import { DescriptionField, persistDescriptionCitations, linkMentionedPersons } from './DescriptionField'
 import DocumentReadButton from './DocumentReadButton'
 import { useBackdropClose } from '../modalBackdrop'
+import { useAbilities } from '../abilities'
 
 function isImage(mime: string | null) { return mime?.startsWith('image/') ?? false }
 function isPdf(mime: string | null)   { return mime === 'application/pdf' }
@@ -25,21 +26,23 @@ interface CarouselItem {
   mimeType: string | null
   filename?: string | null
   caption?: string | null
+  /** Set where the browser may not show the file, see `shows` of the abilities. */
+  download?: string
 }
 
 function genericFileIcon(mime: string | null) {
   if (isPdf(mime)) return (
-    <svg className="w-12 h-12 text-red-400/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
+    <svg className="w-12 h-12 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
     </svg>
   )
   if (isAudio(mime)) return (
-    <svg className="w-12 h-12 text-violet-400/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
+    <svg className="w-12 h-12 text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 11-.99-3.467l2.31-.66a2.25 2.25 0 001.632-2.163zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 01-.99-3.467l2.31-.66A2.25 2.25 0 009 15.553z"/>
     </svg>
   )
   if (isVideo(mime)) return (
-    <svg className="w-12 h-12 text-sky-400/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
+    <svg className="w-12 h-12 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 10.5l4.72-2.36a.75.75 0 011.03.671v10.378a.75.75 0 01-1.03.671L15.75 17.5M4.5 6.75h9a1.5 1.5 0 011.5 1.5v9a1.5 1.5 0 01-1.5 1.5h-9a1.5 1.5 0 01-1.5-1.5v-9a1.5 1.5 0 011.5-1.5z"/>
     </svg>
   )
@@ -149,7 +152,7 @@ function MediaCarousel({ items, startIndex, description, descriptionCitations, l
   onDescriptionSaved?: (next: { description: string | null; citations: NoteCitation[]; linkedIds: Set<number> }) => void
   onClose: () => void
 }) {
-  const t = useT()
+  const t = useT(), { edit: canEdit } = useAbilities()
   const [index, setIndex] = useState(startIndex)
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -172,7 +175,7 @@ function MediaCarousel({ items, startIndex, description, descriptionCitations, l
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose() }
       if (e.key === 'ArrowLeft') setIndex(i => (i - 1 + items.length) % items.length)
       if (e.key === 'ArrowRight') setIndex(i => (i + 1) % items.length)
       if (e.key === '+' || e.key === '=') zoomBy(ZOOM_STEP)
@@ -256,7 +259,7 @@ function MediaCarousel({ items, startIndex, description, descriptionCitations, l
     window.addEventListener('pointerup', onUp)
   }
 
-  const showImage = isImage(current.mimeType)
+  const showImage = isImage(current.mimeType) && !current.download
 
   // The description panel docks to the screen's right edge, independent of
   // the image, with its own tab attached to its left side — so the close
@@ -272,17 +275,17 @@ function MediaCarousel({ items, startIndex, description, descriptionCitations, l
   const backdrop = useBackdropClose(onClose)
 
   return createPortal(
-    <div className="fixed inset-0 z-[800] flex items-center justify-center bg-black/90 backdrop-blur-sm p-4" {...backdrop}>
+    <div className="on-photo fixed inset-0 z-[800] flex items-center justify-center bg-black/90 backdrop-blur-sm p-4" {...backdrop}>
       <button onClick={onClose}
         style={{ right: 16 + railReserved }}
-        className="absolute top-4 z-20 w-9 h-9 rounded-full bg-zinc-800/80 hover:bg-zinc-700 flex items-center justify-center text-zinc-300 hover:text-white transition-colors">
+        className="absolute top-4 z-20 w-9 h-9 rounded-full bg-zinc-800/80 hover:bg-zinc-700 flex items-center justify-center text-zinc-300 hover:text-ink-strong transition-colors">
         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" d="M6 6l12 12M6 18L18 6"/></svg>
       </button>
 
       {items.length > 1 && (
         <button onClick={e => { e.stopPropagation(); setIndex(i => (i - 1 + items.length) % items.length) }}
           title={t('docViewer.carouselPrev')}
-          className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-zinc-800/80 hover:bg-zinc-700 flex items-center justify-center text-zinc-300 hover:text-white transition-colors">
+          className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-zinc-800/80 hover:bg-zinc-700 flex items-center justify-center text-zinc-300 hover:text-ink-strong transition-colors">
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/></svg>
         </button>
       )}
@@ -290,7 +293,7 @@ function MediaCarousel({ items, startIndex, description, descriptionCitations, l
         <button onClick={e => { e.stopPropagation(); setIndex(i => (i + 1) % items.length) }}
           title={t('docViewer.carouselNext')}
           style={{ right: 12 + railReserved }}
-          className="absolute top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-zinc-800/80 hover:bg-zinc-700 flex items-center justify-center text-zinc-300 hover:text-white transition-colors">
+          className="absolute top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-zinc-800/80 hover:bg-zinc-700 flex items-center justify-center text-zinc-300 hover:text-ink-strong transition-colors">
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7"/></svg>
         </button>
       )}
@@ -334,10 +337,10 @@ function MediaCarousel({ items, startIndex, description, descriptionCitations, l
           <div className="w-[320px] max-w-[80vw] flex flex-col items-center gap-4 bg-zinc-900 border border-zinc-700 rounded-2xl px-8 py-12">
             {genericFileIcon(current.mimeType)}
             {current.filename && <p className="text-sm text-zinc-200 text-center break-all">{current.filename}</p>}
-            <a href={current.url} target="_blank" rel="noreferrer"
+            {current.download ? <DownloadOnly href={current.download} /> : <a href={current.url} target="_blank" rel="noreferrer"
               className="text-xs text-brand-400 hover:text-brand-300 underline underline-offset-2 transition-colors">
               {t('docViewer.open')}
-            </a>
+            </a>}
           </div>
         )}
 
@@ -362,7 +365,7 @@ function MediaCarousel({ items, startIndex, description, descriptionCitations, l
       {desc && !sidebarOpen && (
         <button onClick={e => { e.stopPropagation(); setSidebarOpen(true) }}
           title={t('docViewer.expandDescription')}
-          className="absolute top-1/2 -translate-y-1/2 right-4 z-20 w-9 h-9 rounded-full bg-zinc-800/80 hover:bg-zinc-700 flex items-center justify-center text-zinc-300 hover:text-white transition-colors">
+          className="absolute top-1/2 -translate-y-1/2 right-4 z-20 w-9 h-9 rounded-full bg-zinc-800/80 hover:bg-zinc-700 flex items-center justify-center text-zinc-300 hover:text-ink-strong transition-colors">
           <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/>
           </svg>
@@ -377,7 +380,7 @@ function MediaCarousel({ items, startIndex, description, descriptionCitations, l
           <button onClick={() => setSidebarOpen(false)}
             title={t('docViewer.collapseDescription')}
             style={{ left: -TAB_W, width: TAB_W, height: 56 }}
-            className="absolute top-1/2 -translate-y-1/2 z-10 rounded-l-full bg-zinc-800/90 hover:bg-zinc-700 border border-r-0 border-zinc-700 flex items-center justify-center text-zinc-300 hover:text-white shadow-lg transition-colors">
+            className="absolute top-1/2 -translate-y-1/2 z-10 rounded-l-full bg-zinc-800/90 hover:bg-zinc-700 border border-r-0 border-zinc-700 flex items-center justify-center text-zinc-300 hover:text-ink-strong shadow-lg transition-colors">
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7"/>
             </svg>
@@ -393,7 +396,7 @@ function MediaCarousel({ items, startIndex, description, descriptionCitations, l
 
           <div className="shrink-0 flex items-center justify-between px-5 pt-4 pb-2">
             <p className="text-xs text-zinc-500 uppercase tracking-wider font-semibold">{t('docViewer.description')}</p>
-            {!editingDesc && (
+            {canEdit && !editingDesc && (
               <button onClick={() => setEditingDesc(true)}
                 title={t('docViewer.editDescription')}
                 className="w-6 h-6 rounded flex items-center justify-center text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition-colors">
@@ -439,6 +442,15 @@ function MediaCarousel({ items, startIndex, description, descriptionCitations, l
   )
 }
 
+/** For a file the browser may not show. */
+export function DownloadOnly({ href }: { href: string }) {
+  const t = useT()
+  return <div className="flex flex-col items-center gap-3 text-center text-sm text-soft">
+    <p>{t('docViewer.notShown')}</p>
+    <a href={href} className="text-link underline underline-offset-4">{t('docViewer.download')}</a>
+  </div>
+}
+
 function PersonAvatar({ person }: { person: PersonFull }) {
   const [err, setErr] = useState(false)
   const init = displayInitials(person)
@@ -463,7 +475,7 @@ interface Props {
 }
 
 export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDocument }: Props) {
-  const t = useT()
+  const t = useT(), can = useAbilities()
   const qc = useQueryClient()
   const { nameOrder } = useSettings()
   const dateLocale = useDateLocale()
@@ -496,6 +508,8 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
 
   const typeMap = new Map(types.map(dt => [dt.key, dt.label]))
   const fileUrl = api.documents.fileUrl(doc.id)
+  /** What the file is, for whatever draws it here; null where it is only offered for download. */
+  const mime = can.shows(doc.mime_type) ? doc.mime_type : null
   const displayName = plainMentions(doc.title || doc.filename)
   const typeLabel = docTypeLabel(t, doc.doc_type, typeMap.get(doc.doc_type ?? ''))
   const linkedPersons = (doc.persons ?? []).map(lp => persons.find(p => p.id === lp.id)).filter(Boolean) as PersonFull[]
@@ -510,12 +524,12 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
   // upload — every page of a scanned letter, for instance.
   const allFiles: CarouselItem[] = useMemo(() => {
     if (doc.is_text) return []
-    const items: CarouselItem[] = [{ key: 'primary', url: fileUrl, mimeType: doc.mime_type, filename: doc.filename }]
+    const items: CarouselItem[] = [{ key: 'primary', url: fileUrl, mimeType: doc.mime_type, filename: doc.filename, download: can.shows(doc.mime_type) ? undefined : api.documents.fileUrl(doc.id, true) }]
     for (const f of doc.files ?? []) {
-      items.push({ key: `file-${f.id}`, url: api.documents.extraFileUrl(doc.id, f.id), mimeType: f.mime_type, filename: f.filename })
+      items.push({ key: `file-${f.id}`, url: api.documents.extraFileUrl(doc.id, f.id), mimeType: f.mime_type, filename: f.filename, download: can.shows(f.mime_type) ? undefined : api.documents.extraFileUrl(doc.id, f.id, true) })
     }
     return items
-  }, [doc, fileUrl])
+  }, [doc, fileUrl, can.shows])
 
   function handleBodyClick(e: React.MouseEvent<HTMLDivElement>) {
     const anchor = (e.target as Element).closest('a.note-person-ref')
@@ -568,7 +582,7 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors shrink-0"
+            className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-ink-strong transition-colors shrink-0"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
               <path strokeLinecap="round" d="M6 6l12 12M6 18L18 6" />
@@ -607,7 +621,7 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
                           {c.custom_label ?? c.source_title ?? '—'}
                         </button>
                       ) : (
-                        <span className="text-xs text-amber-300/90 truncate">{c.custom_label ?? c.source_title ?? '—'}</span>
+                        <span className="text-xs text-amber-300 truncate">{c.custom_label ?? c.source_title ?? '—'}</span>
                       )}
                     </div>
                   ))}
@@ -634,7 +648,11 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
 
           {/* Preview — always opens the zoomable carousel; a single image still
               benefits from zoom and the side-by-side description panel. */}
-          {isImage(doc.mime_type) && !doc.is_text && (
+          {mime === null && !doc.is_text && (
+            <div className="px-5 py-6 border-b border-line"><DownloadOnly href={api.documents.fileUrl(doc.id, true)} /></div>
+          )}
+
+          {isImage(mime) && !doc.is_text && (
             <div
               onClick={() => setFileCarouselIndex(0)}
               className="bg-zinc-950 flex items-center justify-center cursor-pointer"
@@ -644,10 +662,10 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
             </div>
           )}
 
-          {isPdf(doc.mime_type) && (
+          {isPdf(mime) && (
             <div className="bg-zinc-950 flex items-center justify-center py-8">
               <div className="flex flex-col items-center gap-3 text-zinc-500">
-                <svg className="w-12 h-12 text-red-400/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
+                <svg className="w-12 h-12 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
                 </svg>
                 <a href={fileUrl} target="_blank" rel="noreferrer"
@@ -659,13 +677,13 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
             </div>
           )}
 
-          {isAudio(doc.mime_type) && (
+          {isAudio(mime) && (
             <div className="bg-zinc-950 px-5 py-6">
               <audio controls src={fileUrl} className="w-full" />
             </div>
           )}
 
-          {isVideo(doc.mime_type) && (
+          {isVideo(mime) && (
             <div className="bg-zinc-950 flex items-center justify-center" style={{ maxHeight: 320 }}>
               <video controls src={fileUrl} className="max-w-full max-h-[320px]" />
             </div>
@@ -737,9 +755,9 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
                 <p className="text-xs text-zinc-500 uppercase tracking-wider font-semibold">
                   {t('docViewer.notes')} {docNotes.length > 0 ? `(${docNotes.length})` : ''}
                 </p>
-                <button onClick={startNewNote} className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors">
+                {can.edit && <button onClick={startNewNote} className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors">
                   {t('docViewer.addNote')}
-                </button>
+                </button>}
               </div>
 
               <div className="space-y-3">
@@ -785,10 +803,10 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
 
         {/* Footer */}
         <div className="shrink-0 px-5 py-3 border-t border-zinc-800 flex items-center gap-3">
-          {onNavToDocument && (
+          {can.edit && onNavToDocument && (
             <button
               onClick={() => { onClose(); onNavToDocument(doc.id, true) }}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 rounded-lg text-xs text-zinc-300 hover:text-white transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 rounded-lg text-xs text-zinc-300 hover:text-ink-strong transition-colors"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2.25 2.25 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H9v-2.414a2 2 0 01.586-1.414z" />
@@ -798,7 +816,7 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
           )}
           <a
             href={api.documents.fileUrl(doc.id, true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 rounded-lg text-xs text-zinc-300 hover:text-white transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 rounded-lg text-xs text-zinc-300 hover:text-ink-strong transition-colors"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
@@ -806,10 +824,10 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
             {t('docViewer.download')}
           </a>
           {/* Redundant for images — clicking the preview above already opens the same carousel. */}
-          {!isImage(doc.mime_type) && (isPdf(doc.mime_type) || isAudio(doc.mime_type) || isVideo(doc.mime_type) || allFiles.length > 1) && (
+          {!isImage(mime) && (isPdf(mime) || isAudio(mime) || isVideo(mime) || allFiles.length > 1) && (
             <a href={fileUrl} target="_blank" rel="noreferrer"
               onClick={e => { if (allFiles.length > 1) { e.preventDefault(); setFileCarouselIndex(0) } }}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 rounded-lg text-xs text-zinc-300 hover:text-white transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-zinc-600 rounded-lg text-xs text-zinc-300 hover:text-ink-strong transition-colors"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />

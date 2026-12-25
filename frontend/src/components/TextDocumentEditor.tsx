@@ -17,6 +17,7 @@ import { api } from '../api'
 import type {
   PersonDocument, PersonFull, DocumentType, Source, NoteCitation, ImageItem, ImagesPage,
 } from '../types'
+import { useAbilities } from '../abilities'
 import { useT, useSettings, displayPersonName } from '../SettingsContext'
 import { useAtMention } from '../mentions'
 import { usePersonDirectory, PersonMultiSelect } from './PersonSelect'
@@ -41,7 +42,7 @@ function PhotoPickerModal({ attachedIds, onPick, onClose }: {
   onPick: (imageId: number) => void
   onClose: () => void
 }) {
-  const t = useT()
+  const t = useT(), { files } = useAbilities()
   const [sort, setSort] = useState<'exif_date_desc' | 'exif_date_asc' | 'id_desc' | 'filename_asc'>('exif_date_desc')
   const [search, setSearch] = useState('')
   const { data: page } = useQuery<ImagesPage>({
@@ -63,7 +64,7 @@ function PhotoPickerModal({ attachedIds, onPick, onClose }: {
             <option value="exif_date_desc">{t('timeline.sortNewest')}</option>
             <option value="exif_date_asc">{t('timeline.sortOldest')}</option>
             <option value="id_desc">{t('timeline.sortRecent')}</option>
-            <option value="filename_asc">{t('timeline.sortByName')}</option>
+            {files && <option value="filename_asc">{t('timeline.sortByName')}</option>}
           </select>
           <button onClick={onClose} className="p-1 text-zinc-500 hover:text-zinc-200 transition-colors">
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -71,10 +72,10 @@ function PhotoPickerModal({ attachedIds, onPick, onClose }: {
             </svg>
           </button>
         </div>
-        <div className="px-4 py-2 border-b border-zinc-800 shrink-0">
+        {files && <div className="px-4 py-2 border-b border-zinc-800 shrink-0">
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder={t('docs.search')}
             className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-brand-400" />
-        </div>
+        </div>}
         <div className="flex-1 overflow-y-auto p-3">
           {images.length === 0 ? (
             <p className="text-sm text-zinc-500 italic text-center py-6">{t('timeline.noPhotos')}</p>
@@ -123,11 +124,13 @@ interface Props {
   types: DocumentType[]
   /** Pre-select these persons when creating. */
   initialPersonIds?: number[]
+  /** Attach these photos when creating. */
+  initialImageIds?: number[]
   onClose: () => void
   onSaved?: (doc: PersonDocument) => void
 }
 
-export default function TextDocumentEditor({ doc, types, initialPersonIds = [], onClose, onSaved }: Props) {
+export default function TextDocumentEditor({ doc, types, initialPersonIds = [], initialImageIds = [], onClose, onSaved }: Props) {
   const t = useT()
   const qc = useQueryClient()
   const { nameOrder } = useSettings()
@@ -143,7 +146,7 @@ export default function TextDocumentEditor({ doc, types, initialPersonIds = [], 
     () => new Set(doc ? doc.persons.map(p => p.id) : initialPersonIds),
   )
   const [citations, setCitations]     = useState<NoteCitation[]>(doc?.citations ?? [])
-  const [images, setImages]           = useState(doc?.images ?? [])
+  const [images, setImages]           = useState(() => doc?.images ?? initialImageIds.map((id, i) => ({ id: -id, image_id: id, image_path: null as string | null, caption: null as string | null, sort_order: i })))
   const [tab, setTab]                 = useState<'write' | 'preview'>('write')
   const [saving, setSaving]           = useState(false)
   const [err, setErr]                 = useState<string | null>(null)
@@ -173,7 +176,7 @@ export default function TextDocumentEditor({ doc, types, initialPersonIds = [], 
   }, [doc?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && !showPhotoPicker) onClose() }
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !showPhotoPicker) { e.preventDefault(); onClose() } }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [onClose, showPhotoPicker])
@@ -433,7 +436,7 @@ export default function TextDocumentEditor({ doc, types, initialPersonIds = [], 
               </h2>
             </div>
             <button onClick={onClose}
-              className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white transition-colors">
+              className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center text-zinc-400 hover:text-ink-strong transition-colors">
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" d="M6 6l12 12M6 18L18 6" />
               </svg>
@@ -639,7 +642,7 @@ export default function TextDocumentEditor({ doc, types, initialPersonIds = [], 
                         <img src={api.imageViewUrl(img.image_id, 200)} alt=""
                           className="w-full h-full object-cover rounded-lg" />
                         <button onClick={() => detachPhoto(img.image_id)}
-                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-zinc-300 hover:text-red-400 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center">
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full on-photo bg-black/70 text-zinc-300 hover:text-red-400 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center">
                           <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                             <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
                           </svg>

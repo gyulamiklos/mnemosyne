@@ -1,0 +1,309 @@
+"""The package that travels from the local app to the hub, format 1.
+
+Both sides use this file, so they cannot disagree about it. The app writes with it
+(`backend/hub_package.py`) and the hub reads with it (`hub/packages.py`). Standard library
+only: the desktop build takes this module along and nothing else of the hub.
+
+`TABLES` is the allowlist of what may leave the user's machine. A table or column that is
+not named here stays at home. Adding one is a decision about privacy, and a new `FORMAT`.
+"""
+
+import base64
+import hashlib
+import json
+import re
+import sqlite3
+import zipfile
+import zlib
+from pathlib import Path
+from typing import Callable, Iterable
+
+FORMAT = 1
+MANIFEST = "package.json"
+DATABASE = "project.db"
+WEB_EDGE = 2560
+THUMB_EDGE = 480
+APP_KEY = "app-"        # how the key of one person begins; that of a branch does not
+CODE = "mnemosyne1-"    # how a connection code begins
+MAX_ENTRIES = 200_000
+MAX_DATABASE_BYTES = 512 * 2**20
+
+
+def connection_code(address: str, key: str) -> str:
+    """The address of a hub and a key to it, in one piece to copy. It is as secret as the key, and
+    looks like no address, so that nobody opens it in a browser, which would remember it."""
+    said = json.dumps([address, key], separators=(",", ":")).encode()
+    return CODE + base64.urlsafe_b64encode(hashlib.sha256(said).digest()[:4] + said).decode().rstrip("=")
+
+
+def read_connection_code(code: str) -> tuple[str, str]:
+    """(address, key). ValueError if it is not whole. Neither is checked here."""
+    code = "".join(code.split())      # a mail may have broken it into lines
+    raw = code.removeprefix(CODE)
+    if raw == code or not re.fullmatch(r"[A-Za-z0-9_-]{1,2000}", raw):
+        raise ValueError("not a connection code")
+    data = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+    if hashlib.sha256(data[4:]).digest()[:4] != data[:4]:
+        raise ValueError("a part of the code is missing")
+    said = json.loads(data[4:])
+    if not (isinstance(said, list) and len(said) == 2 and all(isinstance(s, str) for s in said)):
+        raise ValueError("not a connection code")
+    return said[0], said[1]
+
+
+# `column>table` points at a row of that table. With a `?` the pointer may be emptied when
+# its target does not travel; without it the row makes no sense alone and goes too.
+_LAYOUT = {
+    "persons": """id stable_id name title last_name first_name middle_name nickname sex
+        birth_year birth_date birth_place christening_year christening_date christening_place
+        death_year death_date death_place burial_year burial_date burial_place
+        occupation religion nationality cause_of_death education notes hidden_auto_events
+        thumbnail_face_id>faces? is_placeholder""",
+    "relations": """id stable_id type person_a_id>persons person_b_id>persons
+        marriage_year marriage_place divorce_year divorce_place""",
+    "images": "id stable_id exif_date content_hash original_hash width height",
+    "clusters": "id label person_id>persons",
+    "faces": "id image_id>images cluster_id>clusters bbox_json det_score",
+    "documents": """id stable_id person_id>persons? stored_name filename mime_type title
+        doc_type year date description is_text""",
+    "document_files": "id document_id>documents stored_name filename mime_type sort_order",
+    "document_types": "key label",
+    "document_persons": "document_id>documents person_id>persons role",
+    "document_images": "document_id>documents image_id>images sort_order caption",
+    "document_notes": "id document_id>documents title content sort_order",
+    "document_citations": "id document_id>documents source_id>sources marker detail custom_label",
+    "document_description_citations":
+        "id document_id>documents source_id>sources marker detail custom_label",
+    "document_note_citations": "id note_id>document_notes source_id>sources marker detail custom_label",
+    "person_notes": "id stable_id person_id>persons title content sort_order",
+    "note_citations": "id note_id>person_notes source_id>sources marker detail custom_label",
+    "events": "id stable_id event_type title date year place description",
+    "event_persons": "event_id>events person_id>persons role",
+    "event_images": "event_id>events image_id>images",
+    "event_description_citations":
+        "id event_id>events source_id>sources marker detail custom_label",
+    "sources": """id stable_id title source_type author year publisher location url description
+        document_id>documents? event_id>events?""",
+    "citations": "id source_id>sources person_id>persons relation_id>relations fact detail notes",
+}
+
+TABLES: dict[str, tuple[str, ...]] = {}
+# table → [(column, the table it points at, may be emptied)]
+REFERENCES: dict[str, list[tuple[str, str, bool]]] = {}
+for _table, _columns in _LAYOUT.items():
+    _split = [c.partition(">") for c in _columns.split()]
+    TABLES[_table] = tuple(name for name, _, _ in _split)
+    REFERENCES[_table] = [(name, target.rstrip("?"), target.endswith("?"))
+                          for name, _, target in _split if target]
+
+_STABLE_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
+_STORED_NAME = re.compile(r"[A-Za-z0-9-]{1,80}(\.[a-z0-9]{1,10})?")
+
+
+class PackageError(Exception):
+    """This is not a package of this format, or it is damaged."""
+
+
+def create_tables(conn: sqlite3.Connection) -> None:
+    for table, columns in TABLES.items():
+        target = {name: other for name, other, _ in REFERENCES[table]}
+        conn.execute(f"CREATE TABLE {table} (" + ", ".join(
+            f"{c} INTEGER PRIMARY KEY" if c == "id" else
+            f"{c} TEXT NOT NULL UNIQUE" if c == "stable_id" else
+            f"{c} REFERENCES {target[c]}(id)" if c in target else c for c in columns) + ")")
+
+
+def insert_rows(conn: sqlite3.Connection, tables: dict[str, list]) -> None:
+    for table, columns in TABLES.items():
+        conn.executemany(f"INSERT INTO {table} ({', '.join(columns)}) "
+                         f"VALUES ({', '.join('?' * len(columns))})", tables[table])
+
+
+def read_rows(conn: sqlite3.Connection) -> dict[str, list[list]]:
+    """Every row of every table, in an order that does not depend on how they were written."""
+    return {table: [list(r) for r in conn.execute(
+        f"SELECT {', '.join(columns)} FROM {table} ORDER BY {', '.join(columns)}")]
+        for table, columns in TABLES.items()}
+
+
+def check_rows(conn: sqlite3.Connection) -> set[str]:
+    """Check what the tables say, and return the files they need.
+
+    File names are made of ids, so an id with a slash in it must not get past here.
+    """
+    if conn.execute("PRAGMA foreign_key_check").fetchone():
+        raise PackageError("a row points at something that is not in the package")
+    for table, columns in TABLES.items():
+        if "stable_id" in columns:
+            for (value,) in conn.execute(f"SELECT stable_id FROM {table}"):
+                if not _STABLE_ID.fullmatch(str(value)):
+                    raise PackageError(f"{table}: unusable stable_id")
+    for (box,) in conn.execute("SELECT bbox_json FROM faces"):
+        try:
+            good = len(box := json.loads(box)) == 4 and all(type(v) is int for v in box)
+        except (TypeError, ValueError):
+            good = False
+        if not good:
+            raise PackageError("faces: unusable box")
+    files = set()
+    for (image,) in conn.execute("SELECT stable_id FROM images"):
+        files |= {f"images/{image}.jpg", f"thumbs/{image}.jpg"}
+    stored = [r[0] for r in conn.execute(
+        "SELECT stored_name FROM documents UNION ALL SELECT stored_name FROM document_files")]
+    for name in stored:
+        if name == "":      # the app did not have the file either
+            continue
+        if not isinstance(name, str) or not _STORED_NAME.fullmatch(name):
+            raise PackageError("documents: unusable file name")
+        if f"documents/{name}" in files:
+            raise PackageError("documents: two documents share a file")
+        files.add(f"documents/{name}")
+    return files
+
+
+def digest(manifest: dict, tables: dict[str, list[list]], files: dict[str, str]) -> str:
+    """What the user reviewed, as one number. `files` maps names to SHA-256.
+
+    The time of publication is left out, so an unchanged project gives the same digest.
+    """
+    said = {k: v for k, v in manifest.items() if k not in ("digest", "published_at")}
+    try:
+        text = json.dumps([said, tables, files], sort_keys=True, ensure_ascii=True,
+                          separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as error:
+        raise PackageError(f"a value that is neither text nor a number: {error}")
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def drop_loose_rows(tables: dict[str, list[dict]]) -> None:
+    """Remove rows (or empty the pointer) whose target is not in `tables`."""
+    while True:
+        ids = {t: {r["id"] for r in rows} for t, rows in tables.items() if "id" in TABLES[t]}
+        changed = False
+        for table, references in REFERENCES.items():
+            for column, target, may_be_empty in references:
+                kept = []
+                for row in tables[table]:
+                    if row[column] is not None and row[column] not in ids[target]:
+                        changed = True
+                        if not may_be_empty:
+                            continue
+                        row[column] = None
+                    kept.append(row)
+                tables[table] = kept
+        if not changed:
+            return
+
+
+def counts(tables: dict[str, Iterable]) -> dict[str, int]:
+    return {t: len(list(tables[t])) for t in
+            ("persons", "relations", "images", "documents", "events", "person_notes")}
+
+
+# --- receiving -------------------------------------------------------------------------
+
+def unpack(archive: Path, dest: Path, branch_id: str, max_bytes: int, need_space: Callable[[int], None]) -> dict:
+    """Check the package and write its content to `dest`. Returns the manifest.
+
+    Raises `PackageError` for anything unexpected. `need_space(bytes)` may raise to stop
+    before anything is written. The hub does this with what an app sends, and an app with
+    what a hub sends: neither trusts the other.
+    """
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            return _unpack(zf, dest, branch_id, max_bytes, need_space)
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, sqlite3.Error,
+            RuntimeError, OverflowError) as error:
+        raise PackageError(f"damaged: {type(error).__name__}") from error
+
+
+def _unpack(zf: zipfile.ZipFile, dest: Path, branch_id: str, max_bytes: int, need_space) -> dict:
+    entries = {i.filename: i for i in zf.infolist()}
+    if len(entries) != len(zf.infolist()) or len(entries) > MAX_ENTRIES:
+        raise PackageError("too many files, or two with the same name")
+    if sum(i.file_size for i in entries.values()) > max_bytes:
+        raise PackageError("too large")
+    for name, limit in ((MANIFEST, 2**20), (DATABASE, MAX_DATABASE_BYTES)):
+        if name not in entries:
+            raise PackageError(f"{name} is missing")
+        if entries[name].file_size > limit:
+            raise PackageError(f"{name} is too large")
+    need_space(sum(i.file_size for i in entries.values()))
+
+    manifest = _manifest(zf.read(MANIFEST), branch_id)
+    dest.mkdir()
+    sent = dest.with_name("sent.db")
+    _extract(zf, DATABASE, sent)
+    try:
+        files, rows = _own_database(sent, dest / DATABASE)
+    finally:
+        sent.unlink()
+    # The names come from the checked rows, never from the archive, so no path in the
+    # archive can choose where something is written.
+    if files != set(entries) - {MANIFEST, DATABASE}:
+        raise PackageError("the files do not match the tables")
+    for folder in ("images", "thumbs", "documents"):
+        (dest / folder).mkdir()
+    hashes = {name: _extract(zf, name, dest / name) for name in files}
+    if digest(manifest, rows, hashes) != manifest["digest"]:
+        raise PackageError("the digest does not match the content")
+    return manifest
+
+
+def _manifest(raw: bytes, branch_id: str) -> dict:
+    try:
+        manifest = json.loads(raw)
+        if manifest["format"] != FORMAT:
+            raise PackageError(f"format {manifest['format']!r}, this program reads {FORMAT}")
+        good = (set(manifest) == {"format", "branch_id", "title", "published_at", "digest", "counts"}
+                and all(isinstance(manifest[k], str) for k in ("title", "published_at", "digest"))
+                and 0 < len(manifest["title"].strip()) <= 200 and isinstance(manifest["counts"], dict))
+    except (ValueError, KeyError, TypeError) as error:
+        raise PackageError(f"{MANIFEST} is not readable") from error
+    if not good:
+        raise PackageError(f"{MANIFEST} is not as expected")
+    if manifest["branch_id"] != branch_id:
+        raise PackageError("made for another branch")
+    return manifest
+
+
+def _extract(zf: zipfile.ZipFile, name: str, dest: Path) -> str:
+    """Write one entry and return its SHA-256. zipfile checks the CRC and the size."""
+    sha = hashlib.sha256()
+    with zf.open(name) as source, open(dest, "wb") as out:
+        while chunk := source.read(2**20):
+            sha.update(chunk)
+            out.write(chunk)
+    return sha.hexdigest()
+
+
+def _own_database(sent: Path, dest: Path) -> tuple[set[str], dict[str, list[list]]]:
+    """Copy the expected rows into a database made here.
+
+    A SQLite file can carry views, triggers and expressions. None of that is ever opened
+    again after this.
+    """
+    conn = sqlite3.connect(f"{sent.as_uri()}?mode=ro&immutable=1", uri=True)
+    try:
+        conn.execute("PRAGMA trusted_schema = OFF")
+        if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise PackageError(f"{DATABASE} is damaged")
+        found = {}
+        for kind, name in conn.execute(
+                "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall():
+            if kind != "table" or name not in TABLES:
+                raise PackageError(f"unexpected {kind} in {DATABASE}")
+            found[name] = {r[1] for r in conn.execute(f"PRAGMA table_xinfo({name})")}
+        if found != {t: set(c) for t, c in TABLES.items()}:
+            raise PackageError(f"{DATABASE} does not have the expected tables")
+        rows = read_rows(conn)
+    finally:
+        conn.close()
+    conn = sqlite3.connect(dest)
+    try:
+        create_tables(conn)
+        insert_rows(conn, rows)
+        conn.commit()
+        return check_rows(conn), rows
+    finally:
+        conn.close()

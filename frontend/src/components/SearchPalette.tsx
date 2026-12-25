@@ -132,7 +132,7 @@ export default function SearchPalette({ open, onClose, onNavToGenealogy, onNavTo
     if (e.key === 'ArrowDown')  { e.preventDefault(); setCursor(c => Math.min(c + 1, results.length - 1)) }
     if (e.key === 'ArrowUp')    { e.preventDefault(); setCursor(c => Math.max(c - 1, 0)) }
     if (e.key === 'Enter' && results[cursor]) activate(results[cursor])
-    if (e.key === 'Escape') onClose()
+    if (e.key === 'Escape') { e.preventDefault(); onClose() }
   }
 
   if (!open) return null
@@ -145,12 +145,11 @@ export default function SearchPalette({ open, onClose, onNavToGenealogy, onNavTo
       {...backdrop}
     >
       <div
-        className="w-[580px] rounded-2xl shadow-2xl overflow-hidden"
-        style={{ background: '#111117', border: '1px solid rgba(255,255,255,0.1)' }}
+        className="w-[580px] rounded-2xl shadow-2xl overflow-hidden bg-sheet border border-veil/10"
         onClick={e => e.stopPropagation()}
       >
         {/* Input row */}
-        <div className="flex items-center gap-3 px-4 h-14" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+        <div className="flex items-center gap-3 px-4 h-14 border-b border-veil/6">
           <svg className="w-4 h-4 text-zinc-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
             <circle cx="11" cy="11" r="7" />
             <path strokeLinecap="round" d="M20 20l-3.5-3.5" />

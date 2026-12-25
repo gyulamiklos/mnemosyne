@@ -30,7 +30,7 @@ def recompute_person_subclusters(person_id: int, db: Session) -> None:
         db.query(Face)
         .options(joinedload(Face.image))
         .join(Cluster, Face.cluster_id == Cluster.id)
-        .filter(Cluster.person_id == person_id, Face.embedding != None)
+        .filter(Cluster.person_id == person_id, Face.embedding != None, Face.embedding != b"")
         .all()
     )
 
@@ -138,7 +138,7 @@ def _compute_matching_prototypes(
 
 def run_clustering(db: Session, eps: float = 0.4, min_samples: int = 3, min_det_score: float = 0.0) -> dict:
     # ── Phase 1: Collect faces ────────────────────────────────────────────────
-    all_faces = db.query(Face).filter(Face.embedding != None).all()
+    all_faces = db.query(Face).filter(Face.embedding != None, Face.embedding != b"").all()
     if min_det_score > 0:
         all_faces = [f for f in all_faces if f.det_score >= min_det_score]
     if not all_faces:

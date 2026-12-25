@@ -7,7 +7,7 @@
  * way everywhere.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import type { PersonFull, Relation } from '../types'
 import { useSettings, displayPersonName, useT } from '../SettingsContext'
@@ -22,6 +22,23 @@ export function usePersonDirectory() {
   const { data: relations = [] } = useQuery<Relation[]>({ queryKey: ['relations'], queryFn: api.relations.list })
   const familyMap = useFamilyContext(persons, relations, nameOrder)
   return { persons, relations, familyMap, nameOrder }
+}
+
+/** The name of somebody a list knows only by number, in the order the reader has chosen. */
+export function useNameOf() {
+  const { nameOrder } = useSettings()
+  const { data: persons } = useQuery<PersonFull[]>({ queryKey: ['persons'], queryFn: api.persons.list })
+  const byId = useMemo(() => new Map(persons?.map(p => [p.id, p])), [persons])
+  return ({ person_id, person_name }: { person_id: number | null; person_name?: string | null }) => {
+    const person = person_id == null ? undefined : byId.get(person_id)
+    return person ? displayPersonName(person, nameOrder) : person_name ?? null
+  }
+}
+
+/** After somebody was renamed, merged or deleted: everything that shows their name beside this. */
+export function refreshNames(client: QueryClient) {
+  for (const key of ['persons', 'clusters', 'clusters-unlinked', 'cluster-connections', 'image-persons', 'events', 'person-events', 'images-with-events', 'image-events', 'connections', 'docs-all', 'person-docs'])
+    client.invalidateQueries({ queryKey: [key] })
 }
 
 // ── PersonRow ─────────────────────────────────────────────────────────────────
@@ -53,7 +70,7 @@ function PersonRow({ person, selected, familyMap, onClick }: {
       <span className="flex flex-col min-w-0 flex-1">
         <span className="truncate font-medium">{displayPersonName(person, nameOrder)}</span>
         {bio && (
-          <span className={`text-xs truncate ${selected ? 'text-brand-400/70' : 'text-zinc-500'}`}>{bio}</span>
+          <span className={`text-xs truncate ${selected ? 'text-brand-400' : 'text-zinc-500'}`}>{bio}</span>
         )}
         <FamilyContextLines fam={familyMap.get(person.id)} dim={!selected} />
       </span>
@@ -103,7 +120,7 @@ export function PersonMultiSelect({
             <span key={p.id}
               className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-brand-800/60 border border-brand-600/50 text-brand-300 text-xs">
               {displayPersonName(p, nameOrder)}
-              <button onClick={() => onToggle(p.id)} className="hover:text-white">×</button>
+              <button onClick={() => onToggle(p.id)} className="hover:text-ink-strong">×</button>
             </span>
           ))}
         </div>

@@ -29,6 +29,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from . import app_window
+
 GITHUB_OWNER = 'gyulamiklos'
 GITHUB_REPO  = 'mnemosyne'
 _API_URL     = f'https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest'
@@ -620,4 +622,6 @@ def _launch_win_updater(app_dir: Path, new_dir: Path) -> None:
 
 
 def _exit_app() -> None:
+    # The new version opens a window of its own; this one would stay behind on a dead port.
+    app_window.close_current()
     os._exit(0)

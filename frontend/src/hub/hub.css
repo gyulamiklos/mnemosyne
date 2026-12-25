@@ -1,0 +1,75 @@
+/* The hub's page. Only what it uses is looked through, or the classes of the desktop app would travel
+   to every phone; what a piece needs comes from the colours and fonts of the styles. */
+@import "tailwindcss" source(none);
+@import "../index.css";
+@import "./fonts.css";
+@import "./frame.css";
+@import "./pieces.css";
+@source "./*.tsx";
+@source "./tree";
+@source "../components/SuggestInput.tsx";
+@source "../ui";
+@source "../rail.tsx";
+/* What the page on a computer takes from the desktop app (desk/Desk.tsx). In this one sheet, because
+   the order of the classes in it decides; it adds about 6 kB to what a phone loads. */
+@source "./desk";
+@source "../components/{ImagesTab,ImagePreviewModal,EventsTab,DocumentsTab,DocumentViewer,TextDocumentEditor,ConnectionsTab,FamilyTreeTab,TreeView,PersonPanel,NameEditor,PlaceInput,VocabInput,NoteEditor,EventTimeline,DescriptionField,PersonSelect,LockIcon,RelationPathModal,PhotoViewer,StatisticsView}.tsx";
+@source "../{familyContext,lineMarks,mentions}.tsx";
+
+/* Default dark has no word for the browser in looks.css, as the desktop app never had one; without it
+   the boxes to tick and the sliders are bright white. */
+[data-look="base"][data-mode="dark"] { color-scheme: dark; }
+html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { color: var(--color-ink); overflow-wrap: break-word; }
+.hub-frame { position: relative; height: 100dvh; overflow: clip; background: var(--color-page); isolation: isolate;
+  --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
+/* The words of the hub. `text-title` is the name of a page, `text-heading` that of a part of it, `text-base` what is read
+   and the names of people, `text-sm` what is said about them, labels and buttons. A phone has these four sizes and
+   two weights and nothing else (DESIGN.md, Typography): scripts/hub_fits.mjs finds another one. */
+@theme {
+  --text-title: 1.4rem; --text-title--line-height: 1.25;
+  --text-heading: 1.15rem; --text-heading--line-height: 1.35;
+}
+.hub-frame[data-size="phone"] { --text-title: 1.6rem; --text-heading: 1.2rem; --text-sm: 0.9rem; --text-xs: 0.9rem; --font-weight-medium: 600; }
+.hub-frame[data-size="phone"] :is(strong, b, a.note-person-ref) { font-weight: 600; }
+/* The hints of a suggestion (components/SuggestInput.tsx) are smaller on a computer. */
+.hub-frame[data-size="phone"] .text-\[10px\] { font-size: var(--text-sm); }
+.hub-frame[data-size="phone"] .years-line > :is(.years-text, .years-now) { font-size: var(--text-sm); }
+.hub-frame[data-size="phone"] .years-line > .years-held { font-size: var(--text-heading); }
+@media (prefers-reduced-motion: reduce) {
+  .hub-frame *, .hub-frame *::before { animation: none !important; transition: none !important; }
+}
+
+/* The sheets and messages on a computer, over a photo or a document that fills the window. Without a sheet it takes no clicks. */
+.hub-over { position: fixed; inset: 0; z-index: 900; overflow: clip; pointer-events: none; color: var(--color-ink); --safe-top: 0px; --safe-bottom: 0px; }
+.hub-over > :not(.toasts) { pointer-events: auto; }
+
+/* A sheet of paper with the QR code of a link (Gatherings.tsx). It lies beside the page, unseen, and is all that is printed. */
+.paper { display: none; }
+@media print {
+  html:has(.paper), body:has(> .paper) { height: auto; overflow: visible; background: #fff; }
+  body:has(> .paper) > :not(.paper) { display: none !important; }
+  .paper { display: block; padding-top: 12mm; text-align: center; font: 15pt/1.5 var(--font-sans, system-ui), sans-serif; color: #000; background: #fff; }
+  .paper h1 { margin: 0 auto 2mm; max-width: 160mm; font-size: 30pt; font-weight: 600; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
+  .paper img { display: block; width: 105mm; height: 105mm; margin: 10mm auto; }
+  .paper p { margin: 0 auto 2mm; max-width: 150mm; }
+  .paper small { display: block; margin: 8mm auto 0; max-width: 160mm; font-size: 9pt; overflow-wrap: anywhere; }
+}
+
+/* The tree and the people on a computer. The components of the desktop app count on its 17 px. */
+:root:has(.desk) { --text-xs: 0.83rem; --page-pad: 1.5rem; --page-width: none; }
+.desk .ui-heading { display: flex; align-items: baseline; gap: 0.75rem; }
+.desk .ui-title { font-size: 1.4rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+.desk .ui-actions > button { height: var(--spacing-control); }
+/* Below the bar about the draft, which says the same with a number. */
+:root:has(.desk) .toasts { top: 4.25rem; }
+.desk .ui-meta { overflow: hidden; text-overflow: ellipsis; }
+/* The panel of a person has one arrangement here, that of Alap; the other styles place its tabs in their own way in the desktop app. */
+.hub-frame .desk .person-tabs { flex-wrap: nowrap; gap: 0.125rem; padding: 0.5rem 0.625rem 0; border: 0; overflow-x: auto; }
+.hub-frame .desk .person-tabs > button { position: static; flex: 1 1 auto; height: var(--spacing-control-sm); margin: 0; padding: 0 0.5rem; white-space: nowrap; text-transform: none; }
+@media (max-width: 1000px) { .hub-frame .desk .person-panel { position: absolute; inset: 0 0 0 auto; z-index: 40; width: min(440px, 100%) !important; } }
+/* The cards of the tree are those of Alap too: with the pointer on them, chosen, and with the focus. */
+.hub-frame .desk .tree-print { transition: box-shadow 120ms; }
+.hub-frame .desk .tree-print:hover { box-shadow: 0 0 0 2px var(--color-edge); }
+.hub-frame .desk .tree-print[aria-pressed="true"] { box-shadow: 0 0 0 5px var(--color-action); }
+.hub-frame .desk .tree-print:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }

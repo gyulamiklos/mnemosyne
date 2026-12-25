@@ -1,0 +1,10 @@
+[Unit]
+Description=Backup of the Mnemosyne family hub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/mnemosyne-hub/current/deploy/backup.sh
+Nice=10
+PrivateTmp=true

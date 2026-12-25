@@ -1,0 +1,19 @@
+# Written by deploy/setup.sh, which replaces it at every run.
+{
+	# There is no access log. If the hub is down, though, Caddy logs the failed request, and
+	# the address of a link is its password.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+			}
+		}
+	}
+}
+
+@DOMAIN@ {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:@PORT@
+}
