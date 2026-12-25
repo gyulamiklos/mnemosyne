@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createPortal } from 'react-dom'
 import type { PersonFull, Relation, PersonEvent, ImageItem, ImagePerson, NoteCitation } from '../types'
 import { api } from '../api'
-import { useT, useSettings, useDateLocale, formatPartialDate, monthNames } from '../SettingsContext'
+import { useAbilities } from '../abilities'
+import { useT, useSettings, useDateLocale, displayPersonName, formatPartialDate, monthNames } from '../SettingsContext'
+import { useNameOf } from './PersonSelect'
 import { useBackdropClose } from '../modalBackdrop'
 import { MentionInput } from '../mentions'
 import { renderMarkdown, renderTitleMentions } from '../markdown'
@@ -121,7 +123,7 @@ function ImagePickerModal({ personId, persons, alreadyAttachedIds = new Set(), o
   const [otherPersons, setOtherPersons] = useState<ImagePerson[]>([])
   const [includedPersonIds, setIncludedPersonIds] = useState<Set<number>>(new Set())
   const [loadingPersons, setLoadingPersons] = useState(false)
-  const t = useT()
+  const t = useT(), { files } = useAbilities(), { nameOrder } = useSettings()
   const [sort, setSort] = useState<'exif_date_desc' | 'exif_date_asc' | 'id_desc' | 'filename_asc'>('exif_date_desc')
 
   const { data: imagesPage } = useQuery({
@@ -192,7 +194,7 @@ function ImagePickerModal({ personId, persons, alreadyAttachedIds = new Set(), o
                 <option value="exif_date_desc">{t('timeline.sortNewest')}</option>
                 <option value="exif_date_asc">{t('timeline.sortOldest')}</option>
                 <option value="id_desc">{t('timeline.sortRecent')}</option>
-                <option value="filename_asc">{t('timeline.sortByName')}</option>
+                {files && <option value="filename_asc">{t('timeline.sortByName')}</option>}
               </select>
             )}
             <button onClick={onClose} className="p-1 text-zinc-500 hover:text-zinc-200 transition-colors">
@@ -254,7 +256,7 @@ function ImagePickerModal({ personId, persons, alreadyAttachedIds = new Set(), o
                         className="w-4 h-4 accent-brand-500 shrink-0" />
                       <img src={api.faceThumbnailUrl(ip.face_id, 48)} alt=""
                         className="w-7 h-7 rounded-full object-cover shrink-0" />
-                      <span className="text-sm text-zinc-200">{p?.name ?? ip.person_name ?? t('images.unnamed')}</span>
+                      <span className="text-sm text-zinc-200">{p ? displayPersonName(p, nameOrder) : ip.person_name ?? t('images.unnamed')}</span>
                     </label>
                   )
                 })}
@@ -292,6 +294,7 @@ export interface EventEditorProps {
 
 export function EventEditor({ event, prefill, personId, persons = [], onSaved, onDeleted, onCancel }: EventEditorProps) {
   const t = useT()
+  const nameOf = useNameOf()
   const qc = useQueryClient()
   const [type, setType] = useState(event?.event_type ?? prefill?.event_type ?? 'custom')
   const [title, setTitle] = useState(event?.title ?? prefill?.title ?? '')
@@ -404,7 +407,6 @@ export function EventEditor({ event, prefill, personId, persons = [], onSaved, o
   async function handleRemoveImage(eventImageId: number) {
     if (!localEvent) return
     await api.events.removeImage(eventImageId)
-    const updated = await api.events.listForPerson(localEvent.id).catch(() => null)
     // Refresh localEvent from server
     const fresh = (await api.events.list()).find(e => e.id === localEvent.id)
     if (fresh) setLocalEvent(fresh)
@@ -516,7 +518,7 @@ export function EventEditor({ event, prefill, personId, persons = [], onSaved, o
                 ) : `+${hiddenPhotoCount}`}
               </button>
             )}
-            <button onClick={() => setShowImagePicker(true)}
+            <button onClick={() => setShowImagePicker(true)} aria-label={t('timeline.addPhoto')}
               className="w-12 h-12 rounded-lg border-2 border-dashed border-zinc-700 hover:border-brand-400 flex items-center justify-center text-zinc-600 hover:text-brand-400 transition-colors text-xl">
               +
             </button>
@@ -547,7 +549,7 @@ export function EventEditor({ event, prefill, personId, persons = [], onSaved, o
                     {(ep.event_face_id ?? ep.thumbnail_face_id)
                       ? <img src={api.faceThumbnailUrl((ep.event_face_id ?? ep.thumbnail_face_id)!, 32)} alt="" className="w-4 h-4 rounded-full object-cover shrink-0" />
                       : <div className="w-4 h-4 rounded-full bg-zinc-700 shrink-0" />}
-                    <span className="text-xs text-zinc-300 flex-1 truncate">{ep.person_name ?? t('images.unnamed')}</span>
+                    <span className="text-xs text-zinc-300 flex-1 truncate">{nameOf(ep) ?? t('images.unnamed')}</span>
                     <span className="text-xs text-zinc-600 shrink-0">{ep.role === 'primary' ? t('timeline.primary') : ''}</span>
                     {ep.role === 'participant' && (
                       <button onClick={() => handleRemovePerson(ep.id)} className="text-zinc-600 hover:text-red-400 transition-colors text-xs shrink-0">✕</button>
@@ -693,7 +695,7 @@ function ManualEventRow({ ev, isLast, dimmed, onEdit, onNavToEventPage, onNavToP
   ev: PersonEvent
   isLast: boolean
   dimmed: boolean
-  onEdit: () => void
+  onEdit?: () => void
   onNavToEventPage?: () => void
   onNavToPerson?: (personId: number) => void
   currentPersonId?: number
@@ -702,6 +704,7 @@ function ManualEventRow({ ev, isLast, dimmed, onEdit, onNavToEventPage, onNavToP
   const dateLocale = useDateLocale()
   const typeLabel = t(EVENT_TYPE_OPTIONS.find(o => o.value === ev.event_type)?.key ?? ev.event_type)
   const dateStr = formatEventDate(ev.date, ev.year, dateLocale)
+  const nameOf = useNameOf()
   const participants = ev.persons.filter(ep => ep.role === 'participant')
   const isFeatured = currentPersonId != null && ev.persons.some(ep => ep.person_id === currentPersonId && ep.featured)
 
@@ -756,12 +759,12 @@ function ManualEventRow({ ev, isLast, dimmed, onEdit, onNavToEventPage, onNavToP
                   </svg>
                 </button>
               )}
-              <button onClick={onEdit}
+              {onEdit && <button onClick={onEdit} aria-label={t('common.edit')}
                 className="p-1 rounded text-zinc-600 hover:text-zinc-200 hover:bg-zinc-700 transition-all">
                 <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2.25 2.25 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H9v-2.414a2 2 0 01.586-1.414z" />
                 </svg>
-              </button>
+              </button>}
             </div>
           </div>
           {ev.images.length > 0 && (
@@ -787,7 +790,7 @@ function ManualEventRow({ ev, isLast, dimmed, onEdit, onNavToEventPage, onNavToP
                   {(ep.event_face_id ?? ep.thumbnail_face_id) ? (
                     <img src={api.faceThumbnailUrl((ep.event_face_id ?? ep.thumbnail_face_id)!, 32)} alt="" className="w-4 h-4 rounded-full object-cover" />
                   ) : <div className="w-4 h-4 rounded-full bg-zinc-700" />}
-                  <span className="text-xs text-zinc-500">{ep.person_name ?? t('images.unnamed')}</span>
+                  <span className="text-xs text-zinc-500">{nameOf(ep) ?? t('images.unnamed')}</span>
                 </div>
               ))}
             </div>
@@ -815,6 +818,7 @@ interface Props {
 export default function EventTimeline({ person, relations, persons, onNavigateToBio, onNavToEvent, onNavToPerson, autoPhotoEventType, onAutoPhotoConsumed }: Props) {
   const t = useT()
   const { lang } = useSettings()
+  const { edit: canEdit } = useAbilities()
   const dateLocale = useDateLocale()
   const qc = useQueryClient()
 
@@ -995,7 +999,7 @@ export default function EventTimeline({ person, relations, persons, onNavigateTo
       {/* Header */}
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-widest">{t('timeline.heading')}</h3>
-        {!showEditor && (
+        {canEdit && !showEditor && (
           <button onClick={() => { setIsCreating(true); setEditingEvent(null); setAutoEventPrefill(null) }}
             className="text-xs text-zinc-600 hover:text-zinc-300 transition-colors">
             {t('timeline.addEvent')}
@@ -1030,7 +1034,7 @@ export default function EventTimeline({ person, relations, persons, onNavigateTo
         {allEntries.map((entry, i) => {
           const isLast = i === allEntries.length - 1 && hiddenAutoEvents.length === 0
           if (entry.kind === 'auto') {
-            return <AutoEventRow key={`a-${entry.ev.eventType}`} ev={entry.ev} isLast={isLast} onHide={() => hideAutoEvent(entry.ev.eventType)} />
+            return <AutoEventRow key={`a-${entry.ev.eventType}`} ev={canEdit ? entry.ev : { ...entry.ev, onEdit: undefined, onAttachPhoto: undefined }} isLast={isLast} onHide={canEdit ? () => hideAutoEvent(entry.ev.eventType) : undefined} />
           }
           const ev = entry.ev
           const isEditing = editingEvent?.id === ev.id
@@ -1041,7 +1045,7 @@ export default function EventTimeline({ person, relations, persons, onNavigateTo
               isLast={isLast}
               dimmed={isEditing}
               currentPersonId={person.id}
-              onEdit={() => { setEditingEvent(ev); setIsCreating(false); setAutoEventPrefill(null) }}
+              onEdit={canEdit ? () => { setEditingEvent(ev); setIsCreating(false); setAutoEventPrefill(null) } : undefined}
               onNavToEventPage={onNavToEvent ? () => onNavToEvent(ev.id) : undefined}
               onNavToPerson={onNavToPerson}
             />
@@ -1050,7 +1054,7 @@ export default function EventTimeline({ person, relations, persons, onNavigateTo
       </div>
 
       {/* Hidden auto-events footer */}
-      {hiddenAutoEvents.length > 0 && (
+      {canEdit && hiddenAutoEvents.length > 0 && (
         <div className="mt-3 border-t border-zinc-800/60 pt-2.5">
           <button onClick={() => setShowHidden(h => !h)}
             className="text-xs text-zinc-600 hover:text-zinc-400 transition-colors">

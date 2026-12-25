@@ -177,7 +177,7 @@ export default function AssistantSetup({ settings, onDone }: { settings: AiSetti
           settings. Swaps content per tab rather than stacking two boxes,
           since Tavily is a materially different disclosure from the LLM one. */}
       <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 px-3 py-2.5">
-        <p className="text-[11px] text-amber-200/90 leading-relaxed">
+        <p className="text-[11px] text-amber-200 leading-relaxed">
           {isTavily ? t('chat.setup.web.privacy') : t('chat.setup.privacy')}
         </p>
       </div>
@@ -255,8 +255,7 @@ export default function AssistantSetup({ settings, onDone }: { settings: AiSetti
             <button
               onClick={() => saveWeb.mutate()}
               disabled={saveWeb.isPending}
-              className="flex-1 py-2 rounded-lg text-sm font-medium text-white transition-opacity disabled:opacity-40"
-              style={{ background: 'linear-gradient(135deg, #9333ea 0%, #7e22ce 100%)' }}
+              className="flex-1 py-2 rounded-lg text-sm font-medium text-on-action transition-opacity disabled:opacity-40 bg-action"
             >
               {saveWeb.isPending ? t('chat.setup.web.saving') : t('chat.setup.web.save')}
             </button>
@@ -379,8 +378,7 @@ export default function AssistantSetup({ settings, onDone }: { settings: AiSetti
             <button
               onClick={() => save.mutate()}
               disabled={save.isPending || (!key.trim() && !providerHasKey)}
-              className="flex-1 py-2 rounded-lg text-sm font-medium text-white transition-opacity disabled:opacity-40"
-              style={{ background: 'linear-gradient(135deg, #9333ea 0%, #7e22ce 100%)' }}
+              className="flex-1 py-2 rounded-lg text-sm font-medium text-on-action transition-opacity disabled:opacity-40 bg-action"
             >
               {save.isPending ? t('chat.setup.saving') : t('chat.setup.save')}
             </button>
@@ -480,13 +478,13 @@ function DocumentReadingSection() {
               that provider's tab above — so say which one is missing rather
               than letting the first page of a batch fail with a 401. */}
           {!doc.configured && (
-            <p className="text-[11px] text-amber-300/90 leading-relaxed">
+            <p className="text-[11px] text-amber-300 leading-relaxed">
               {t('settings.docAiNoKey', { provider: doc.provider })}
             </p>
           )}
 
           {doc.configured && !doc.vision && (
-            <p className="text-[11px] text-amber-300/90 leading-relaxed">{t('settings.docAiNoVision')}</p>
+            <p className="text-[11px] text-amber-300 leading-relaxed">{t('settings.docAiNoVision')}</p>
           )}
 
           <div>

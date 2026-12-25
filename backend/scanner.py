@@ -106,6 +106,24 @@ def _extract_meta_json(path: Path) -> str | None:
         return None
 
 
+def new_image(path: Path, content_hash: str | None, root_id: int | None, root_location: str,
+              original_id: int | None = None):
+    """The row of a photo that has just been found, waiting for its faces to be looked for
+    unless it is an exact copy of `original_id`."""
+    from . import library_roots
+    from .database import Image as DBImage
+    return DBImage(
+        path=str(path), mtime=path.stat().st_mtime,
+        root_id=root_id,
+        rel_path=library_roots.relative_to(str(path), root_location),
+        scan_status="exact_duplicate" if original_id else "pending",
+        stable_id=str(uuid.uuid4()),
+        content_hash=content_hash,
+        source_path=str(path),
+        duplicate_of=original_id,
+    )
+
+
 def _run(root_path: str, session_factory, det_size: int, skip_duplicates: bool = False):
     from .database import Image as DBImage, Face as DBFace
 
@@ -146,16 +164,7 @@ def _run(root_path: str, session_factory, det_size: int, skip_duplicates: bool =
                     with _state.lock:
                         _state.dupes_skipped += 1
                     continue  # don't even record it
-                db.add(DBImage(
-                    path=str(p), mtime=mtime,
-                    root_id=scan_root_id,
-                    rel_path=library_roots.relative_to(str(p), scan_root_loc),
-                    scan_status="exact_duplicate" if orig_id else "pending",
-                    stable_id=str(uuid.uuid4()),
-                    content_hash=chash,
-                    source_path=str(p),
-                    duplicate_of=orig_id,
-                ))
+                db.add(new_image(p, chash, scan_root_id, scan_root_loc, orig_id))
                 if orig_id:
                     with _state.lock:
                         _state.dupes_skipped += 1

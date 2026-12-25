@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Iterable
 
 from .database import STABLE_ID_TABLES
-from . import library_roots
+from . import library_roots, privacy
 
 
 def ensure_stable_ids(db_path: Path) -> int:
@@ -126,27 +126,71 @@ def _vacuum_copy(source: Path, dest: Path) -> None:
         gc.collect()
 
 
+def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    """Column names of a table, or [] when an older schema does not have it.
+
+    Asked of the schema on purpose. Catching the failure of a statement instead
+    cannot tell a missing table from a foreign key that refused the delete, and
+    that is how private rows used to survive into the archive.
+    """
+    return [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')]
+
+
+def _delete_from(conn: sqlite3.Connection, table: str, where_clause: str) -> None:
+    """Delete rows from a table that an older schema may not have."""
+    if _columns(conn, table):
+        conn.execute(f"DELETE FROM {table} WHERE {where_clause}")
+
+
+def _delete_images_where(conn: sqlite3.Connection, where_clause: str) -> None:
+    """Delete the images `where_clause` selects, children first.
+
+    Every image delete in this module goes through here. The ids are settled
+    before anything is deleted, because a clause usually asks about `faces`,
+    which this empties on the way.
+
+    `images.duplicate_of` points back into the same table and declares no
+    action, so a duplicate that stays has to let go of an original that leaves.
+    It then becomes an ordinary unscanned photo, as `_release_duplicates_of` in
+    `main.py` does.
+    """
+    ids = _id_csv(r[0] for r in conn.execute(f"SELECT id FROM images WHERE {where_clause}"))
+    if not ids:
+        return
+    for table in ("event_images", "document_images", "faces"):
+        _delete_from(conn, table, f"image_id IN ({ids})")
+    if "duplicate_of" in _columns(conn, "images"):
+        conn.execute(
+            "UPDATE images SET duplicate_of = NULL, scan_status = CASE WHEN scan_status IN "
+            "('exact_duplicate', 'near_duplicate') THEN 'pending' ELSE scan_status END "
+            f"WHERE duplicate_of IN ({ids})"
+        )
+    conn.execute(f"DELETE FROM images WHERE id IN ({ids})")
+
+
 def _delete_images(conn: sqlite3.Connection, keep_subquery: str) -> None:
     """Delete images (and dependent rows) that don't match keep_subquery."""
-    conn.execute(f"DELETE FROM event_images WHERE image_id NOT IN ({keep_subquery})")
-    try:
-        conn.execute(f"DELETE FROM document_images WHERE image_id NOT IN ({keep_subquery})")
-    except sqlite3.OperationalError:
-        pass   # schema older than v6
-    conn.execute(f"DELETE FROM faces WHERE image_id NOT IN ({keep_subquery})")
-    conn.execute(f"DELETE FROM images WHERE id NOT IN ({keep_subquery})")
+    _delete_images_where(conn, f"id NOT IN ({keep_subquery})")
+
+
+def _noise_cluster(conn: sqlite3.Connection) -> int:
+    """The id of the cluster unnamed faces belong to, created if missing."""
+    row = conn.execute("SELECT id FROM clusters WHERE label = -1").fetchone()
+    if row:
+        return row[0]
+    return conn.execute("INSERT INTO clusters (label, person_id) VALUES (-1, NULL)").lastrowid
 
 
 def _delete_document_children(conn: sqlite3.Connection, where_clause: str) -> None:
     """Remove rows hanging off documents matched by where_clause (on document_id).
 
-    Tables added in schema v6/v10/v11, so tolerate their absence in older export inputs.
+    `transcript_pages` is here for an export that carries its scans: the app
+    keeps a transcript when its document is deleted, but in the copy it is the
+    text of a document that is not travelling.
     """
-    for table in ("document_citations", "document_images", "document_files", "document_description_citations"):
-        try:
-            conn.execute(f"DELETE FROM {table} WHERE {where_clause}")
-        except sqlite3.OperationalError:
-            pass
+    for table in ("document_citations", "document_images", "document_files",
+                  "document_description_citations", "transcript_pages"):
+        _delete_from(conn, table, where_clause)
 
 
 def _delete_documents(conn: sqlite3.Connection, where_clause: str) -> None:
@@ -164,14 +208,9 @@ def _delete_documents(conn: sqlite3.Connection, where_clause: str) -> None:
     on a document.
     """
     inner = f"SELECT id FROM documents WHERE {where_clause}"
-    try:
-        conn.execute(
-            f"DELETE FROM document_note_citations WHERE note_id IN "
-            f"(SELECT id FROM document_notes WHERE document_id IN ({inner}))"
-        )
-        conn.execute(f"DELETE FROM document_notes WHERE document_id IN ({inner})")
-    except sqlite3.OperationalError:
-        pass   # export input predates document notes
+    _delete_from(conn, "document_note_citations",
+                 f"note_id IN (SELECT id FROM document_notes WHERE document_id IN ({inner}))")
+    _delete_from(conn, "document_notes", f"document_id IN ({inner})")
     _delete_document_children(conn, f"document_id IN ({inner})")
     # Cascaded by the FK, but the export is explicit about its deletes so the
     # shipped database never depends on which pragma was in force.
@@ -192,10 +231,7 @@ def _delete_events(conn: sqlite3.Connection, where_clause: str) -> None:
     """
     inner = f"SELECT id FROM events WHERE {where_clause}"
     conn.execute(f"DELETE FROM event_images WHERE event_id IN ({inner})")
-    try:
-        conn.execute(f"DELETE FROM event_description_citations WHERE event_id IN ({inner})")
-    except sqlite3.OperationalError:
-        pass   # export input predates v18
+    _delete_from(conn, "event_description_citations", f"event_id IN ({inner})")
     conn.execute(f"DELETE FROM event_persons WHERE event_id IN ({inner})")
     conn.execute(f"DELETE FROM events WHERE {where_clause}")
 
@@ -205,16 +241,12 @@ def _delete_relation_citations(conn: sqlite3.Connection, rel_where: str) -> None
 
     Must run **before** the relations themselves. `citations.relation_id`
     (v15+) is a plain FK with no cascade, and foreign keys are on for this
-    connection, so deleting the marriage first fails the constraint — and every
-    relations delete here sits in a `try: … except: pass`, which would swallow
-    it and quietly leave a private marriage in the ZIP.
+    connection, so deleting the marriage first fails the constraint.
     """
-    try:
+    if "relation_id" in _columns(conn, "citations"):
         conn.execute(
             f"DELETE FROM citations WHERE relation_id IN (SELECT id FROM relations WHERE {rel_where})"
         )
-    except sqlite3.OperationalError:
-        pass   # schema older than v15
 
 
 def _keep_clause(kept_ids: Iterable[int] | None) -> str:
@@ -238,8 +270,14 @@ def _id_csv(ids: Iterable[int] | None) -> str:
 def _delete_persons(
     conn: sqlite3.Connection, where_clause: str,
     keep_document_ids: Iterable[int] | None = None,
+    drop_unowned: bool = True,
 ) -> None:
-    """Delete persons matching where_clause after cleaning up all FK child tables."""
+    """Delete persons matching where_clause after cleaning up all FK child tables.
+
+    `drop_unowned` also drops the documents that belong to the project rather
+    than to anyone, which is right when the export is narrowed to some people
+    and wrong when a few are taken out of a whole one.
+    """
     conn.execute(f"""
         DELETE FROM note_citations
         WHERE note_id IN (SELECT id FROM person_notes WHERE person_id IN (SELECT id FROM persons WHERE {where_clause}))
@@ -286,10 +324,11 @@ def _delete_persons(
     # the narrowed selection, so an export scoped to a person or cluster set
     # leaves them behind. `person_id IN (…)` above is never true of NULL, which
     # is why this needs a statement of its own.
-    _delete_documents(
-        conn,
-        "person_id IS NULL AND id NOT IN (SELECT document_id FROM document_persons)" + keep,
-    )
+    if drop_unowned:
+        _delete_documents(
+            conn,
+            "person_id IS NULL AND id NOT IN (SELECT document_id FROM document_persons)" + keep,
+        )
     _delete_relation_citations(conn, f"""
         person_a_id IN (SELECT id FROM persons WHERE {where_clause})
      OR person_b_id IN (SELECT id FROM persons WHERE {where_clause})
@@ -300,7 +339,7 @@ def _delete_persons(
            OR person_b_id IN (SELECT id FROM persons WHERE {where_clause})
     """)
     # Derived sub-cluster centroids — CASCADE would handle this but we are explicit.
-    conn.execute(f"DELETE FROM person_subclusters WHERE person_id IN (SELECT id FROM persons WHERE {where_clause})")
+    _delete_from(conn, "person_subclusters", f"person_id IN (SELECT id FROM persons WHERE {where_clause})")
     conn.execute(f"DELETE FROM persons WHERE {where_clause}")
 
 
@@ -327,13 +366,18 @@ def _id_list(conn: sqlite3.Connection, where_clause: str) -> str:
     return ",".join(str(i) for i in ids)
 
 
-def _strip_notes(conn: sqlite3.Connection, id_list: str) -> None:
-    """Remove these people's own written material. Citations first."""
+def _delete_notes(conn: sqlite3.Connection, where_clause: str) -> None:
+    """Delete the person notes `where_clause` selects. Citations first."""
     conn.execute(
         f"DELETE FROM note_citations WHERE note_id IN "
-        f"(SELECT id FROM person_notes WHERE person_id IN ({id_list}))"
+        f"(SELECT id FROM person_notes WHERE {where_clause})"
     )
-    conn.execute(f"DELETE FROM person_notes WHERE person_id IN ({id_list})")
+    conn.execute(f"DELETE FROM person_notes WHERE {where_clause}")
+
+
+def _strip_notes(conn: sqlite3.Connection, id_list: str) -> None:
+    """Remove these people's own written material."""
+    _delete_notes(conn, f"person_id IN ({id_list})")
 
 
 def _strip_events(conn: sqlite3.Connection, id_list: str) -> None:
@@ -410,16 +454,6 @@ def apply_content_strips(
             handler(conn, ",".join(str(int(i)) for i in ids))
 
 
-_REDACTED_COLUMNS = (
-    "birth_year", "birth_date", "birth_place",
-    "christening_year", "christening_date", "christening_place",
-    "death_year", "death_date", "death_place",
-    "burial_year", "burial_date", "burial_place",
-    "occupation", "religion", "nationality", "cause_of_death", "education",
-    "notes", "hidden_auto_events", "thumbnail_face_id",
-)
-
-
 def _redact_persons(conn: sqlite3.Connection, where_clause: str) -> int:
     """Empty out matching persons without removing them. Returns how many.
 
@@ -457,7 +491,305 @@ def _redact_persons(conn: sqlite3.Connection, where_clause: str) -> int:
         "UPDATE persons SET " + ", ".join(f"{c} = NULL" for c in _REDACTED_COLUMNS)
         + f" WHERE id IN ({id_list})"
     )
+    # When and where they married is about them as much as about the other one.
+    touching = f"person_a_id IN ({id_list}) OR person_b_id IN ({id_list})"
+    _delete_relation_citations(conn, touching)
+    marriage = [c for c in _columns(conn, "relations")
+                if c in ("marriage_year", "marriage_date", "marriage_place", "divorce_year", "divorce_date", "divorce_place")]
+    conn.execute("UPDATE relations SET " + ", ".join(f"{c} = NULL" for c in marriage) + f" WHERE {touching}")
     return id_list.count(",") + 1
+
+
+# ── privacy ───────────────────────────────────────────────────────────────────
+#
+# What is held back is decided in `privacy.py`. This is the part that removes it
+# from a copy, in three steps: `strip_private` before anything is selected,
+# `settle_private_people` once it is known who travels, and `verify_private_gone`
+# last. Nothing here swallows an error: a statement that fails has left
+# something behind.
+
+# Tables whose rows cite a source.
+_CITING_TABLES = ("citations", "note_citations", "document_citations",
+                  "document_description_citations", "document_note_citations",
+                  "event_description_citations")
+
+
+def held_back(conn: sqlite3.Connection) -> privacy.HeldBack:
+    """`privacy.held_back` over a plain sqlite3 connection."""
+    return privacy.held_back(lambda sql: conn.execute(sql).fetchall())
+
+
+def strip_private(conn: sqlite3.Connection, held: privacy.HeldBack) -> None:
+    """Remove everything held back, except the rows of the private people.
+
+    Those rows stay until the selection is known, because whether one of them
+    holds the tree together depends on who else travels.
+    """
+    people = _id_csv(held.persons)
+    own_clusters = _id_csv(held.person_clusters)
+    private_clusters = _id_csv(held.clusters - set(held.person_clusters))
+
+    # First, so that its id cannot be one that a delete below has just freed.
+    noise = _noise_cluster(conn)
+
+    _delete_events(conn, f"id IN ({_id_csv(held.events)})")
+    _delete_documents(conn, f"id IN ({_id_csv(held.documents)})")
+    notes = _id_csv(held.notes)
+    _delete_from(conn, "note_citations", f"note_id IN ({notes})")
+    _delete_from(conn, "person_notes", f"id IN ({notes})")
+
+    if people:
+        _strip_events(conn, people)
+        _strip_documents(conn, people)
+    _delete_from(conn, "citations", f"id IN ({_id_csv(held.citations)})")
+    conn.execute(f"DELETE FROM relations WHERE id IN ({_id_csv(held.relations)})")
+
+    # A held-back person's faces are deleted rather than made unknown: an
+    # embedding is still about them, and an unnamed face asks to be named.
+    conn.execute(f"DELETE FROM faces WHERE cluster_id IN ({own_clusters})")
+    _delete_images_where(conn, f"id IN ({_id_csv(held.images)})")
+    conn.execute(
+        f"UPDATE faces SET cluster_id = {noise}, manually_assigned = 0 "
+        f"WHERE cluster_id IN ({private_clusters})"
+    )
+    conn.execute(f"DELETE FROM clusters WHERE id IN ({_id_csv(held.clusters)})")
+    if "is_private" in _columns(conn, "clusters"):
+        conn.execute(f"UPDATE clusters SET is_private = 0 WHERE id = {noise}")
+    if people:
+        _delete_from(conn, "person_subclusters", f"person_id IN ({people})")
+    if "thumbnail_face_id" in _columns(conn, "persons"):
+        conn.execute("UPDATE persons SET thumbnail_face_id = NULL "
+                     "WHERE thumbnail_face_id NOT IN (SELECT id FROM faces)")
+
+    sources = _id_csv(held.sources)
+    if sources:
+        for table in _CITING_TABLES:
+            _delete_from(conn, table, f"source_id IN ({sources})")
+        conn.execute(f"DELETE FROM sources WHERE id IN ({sources})")
+
+
+def _strip_pulled(conn: sqlite3.Connection, left_out: dict[str, Iterable[int]]) -> None:
+    """Remove records that came from somebody else's branch, with everything on them."""
+    def ids(table: str) -> set[int]:
+        return {int(i) for i in left_out.get(table) or ()}
+
+    people, sources = ids("persons"), ids("sources")
+    clusters = {c: p for c, p in conn.execute(
+        "SELECT id, person_id FROM clusters WHERE person_id IS NOT NULL AND label != -1") if p in people}
+    relations = _id_csv(ids("relations"))
+    _delete_relation_citations(conn, f"id IN ({relations})")
+    strip_private(conn, privacy.HeldBack(
+        persons=people, relations=ids("relations"), notes=ids("person_notes"), documents=ids("documents"),
+        events=ids("events"), images=ids("images"), sources=sources, clusters=set(clusters),
+        person_clusters=clusters))
+    _delete_persons(conn, f"id IN ({_id_csv(people)})", drop_unowned=False)
+
+
+def settle_private_people(conn: sqlite3.Connection, held: privacy.HeldBack) -> None:
+    """Turn the private people the tree hangs on into placeholders, drop the rest."""
+    present = {r[0] for r in conn.execute("SELECT id FROM persons")}
+    private = present & held.persons
+    if not private:
+        return
+    kept = privacy.placeholder_ids(
+        private, present - private,
+        conn.execute("SELECT person_a_id, person_b_id FROM relations").fetchall(),
+    )
+    _delete_persons(conn, f"id IN ({_id_csv(private - kept)})", drop_unowned=False)
+    if not kept:
+        return
+
+    ids = _id_csv(kept)
+    # Every column but these, so that one added later is blank by default.
+    blank = [c for c in _columns(conn, "persons")
+             if c not in ("id", "stable_id", "is_private", "is_placeholder")]
+    # One received from somebody else keeps the id its owner knows it by, and so do its relations.
+    known = {r[0] for r in conn.execute(f"SELECT id FROM persons WHERE is_placeholder = 1 AND id IN ({ids})")}
+    for pid, stable_id in conn.execute(f"SELECT id, stable_id FROM persons WHERE id IN ({_id_csv(kept - known)})").fetchall():
+        conn.execute("UPDATE persons SET stable_id = ? WHERE id = ?", (privacy.placeholder_stable_id(stable_id), pid))
+    conn.execute(
+        "UPDATE persons SET is_private = 0, is_placeholder = 1, "
+        + ", ".join(f'"{c}" = NULL' for c in blank) + f" WHERE id IN ({ids})"
+    )
+
+    touching = f"person_a_id IN ({ids}) OR person_b_id IN ({ids})"
+    blank = [c for c in _columns(conn, "relations")
+             if c not in ("id", "stable_id", "type", "person_a_id", "person_b_id", "is_private")]
+    own = _id_csv(kept - known)
+    for rid, stable_id in conn.execute(
+            f"SELECT id, stable_id FROM relations WHERE person_a_id IN ({own}) OR person_b_id IN ({own})").fetchall():
+        conn.execute("UPDATE relations SET stable_id = ? WHERE id = ?",
+                     (privacy.placeholder_stable_id(stable_id), rid))
+    conn.execute("UPDATE relations SET " + ", ".join(f'"{c}" = NULL' for c in blank)
+                 + f" WHERE {touching}")
+
+
+def _linking_texts(conn: sqlite3.Connection) -> Iterable[tuple[str, str, int, str]]:
+    """Every text value holding an internal link: (table, column, rowid, text).
+
+    Read off the schema, so a text column added later is covered without anyone
+    remembering to list it.
+    """
+    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+        for col in _columns(conn, table):
+            for rowid, text in conn.execute(
+                    f'SELECT rowid, "{col}" FROM "{table}" '
+                    f'WHERE typeof("{col}") = \'text\' AND "{col}" LIKE \'%](#%\'').fetchall():
+                yield table, col, rowid, text
+
+
+def _absence_tests(conn: sqlite3.Connection):
+    """Two predicates: is this person, is this document, absent from the copy?"""
+    where = " WHERE is_placeholder = 0" if "is_placeholder" in _columns(conn, "persons") else ""
+    people = {r[0] for r in conn.execute("SELECT id FROM persons" + where)}
+    documents = {r[0] for r in conn.execute("SELECT id FROM documents")}
+    return (lambda i: i not in people), (lambda i: i not in documents)
+
+
+def neutralise_absent_mentions(conn: sqlite3.Connection) -> None:
+    """Take the name out of every mention of somebody who is not in the copy."""
+    person_gone, document_gone = _absence_tests(conn)
+    for table, col, rowid, text in list(_linking_texts(conn)):
+        clean = privacy.neutralise_mentions(text, person_gone, document_gone)
+        if clean != text:
+            conn.execute(f'UPDATE "{table}" SET "{col}" = ? WHERE rowid = ?', (clean, rowid))
+
+
+def text_document_bodies(conn: sqlite3.Connection, docs_dir: Path) -> dict[str, bytes]:
+    """{stored name: body} of the text documents in the finished copy `conn`, without the
+    name of anybody who is not in it.
+
+    The body is a file, which the filter of the database does not see. An export writes
+    these bytes instead of the file. Everything else in the body stays byte for byte.
+    """
+    if "is_text" not in _columns(conn, "documents"):
+        return {}
+    absent = _absence_tests(conn)
+    bodies: dict[str, bytes] = {}
+    for doc_id, name in conn.execute("SELECT id, stored_name FROM documents WHERE is_text = 1"):
+        if not (docs_dir / name).is_file():
+            continue
+        text = (docs_dir / name).read_bytes().decode("utf-8", "surrogateescape")
+        clean = privacy.neutralise_mentions(text, *absent)
+        if privacy.mentions_absent(clean, *absent):
+            raise privacy.PrivacyError(
+                f"The export was stopped: text document {doc_id} still mentions somebody who is not in it")
+        bodies[name] = clean.encode("utf-8", "surrogateescape")
+    return bodies
+
+
+def _forget_absent_in_scans(conn: sqlite3.Connection, everyone: set[int]) -> None:
+    """Take what the scans say about people who are not in the copy out of it.
+
+    A match keeps names as plain JSON, and a report or an answer repeats them in its own words, so
+    there is no link to neutralise. The matches of the others stay; the reports can be made again.
+    """
+    person_gone, _ = _absence_tests(conn)
+    if not any(person_gone(i) for i in everyone):
+        return
+    for table, columns in (("transcript_pages", ("corroboration", "relevance_note")),
+                           ("transcript_batches", ("analysis", "analysis_steps")),
+                           ("transcript_questions", ("answer", "steps"))):
+        present = [c for c in columns if c in _columns(conn, table)]
+        if present:
+            conn.execute(f"UPDATE {table} SET " + ", ".join(f"{c} = NULL" for c in present))
+
+
+def _origins(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    """The records in the copy that have a mark of where they came from."""
+    if not _columns(conn, "hub_links"):
+        return set()
+    return {(kind, r[0]) for (kind,) in conn.execute("SELECT DISTINCT kind FROM hub_links").fetchall() if _columns(conn, kind)
+            for r in conn.execute(f"SELECT stable_id FROM {kind} WHERE stable_id IN (SELECT local_id FROM hub_links WHERE kind = ?)",
+                                  (kind,))}
+
+
+def _cited_sources(conn: sqlite3.Connection) -> set[int]:
+    return {r[0] for table in _CITING_TABLES if _columns(conn, table)
+            for r in conn.execute(f"SELECT source_id FROM {table} WHERE source_id IS NOT NULL")}
+
+
+def verify_private_gone(
+    conn: sqlite3.Connection, held: privacy.HeldBack, broken_before: set[tuple] = frozenset(),
+) -> None:
+    """Raise `PrivacyError` if the finished copy still holds anything private.
+
+    Asks the result rather than trusting the steps above. `broken_before` lists
+    the foreign key violations the source already had, which are not this
+    export's doing.
+    """
+    problems: list[str] = []
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+
+    def count(what: str, sql: str) -> None:
+        n = conn.execute(sql).fetchone()[0]
+        if n:
+            problems.append(f"{what}: {n}")
+
+    for table in tables:
+        cols = _columns(conn, table)
+        if "is_private" in cols:
+            count(f"private {table}", f'SELECT COUNT(*) FROM "{table}" WHERE is_private = 1')
+        # Whoever is still here of the held-back people has nothing attached.
+        if "person_id" in cols and held.persons:
+            count(f"{table} of private people",
+                  f'SELECT COUNT(*) FROM "{table}" WHERE person_id IN ({_id_csv(held.persons)})')
+    for table, ids in (("person_notes", held.notes), ("documents", held.documents),
+                       ("events", held.events), ("images", held.images),
+                       ("clusters", held.clusters), ("sources", held.sources),
+                       ("relations", held.relations), ("citations", held.citations)):
+        if ids and table in tables:
+            count(f"held-back {table}", f"SELECT COUNT(*) FROM {table} WHERE id IN ({_id_csv(ids)})")
+
+    if held.persons:
+        ids = _id_csv(held.persons)
+        blank = [c for c in _columns(conn, "persons")
+                 if c not in ("id", "stable_id", "is_private", "is_placeholder")]
+        count("private people with data",
+              f"SELECT COUNT(*) FROM persons WHERE id IN ({ids}) AND (is_placeholder = 0 OR "
+              + " OR ".join(f'"{c}" IS NOT NULL' for c in blank) + ")")
+        blank = [c for c in _columns(conn, "relations")
+                 if c not in ("id", "stable_id", "type", "person_a_id", "person_b_id", "is_private")]
+        count("placeholder relations with data",
+              f"SELECT COUNT(*) FROM relations WHERE (person_a_id IN ({ids}) OR person_b_id IN ({ids})) "
+              "AND (" + " OR ".join(f'"{c}" IS NOT NULL' for c in blank) + ")")
+
+    person_gone, document_gone = _absence_tests(conn)
+    linking = {f"{table}.{col}" for table, col, _r, text in _linking_texts(conn)
+               if privacy.mentions_absent(text, person_gone, document_gone)}
+    if linking:
+        problems.append("mentions of absent people in " + ", ".join(sorted(linking)))
+
+    broken = {tuple(r) for r in conn.execute("PRAGMA foreign_key_check")} - set(broken_before)
+    if broken:
+        problems.append("rows left without their parent in " + ", ".join(sorted({b[0] for b in broken})))
+
+    if problems:
+        raise privacy.PrivacyError("The export was stopped, private data was left in it: "
+                                   + "; ".join(problems))
+
+
+def private_copy(source_db_path: Path, dest_db_path: Path) -> None:
+    """A whole copy of the database with everything private taken out.
+
+    For an export that selects nobody in particular and reads the database
+    itself, which is what GEDCOM does.
+    """
+    ensure_stable_ids(source_db_path)
+    _vacuum_copy(source_db_path, dest_db_path)
+    conn = sqlite3.connect(str(dest_db_path))
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        broken = {tuple(r) for r in conn.execute("PRAGMA foreign_key_check")}
+        held = held_back(conn)
+        strip_private(conn, held)
+        settle_private_people(conn, held)
+        neutralise_absent_mentions(conn)
+        verify_private_gone(conn, held, broken)
+        conn.commit()
+    finally:
+        conn.close()
+        gc.collect()
 
 
 def build_export_db(
@@ -477,6 +809,9 @@ def build_export_db(
     strip_content: dict[str, list[int]] | None = None,
     photo_person_ids: list[int] | None = None,
     records: dict[str, dict[str, list[int]]] | None = None,
+    hash_missing: bool = True,
+    left_out: dict[str, Iterable[int]] | None = None,
+    keep_origins: bool = False,
 ) -> dict[int, tuple[str, str]]:
     """
     Copy source DB to dest, optionally filter to specific cluster IDs, rewrite image
@@ -492,8 +827,8 @@ def build_export_db(
     joins `redact_person_ids` in being kept out of that same cluster
     derivation, for the same reason.
 
-    `records` holds documents and events named outright:
-    `{"include": {"documents": [...], "events": [...]}, "exclude": {…}}`. The
+    `records` holds documents, events, images and notes named outright:
+    `{"include": {"documents": [...], "events": [...], "images": [...]}, "exclude": {…}}`. The
     include side is exempt from the *person* filter and from nothing else; the
     exclude side is dropped after it. Everything else in a profile is expressed
     through people, and these two exist for what that vocabulary cannot reach.
@@ -503,6 +838,16 @@ def build_export_db(
     this set appears in it; everyone else in the export is still recognised on
     the photographs that arrive. None means every included person's pictures
     are wanted.
+
+    `hash_missing` fills in content hashes that were never computed, by reading
+    the files. The share preview turns it off: it throws the copy away.
+
+    `left_out` is `{table: ids}` of records pulled from somebody else's branch and not
+    ticked for sending on. They go before the selection, whatever it names, and leave no
+    "?" behind. `keep_origins` keeps the marks that say which those are, for a full copy of
+    the project: without them the copy would publish them.
+
+    Raises `privacy.PrivacyError` when the result still holds something private.
     """
     # Identity is settled in the source, before the copy is taken, so that the
     # same row leaves under the same id every time it is exported. Both ZIP
@@ -522,20 +867,22 @@ def build_export_db(
         # only an unconditional delete is. Children first, so the block does not
         # depend on cascade behaviour.
         for _chat_table in ("chat_tool_calls", "chat_messages", "chat_threads"):
-            try:
-                conn.execute(f"DELETE FROM {_chat_table}")
-            except sqlite3.OperationalError:
-                pass  # pre-v7 database being exported — nothing to strip
+            _delete_from(conn, _chat_table, "1=1")
 
         # Share profiles are working state, and the one table here whose leak
         # would be a disclosure about *third parties*: it records who else this
         # archive is shared with, and on what terms. The recipient of this ZIP
         # has no business knowing that. Unconditional, like the chat tables —
         # an export toggle would be a way to get it wrong.
-        try:
-            conn.execute("DELETE FROM share_profiles")
-        except sqlite3.OperationalError:
-            pass  # pre-v19 database being exported — nothing to strip
+        _delete_from(conn, "share_profiles", "1=1")
+
+        # The family hub's inbox and publication record: what relatives wrote, by
+        # name, before anybody decided about it. Unconditional for the same reason.
+        for _hub_table in ("hub_submissions", "hub_publications"):
+            _delete_from(conn, _hub_table, "1=1")
+        _delete_from(conn, "hub_pulls", "1=1")
+        if not keep_origins:
+            _delete_from(conn, "hub_links", "1=1")
 
         # Transcript batches go the same way **by default**, and for one more
         # reason: a page row holds an absolute path into a folder on this
@@ -549,10 +896,24 @@ def build_export_db(
         # single largest thing this archive can contain.
         if not include_scans:
             for _scan_table in ("transcript_questions", "transcript_pages", "transcript_batches"):
-                try:
-                    conn.execute(f"DELETE FROM {_scan_table}")
-                except sqlite3.OperationalError:
-                    pass  # pre-v12 database being exported — nothing to strip
+                _delete_from(conn, _scan_table, "1=1")
+
+        # ── Privacy, first half (always applied) ──────────────────────────────
+        # Before the selection, so no choice made below can reach anything
+        # private, a record named outright included.
+        broken_before = {tuple(r) for r in conn.execute("PRAGMA foreign_key_check")}
+        held = held_back(conn)
+        strip_private(conn, held)
+        if left_out:
+            _strip_pulled(conn, left_out)
+        conn.commit()
+        cited_before = _cited_sources(conn)
+        everyone = {r[0] for r in conn.execute("SELECT id FROM persons")}
+        origins = _origins(conn) if keep_origins else set()
+
+        named = (records or {}).get("include") or {}
+        # Photos named outright travel whoever is on them. "-1" matches nothing.
+        named_images = _id_csv(named.get("images")) or "-1"
 
         if person_ids is not None:
             # `None` means "no person filter"; an **empty list** means "a filter
@@ -593,38 +954,28 @@ def build_export_db(
                 ).fetchall()
             ] if photo_person_ids is not None else family_cluster_ids
 
-            if family_cluster_ids:
-                cids_str = ",".join(str(x) for x in family_cluster_ids)
-                keep_from = ",".join(str(x) for x in source_cluster_ids) or "NULL"
-                keep_images = f"SELECT DISTINCT image_id FROM faces WHERE cluster_id IN ({keep_from})"
-                _delete_images(conn, keep_images)
-
-                noise_row = conn.execute("SELECT id FROM clusters WHERE label = -1").fetchone()
-                if not noise_row:
-                    conn.execute("INSERT INTO clusters (label, person_id) VALUES (-1, NULL)")
-                    noise_row = conn.execute("SELECT id FROM clusters WHERE label = -1").fetchone()
-                noise_id = noise_row[0]
-
-                conn.execute(f"""
-                    UPDATE faces
-                    SET cluster_id = {noise_id},
-                        manually_assigned = 0
-                    WHERE cluster_id NOT IN (
-                        SELECT id FROM clusters WHERE id IN ({cids_str}) OR label = -1
-                    )
-                """)
-                conn.execute(f"DELETE FROM clusters WHERE id NOT IN ({cids_str}) AND label != -1")
-            else:
-                # No linked clusters — no images to include.
-                conn.execute("DELETE FROM event_images")
-                conn.execute("DELETE FROM faces")
-                conn.execute("DELETE FROM images")
-                conn.execute("DELETE FROM clusters WHERE label != -1")
+            # SQLite's `NOT IN (NULL)` is never true, so an empty list is "-1".
+            cids_str = ",".join(str(x) for x in family_cluster_ids) or "-1"
+            keep_from = ",".join(str(x) for x in source_cluster_ids) or "-1"
+            _delete_images_where(
+                conn,
+                f"id NOT IN (SELECT image_id FROM faces WHERE cluster_id IN ({keep_from})) "
+                f"AND id NOT IN ({named_images})",
+            )
+            noise_id = _noise_cluster(conn)
+            conn.execute(f"""
+                UPDATE faces
+                SET cluster_id = {noise_id},
+                    manually_assigned = 0
+                WHERE cluster_id NOT IN (
+                    SELECT id FROM clusters WHERE id IN ({cids_str}) OR label = -1
+                )
+            """)
+            conn.execute(f"DELETE FROM clusters WHERE id NOT IN ({cids_str}) AND label != -1")
 
             # Filter persons and relations to the selected family group.
             _delete_persons(
-                conn, drop_persons,
-                ((records or {}).get("include") or {}).get("documents"),
+                conn, drop_persons, named.get("documents"),
             )
             conn.commit()
 
@@ -637,11 +988,7 @@ def build_export_db(
 
             # 2. Ensure noise cluster exists — unselected faces move here so
             #    their embeddings survive for re-clustering in the new collection.
-            noise_row = conn.execute("SELECT id FROM clusters WHERE label = -1").fetchone()
-            if not noise_row:
-                conn.execute("INSERT INTO clusters (label, person_id) VALUES (-1, NULL)")
-                noise_row = conn.execute("SELECT id FROM clusters WHERE label = -1").fetchone()
-            noise_id = noise_row[0]
+            noise_id = _noise_cluster(conn)
 
             # 3. Move (not delete) faces from unselected named clusters to noise.
             conn.execute(f"""
@@ -658,7 +1005,14 @@ def build_export_db(
 
             if include_genealogy:
                 # Keep only persons linked to the remaining (selected) clusters.
-                _delete_persons(conn, "id NOT IN (SELECT person_id FROM clusters WHERE person_id IS NOT NULL)")
+                # A private person's cluster is gone already, but whether they
+                # were selected still decides if they can be a placeholder.
+                private_selected = _id_csv(
+                    held.person_clusters[c] for c in cluster_ids if c in held.person_clusters) or "-1"
+                _delete_persons(
+                    conn,
+                    "id NOT IN (SELECT person_id FROM clusters WHERE person_id IS NOT NULL) "
+                    f"AND id NOT IN ({private_selected})")
             else:
                 # clusters.person_id references persons, so unlink before deleting.
                 conn.execute("UPDATE clusters SET person_id = NULL")
@@ -699,7 +1053,8 @@ def build_export_db(
             _delete_images(conn, "0")   # delete all image files + faces
             conn.commit()
         elif not include_faceless:
-            _delete_images(conn, "SELECT DISTINCT image_id FROM faces")
+            _delete_images_where(
+                conn, f"id NOT IN (SELECT image_id FROM faces) AND id NOT IN ({named_images})")
             conn.commit()
 
         # ── Notes ─────────────────────────────────────────────────────────────
@@ -720,10 +1075,7 @@ def build_export_db(
             conn.execute("DELETE FROM document_note_citations WHERE source_id IS NOT NULL")
             for table in ("document_citations", "document_description_citations",
                           "event_description_citations"):
-                try:
-                    conn.execute(f"DELETE FROM {table} WHERE source_id IS NOT NULL")
-                except sqlite3.OperationalError:
-                    pass   # export input predates the table
+                _delete_from(conn, table, "source_id IS NOT NULL")
             conn.execute("DELETE FROM citations")
             conn.execute("DELETE FROM sources")
             conn.commit()
@@ -734,7 +1086,9 @@ def build_export_db(
             conn.commit()
         else:
             # Remove events that lost all participants during person filtering.
-            _delete_events(conn, "id NOT IN (SELECT DISTINCT event_id FROM event_persons)")
+            # One named outright stays even so; that is what naming it means.
+            _delete_events(
+                conn, "id NOT IN (SELECT event_id FROM event_persons)" + _keep_clause(named.get("events")))
             conn.commit()
 
         # ── Documents ─────────────────────────────────────────────────────────
@@ -743,8 +1097,7 @@ def build_export_db(
             conn.commit()
 
         # ── Records named outright ────────────────────────────────────────────
-        # After the person filter and the content strips, before the privacy
-        # filter — a record the user picked is not a way past `is_private`.
+        # After the person filter and the content strips.
         _drop = (records or {}).get("exclude") or {}
         if _drop.get("documents"):
             _delete_documents(
@@ -755,54 +1108,26 @@ def build_export_db(
                 conn, "id IN (%s)" % ",".join(str(int(i)) for i in _drop["events"]))
             conn.commit()
 
-        # ── Privacy filter (always applied) ───────────────────────────────────
-        # Private images
-        try:
-            conn.execute("DELETE FROM event_images WHERE image_id IN (SELECT id FROM images WHERE is_private=1)")
-            try:
-                conn.execute("DELETE FROM document_images WHERE image_id IN (SELECT id FROM images WHERE is_private=1)")
-            except sqlite3.OperationalError:
-                pass
-            conn.execute("DELETE FROM faces WHERE image_id IN (SELECT id FROM images WHERE is_private=1)")
-            conn.execute("DELETE FROM images WHERE is_private=1")
-        except Exception:
-            pass
-        # Private clusters → move faces to noise, then delete
-        try:
-            noise_row = conn.execute("SELECT id FROM clusters WHERE label = -1").fetchone()
-            if not noise_row:
-                conn.execute("INSERT INTO clusters (label, person_id) VALUES (-1, NULL)")
-                noise_row = conn.execute("SELECT id FROM clusters WHERE label = -1").fetchone()
-            noise_id = noise_row[0]
-            conn.execute(
-                f"UPDATE faces SET cluster_id={noise_id}, manually_assigned=0 "
-                "WHERE cluster_id IN (SELECT id FROM clusters WHERE is_private=1 AND label != -1)"
-            )
-            conn.execute("DELETE FROM clusters WHERE is_private=1 AND label != -1")
-        except Exception:
-            pass
-        # Private relations
-        try:
-            _delete_relation_citations(conn, "is_private=1")
-            conn.execute("DELETE FROM relations WHERE is_private=1")
-        except Exception:
-            pass
-        # Private documents
-        try:
-            _delete_documents(conn, "is_private=1")
-        except Exception:
-            pass
-        # Private notes
-        try:
-            conn.execute("DELETE FROM note_citations WHERE note_id IN (SELECT id FROM person_notes WHERE is_private=1)")
-            conn.execute("DELETE FROM person_notes WHERE is_private=1")
-        except Exception:
-            pass
-        # Private events
-        try:
-            _delete_events(conn, "is_private=1")
-        except Exception:
-            pass
+        if _drop.get("images"):
+            _delete_images_where(conn, "id IN (%s)" % _id_csv(_drop["images"]))
+            conn.commit()
+        if _drop.get("notes"):
+            _delete_notes(conn, "id IN (%s)" % _id_csv(_drop["notes"]))
+            conn.commit()
+
+        # ── Privacy, second half (always applied) ─────────────────────────────
+        settle_private_people(conn, held)
+        if person_ids is not None or cluster_ids:
+            # A source that only those left out were cited from is about them.
+            alone = _id_csv(cited_before - _cited_sources(conn))
+            conn.execute(f"DELETE FROM sources WHERE id IN ({alone})")
+        if include_scans:
+            _forget_absent_in_scans(conn, everyone)
+        if keep_origins:
+            # The mark of a record that stays behind holds its original id, from which a "?" could be told to be them.
+            conn.executemany("DELETE FROM hub_links WHERE kind = ? AND local_id = ?", origins - _origins(conn))
+        neutralise_absent_mentions(conn)
+        verify_private_gone(conn, held, broken_before)
         conn.commit()
 
         rows = conn.execute(
@@ -820,7 +1145,7 @@ def build_export_db(
             # gives the same answer every time and costs the source nothing.
             new_stable = stable_id
             new_hash = content_hash
-            if not new_hash:
+            if not new_hash and hash_missing:
                 p = Path(orig_path)
                 if p.exists():
                     new_hash = _sha256_file(p)
@@ -834,6 +1159,9 @@ def build_export_db(
             )
 
         conn.commit()
+        # A deleted row's bytes stay in the file's free pages until it is
+        # rewritten, readable by anyone who opens the archive in a hex editor.
+        conn.execute("VACUUM")
     finally:
         conn.close()
         gc.collect()
@@ -950,6 +1278,8 @@ def create_project_zip(
     photo_person_ids: list[int] | None = None,
     records: dict[str, dict[str, list[int]]] | None = None,
     share_info: dict | None = None,
+    left_out: dict[str, Iterable[int]] | None = None,
+    keep_origins: bool = False,
 ) -> io.BytesIO:
     """Build a self-contained project ZIP (DB + images + documents) and return it as a BytesIO."""
     import tempfile
@@ -968,12 +1298,14 @@ def create_project_zip(
             include_notes, include_sources, include_events,
             include_documents, include_images, include_scans,
             redact_person_ids, strip_content, photo_person_ids, records,
+            left_out=left_out, keep_origins=keep_origins,
         )
         # Before the DB is written into the archive: the rewrite happens inside it.
         scan_map = _stage_scan_files(tmp_db) if include_scans else {}
 
         # Collect document files that are still referenced in the exported DB.
         doc_stored_names: list[str] = []
+        text_bodies: dict[str, bytes] = {}
         if docs_dir.exists():
             doc_conn = sqlite3.connect(str(tmp_db))
             try:
@@ -983,6 +1315,7 @@ def create_project_zip(
                         "UNION ALL SELECT stored_name FROM document_files"
                     ).fetchall()
                 ]
+                text_bodies = text_document_bodies(doc_conn, docs_dir)
             finally:
                 doc_conn.close()
                 gc.collect()
@@ -1008,7 +1341,9 @@ def create_project_zip(
             # Documents — only files still referenced in the exported DB
             for stored_name in doc_stored_names:
                 doc_file = docs_dir / stored_name
-                if doc_file.exists():
+                if stored_name in text_bodies:
+                    zf.writestr(f"documents/{stored_name}", text_bodies[stored_name])
+                elif doc_file.exists():
                     zf.write(str(doc_file), f"documents/{stored_name}")
 
             # Scans — the source files of a transcript batch, when asked for
@@ -1061,6 +1396,8 @@ def stream_project_zip(
     photo_person_ids: list[int] | None = None,
     records: dict[str, dict[str, list[int]]] | None = None,
     share_info: dict | None = None,
+    left_out: dict[str, Iterable[int]] | None = None,
+    keep_origins: bool = False,
 ):
     """Generator that yields ZIP bytes progressively via OS pipe.
 
@@ -1095,6 +1432,7 @@ def stream_project_zip(
                             include_notes, include_sources, include_events,
                             include_documents, include_images, include_scans,
                             redact_person_ids, strip_content, photo_person_ids, records,
+                            left_out=left_out, keep_origins=keep_origins,
                         )
                         # This must happen **before** `project.db` is written
                         # into the stream — the streaming builder writes the
@@ -1103,6 +1441,7 @@ def stream_project_zip(
                         print(f"[export] build_export_db done ({time.monotonic()-t0:.2f}s), {len(path_map)} images", flush=True)
 
                         doc_stored_names: list[str] = []
+                        text_bodies: dict[str, bytes] = {}
                         if docs_dir.exists():
                             doc_conn = sqlite3.connect(str(tmp_db))
                             try:
@@ -1112,6 +1451,7 @@ def stream_project_zip(
                                         "UNION ALL SELECT stored_name FROM document_files"
                                     ).fetchall()
                                 ]
+                                text_bodies = text_document_bodies(doc_conn, docs_dir)
                             finally:
                                 doc_conn.close()
                                 gc.collect()
@@ -1140,7 +1480,9 @@ def stream_project_zip(
 
                         for stored_name in doc_stored_names:
                             doc_file = docs_dir / stored_name
-                            if doc_file.exists():
+                            if stored_name in text_bodies:
+                                zf.writestr(f"documents/{stored_name}", text_bodies[stored_name])
+                            elif doc_file.exists():
                                 zf.write(str(doc_file), f"documents/{stored_name}")
                         print(f"[export] documents written ({time.monotonic()-t0:.2f}s)", flush=True)
 

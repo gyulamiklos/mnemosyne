@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+python-multipart
+Pillow
+pillow-heif
+sqlalchemy
+numpy
+opencv-python-headless
+scikit-learn
+segno
+pypdf
+beautifulsoup4

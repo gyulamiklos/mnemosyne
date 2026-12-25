@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useQueryClient, useQuery } from '@tanstack/react-query'
 import type { PersonNote, DocumentNote, NoteCitation, Source, PersonEvent, PersonFull, Relation, PersonDocument } from '../types'
 import { api } from '../api'
+import { useAbilities } from '../abilities'
 import { renderMarkdown, plainMentions } from '../markdown'
 import { docTypeLabel } from '../docTypes'
 import { useFamilyContext, FamilyContextLines } from '../familyContext'
@@ -629,14 +630,15 @@ function NoteViewModal({ note, html, editedAt, navigateCitation, onNavToPerson, 
   navigateCitation: (c: NoteCitation) => void
   onNavToPerson?: (id: number) => void
   onClose: () => void
-  onEdit: () => void
+  /** Nothing: it can only be read. */
+  onEdit?: () => void
 }) {
   const t = useT()
   const backdrop = useBackdropClose(onClose)
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); onClose() }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -663,7 +665,7 @@ function NoteViewModal({ note, html, editedAt, navigateCitation, onNavToPerson, 
   return createPortal(
     <div
       className="fixed inset-0 z-[300] flex items-center justify-center p-4"
-      style={{ background: 'rgba(0,0,0,0.72)' }}
+      style={{ background: 'var(--scrim)' }}
       {...backdrop}
     >
       <div
@@ -684,7 +686,7 @@ function NoteViewModal({ note, html, editedAt, navigateCitation, onNavToPerson, 
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
+            {onEdit && <button
               onClick={onEdit}
               title={t('notes.editTitle')}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded-lg transition-colors"
@@ -693,7 +695,7 @@ function NoteViewModal({ note, html, editedAt, navigateCitation, onNavToPerson, 
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2.25 2.25 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H9v-2.414a2 2 0 01.586-1.414z" />
               </svg>
               {t('common.edit')}
-            </button>
+            </button>}
             <button
               onClick={onClose}
               className="p-1.5 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 rounded-lg transition-colors"
@@ -754,8 +756,9 @@ export function NoteCard({ note, sources, persons, relations, ops, onUpdated, on
   const t = useT()
   const dateLocale = useDateLocale()
 
+  const can = useAbilities()
   const noteOpsForPrivacy: NoteOps = ops ?? api.notes
-  const hasPrivacy = 'is_private' in note
+  const hasPrivacy = can.privacy && 'is_private' in note
   const isPrivate = hasPrivacy ? (note as PersonNote).is_private : false
 
   async function handleTogglePrivacy(e: React.MouseEvent) {
@@ -894,7 +897,7 @@ export function NoteCard({ note, sources, persons, relations, ops, onUpdated, on
               </button>
             )}
             {/* Edit shortcut — goes directly to editor without opening the view modal */}
-            <button
+            {can.edit && <button
               onClick={e => { e.stopPropagation(); setEditing(true) }}
               className="opacity-0 group-hover:opacity-100 p-1.5 rounded text-zinc-600 hover:text-zinc-200 hover:bg-zinc-700 transition-all"
               title={t('common.edit')}
@@ -902,7 +905,7 @@ export function NoteCard({ note, sources, persons, relations, ops, onUpdated, on
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2.25 2.25 0 012.828 2.828L11.828 15.828a2 2 0 01-1.414.586H9v-2.414a2 2 0 01.586-1.414z" />
               </svg>
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -928,7 +931,7 @@ export function NoteCard({ note, sources, persons, relations, ops, onUpdated, on
           navigateCitation={navigateCitation}
           onNavToPerson={onNavToPerson}
           onClose={() => setViewing(false)}
-          onEdit={() => { setViewing(false); setEditing(true) }}
+          onEdit={can.edit ? () => { setViewing(false); setEditing(true) } : undefined}
         />
       )}
     </>

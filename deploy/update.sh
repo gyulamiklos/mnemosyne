@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Installs the version this script came with and starts it. If it does not answer, the
+# version before runs again. Usage, in the unpacked folder: sudo bash deploy/update.sh
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+. "$here/common.sh"
+source_folder=$(dirname "$here")
+
+need_root
+load_env
+umask 022
+[ -f "$source_folder/hub/dist/hub.html" ] || die "hub/dist is missing; make the archive with deploy/pack.sh"
+take_lock
+
+previous=$(readlink -f "$HUB_APP/current" 2>/dev/null || true)
+[ -d "$previous" ] || previous=""
+# Run from the installed copy, there is nothing new to install.
+[ "$source_folder" != "$previous" ] || die "this is the running version; run the script from the newly unpacked folder"
+release=$HUB_APP/releases/$(date -u +%Y-%m-%d_%H%M%S)
+before=$STAGING/before-update.db
+switching=0
+
+schema() {
+  (cd / && as_hub "$previous/venv/bin/python" -c \
+    'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$1")
+}
+
+finish() {
+  local code=$?
+  set +e
+  [ $code = 0 ] && exit 0
+  if [ $switching = 1 ]; then
+    systemctl stop "$SERVICE"
+    if [ -n "$previous" ]; then
+      say "Going back to the version before"
+      ln -sfn "$previous" "$HUB_APP/current"
+      # The old version cannot read a newer schema. Otherwise the database stays as it is.
+      if [ -f "$before" ] && [ "$(schema "$before")" != "$(schema "$HUB_DATA_DIR/hub.db")" ]; then
+        rm -f "$HUB_DATA_DIR/hub.db-wal" "$HUB_DATA_DIR/hub.db-shm"
+        as_hub cp "$before" "$HUB_DATA_DIR/hub.db"
+      fi
+      systemctl start "$SERVICE"
+      healthy && say "The version before answers again" \
+        || echo "ERROR: the version before does not answer either. See: journalctl -u $SERVICE -n 50" >&2
+    else
+      rm -f "$HUB_APP/current"
+    fi
+  fi
+  rm -rf "$release" "$before"
+  exit $code
+}
+trap finish EXIT
+
+say "Installing into $release"
+mkdir -p "$release"
+cp -r "$source_folder/hub" "$source_folder/backend" "$source_folder/deploy" "$source_folder/requirements-hub.txt" "$release/"
+python3 -m venv "$release/venv"
+"$release/venv/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary=:all: \
+  -r "$release/requirements-hub.txt"
+# Loading the handlers opens an empty project, so they get a folder that goes away again.
+hub_python "$release" -c 'import pathlib, tempfile, hub.app, hub.backup
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+    hub.app.desktop.load(pathlib.Path(folder))' || die "the new version does not load; the running one was not touched"
+
+switching=1
+if [ -n "$previous" ]; then
+  systemctl stop "$SERVICE"
+  rm -f "$before"
+  if [ -f "$HUB_DATA_DIR/hub.db" ]; then hub_python "$previous" -m hub.backup database "$before"; fi
+fi
+ln -sfn "$release" "$HUB_APP/current"
+systemctl start "$SERVICE"
+healthy || die "the new version does not answer. See: journalctl -u $SERVICE -n 50"
+switching=0
+rm -f "$before"
+
+for folder in "$HUB_APP"/releases/*; do
+  [ "$folder" = "$release" ] || [ "$folder" = "$previous" ] || rm -rf "$folder"
+done
+say "The new version answers"

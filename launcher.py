@@ -58,7 +58,7 @@ _restore_system_library_path()
 # ── One instance per app folder ───────────────────────────────────────────────
 # Launching again from the menu used to start a second server on the same project
 # databases. The running one records its port here; a later launch that finds it
-# answering opens the browser on it and exits. This runs before backend is imported,
+# answering opens a window on it and exits. This runs before backend is imported,
 # because that import alone activates and migrates a project.
 INSTANCE_FILE = Path(os.environ['MNEMOSYNE_APP_DIR']) / '.mnemosyne-instance.json'
 
@@ -94,15 +94,43 @@ def _record_instance(port: int) -> None:
     atexit.register(_forget)
 
 
-if __name__ == '__main__':
-    _existing = _running_instance_port()
-    if _existing is not None:
-        print(f'\n  Mnemosyne already runs -> http://localhost:{_existing}\n')
-        webbrowser.open(f'http://localhost:{_existing}')
-        sys.exit(0)
-
 if str(BUNDLE_DIR) not in sys.path:
     sys.path.insert(0, str(BUNDLE_DIR))
+
+from backend import app_window  # noqa: E402 — opens no project, unlike backend.main
+
+WANTS_TAB = os.environ.get('MNEMOSYNE_BROWSER', '').strip().lower() == 'tab'
+
+
+def _show_running(port: int) -> bool:
+    """Show the app that already runs. False if it was just quitting and is gone now."""
+    import json
+    import urllib.request
+    answer = 'tab'
+    if not WANTS_TAB:
+        # The running app opens the window, because it has to know when that is closed.
+        try:
+            request = urllib.request.Request(f'http://127.0.0.1:{port}/api/app/window', data=b'', method='POST')
+            with urllib.request.urlopen(request, timeout=10) as r:
+                answer = json.loads(r.read())['result']
+        except Exception:
+            pass                                # an older version without this endpoint
+    if answer == 'closing':
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            if _running_instance_port() is None:
+                return False
+            time.sleep(0.5)
+    if answer != 'opened':
+        webbrowser.open(f'http://localhost:{port}')
+    return True
+
+
+if __name__ == '__main__':
+    _existing = _running_instance_port()
+    if _existing is not None and _show_running(_existing):
+        print(f'\n  Mnemosyne already runs -> http://localhost:{_existing}\n')
+        sys.exit(0)
 
 import uvicorn  # noqa: E402 — must be after sys.path setup
 from backend.main import app  # noqa: E402
@@ -116,7 +144,26 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _open_browser(port: int) -> None:
+def _busy() -> bool:
+    """Work that goes on without a window and should not be cut off."""
+    from backend import hub_pull, hub_sync, main, maintenance, scanner, transcriber, updater
+    return (bool(main.imports_running) or any(module.get_status()['running'] for module in (scanner, transcriber, maintenance))
+            or any(job.state()['running'] for job in (hub_sync.publishing, hub_sync.collecting, hub_pull.pulling))
+            or updater.get_state()['status'] in ('downloading', 'applying'))
+
+
+def _quit_with_window(window: app_window.AppWindow, server: uvicorn.Server) -> None:
+    while not window.should_quit(_busy):
+        time.sleep(1)
+    # uvicorn lets a request that still runs finish. The timer is for one that never does:
+    # nobody would see an app that hangs without a window.
+    backstop = threading.Timer(600, lambda: os._exit(0))
+    backstop.daemon = True
+    backstop.start()
+    server.should_exit = True
+
+
+def _open_browser(port: int, server: uvicorn.Server) -> None:
     # Wait until the server actually responds before opening the browser
     import urllib.request
     deadline = time.time() + 30
@@ -126,8 +173,12 @@ def _open_browser(port: int) -> None:
             break
         except Exception:
             time.sleep(0.5)
-    _restore_system_library_path()
-    webbrowser.open(f'http://localhost:{port}')
+    if app_window.current is not None:
+        app_window.current.open(f'http://localhost:{port}')
+        _quit_with_window(app_window.current, server)
+    else:
+        _restore_system_library_path()
+        webbrowser.open(f'http://localhost:{port}')
 
 
 # ── Main ───────────────────────────────────────────────────────────────────────
@@ -135,9 +186,20 @@ def _open_browser(port: int) -> None:
 if __name__ == '__main__':
     port = _free_port()
     _record_instance(port)
-    threading.Thread(target=_open_browser, args=(port,), daemon=True).start()
+    browser = None if WANTS_TAB else app_window.find_browser()
+    if browser:
+        app_window.current = app_window.AppWindow(
+            browser, Path(os.environ['MNEMOSYNE_APP_DIR']) / '.mnemosyne-window',
+            open_tab=webbrowser.open, before_start=_restore_system_library_path)
+    server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=port, log_level='warning'))
+    threading.Thread(target=_open_browser, args=(port, server), daemon=True).start()
 
     print(f'\n  Mnemosyne -> http://localhost:{port}')
     print('  Bezarashoz nyomd Ctrl+C (vagy zard be ezt az ablakot)\n')
 
-    uvicorn.run(app, host='127.0.0.1', port=port, log_level='warning')
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass                                    # uvicorn raises it again after its shutdown
+    finally:
+        app_window.close_current()

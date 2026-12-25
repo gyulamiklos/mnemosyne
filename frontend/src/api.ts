@@ -1,6 +1,19 @@
-import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareOptions, SharePreview, LivingPolicy, PhotoKinship } from './types'
+import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareOptions, SharePreview, ShareContents, LivingPolicy, PhotoKinship, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance } from './types'
 
 const BASE = '/api'
+
+/**
+ * Every address of a file or a picture names its project. Ids start from 1 in each project, so
+ * without the name two projects share one address, and the browser shows the file it already has.
+ * The server answers such an address only while that project is open (backend/project_files.py).
+ */
+let openProject = ''
+export const setOpenProject = (id: string) => { openProject = id }
+const fileAddress = (path: string, params: Record<string, string | number> = {}) => {
+  const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))
+  if (openProject) query.set('project', openProject)
+  return `${BASE}${path}${query.size ? `?${query}` : ''}`
+}
 
 /**
  * Hand a URL to the browser's native download manager.
@@ -17,8 +30,12 @@ export function downloadViaBrowser(url: string) {
   a.remove()
 }
 
+/** The hub's page uses these calls too, with a way of its own: it names the tree in every address (hub/desk/calls.ts). */
+let send = (url: string, init?: RequestInit): Promise<Response> => fetch(url, init)
+export const setSend = (own: typeof send) => { send = own }
+
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init)
+  const res = await send(url, init)
   if (!res.ok) {
     const body = await res.text()
     throw new Error(body || `HTTP ${res.status}`)
@@ -59,6 +76,8 @@ export const api = {
       post(`${BASE}/scan/start`, { path, skip_duplicates: skipDuplicates }),
     stop:  () => post(`${BASE}/scan/stop`),
     status: () => fetchJson<ScanStatus>(`${BASE}/scan/status`),
+    /** Photos in the library whose faces have not been looked for. */
+    pending: () => fetchJson<{ pending: number }>(`${BASE}/scan/pending`),
     maintenanceStatus: () => fetchJson<MaintenanceStatus>(`${BASE}/maintenance/status`),
     runMaintenance: () => post<{ started: boolean }>(`${BASE}/maintenance/run`),
     missingImages: () => fetchJson<{ id: number; path: string; missing_since: string }[]>(`${BASE}/images/missing`),
@@ -323,14 +342,67 @@ export const api = {
      *  while it is being typed. */
     preview: (
       rules: ShareRules, livingPolicy: LivingPolicy, lifespanYears = 100,
-      photoKinship: PhotoKinship | null = null,
+      photoKinship: PhotoKinship | null = null, options?: ShareOptions,
     ) =>
       post<SharePreview>(`${BASE}/share-profiles/preview`, {
         rules, living_policy: livingPolicy, lifespan_years: lifespanYears,
         photo_kinship: photoKinship,
+        options: options && {
+          ...options, living_policy: livingPolicy, lifespan_years: lifespanYears, photo_kinship: photoKinship,
+        },
       }),
+    /** Every item an archive of these rules would hold. Builds it, so it takes a moment. */
+    contents: (rules: ShareRules, options: ShareOptions) =>
+      post<ShareContents>(`${BASE}/share-profiles/contents`, { rules, options }),
     /** Native browser download — an archive can be several GB, see `exportUrl`. */
     exportUrl: (id: number) => `${BASE}/share-profiles/${id}/export`,
+  },
+  hub: {
+    status: () => fetchJson<HubStatus>(`${BASE}/hub/status`),
+    saveSettings: (body: { url?: string; key?: string }) => put<HubSettings>(`${BASE}/hub/settings`, body),
+    /** The code of the hub's page, or an address and a key. `open_network` is the yes to a connection without encryption. */
+    connect: (body: { code?: string; url?: string; key?: string; open_network?: boolean }) => post<HubSettings>(`${BASE}/hub/connect`, body),
+    review: (rules: ShareRules, options: ShareOptions) => post<{ job: string }>(`${BASE}/hub/review`, { rules, options }),
+    publish: (profileId: number, digest: string, first: boolean) =>
+      post<{ job: string }>(`${BASE}/hub/publish`, { profile_id: profileId, digest, first }),
+    publishStatus: <T>() => fetchJson<HubJob<T>>(`${BASE}/hub/publish/status`),
+    members: () => fetchJson<HubLink[]>(`${BASE}/hub/members`),
+    events: () => fetchJson<HubLink[]>(`${BASE}/hub/events`),
+    /** `link` comes this once: the hub does not keep it. */
+    createMember: (name: string, canDownload: boolean) =>
+      post<HubLink & { link: string }>(`${BASE}/hub/members`, { name, can_download: canDownload }),
+    createEvent: (name: string, expiresAt: string) =>
+      post<HubLink & { link: string }>(`${BASE}/hub/events`, { name, expires_at: expiresAt }),
+    revoke: async (kind: 'members' | 'events', id: string) => {
+      const res = await fetch(`${BASE}/hub/${kind}/${id}`, { method: 'DELETE' })
+      if (!res.ok) throw new Error(await res.text() || `HTTP ${res.status}`)
+    },
+    qr: async (text: string): Promise<string> => {
+      const res = await fetch(`${BASE}/hub/qr`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+      })
+      if (!res.ok) throw new Error(await res.text() || `HTTP ${res.status}`)
+      return res.text()
+    },
+    inbox: (status: 'new' | 'rejected') => fetchJson<HubContribution[]>(`${BASE}/hub/inbox?status=${status}`),
+    fetchInbox: () => post<HubJob<{ added: number; unknown: number; errors: string[]; reviewed_there?: boolean }>>(`${BASE}/hub/inbox/fetch`),
+    inboxStatus: () => fetchJson<HubJob<{ added: number; unknown: number; errors: string[]; reviewed_there?: boolean } | null>>(`${BASE}/hub/inbox/status`),
+    fileUrl: (id: number) => fileAddress(`/hub/inbox/${id}/file`),
+    accept: (id: number, body: HubAcceptance) => post<HubContribution>(`${BASE}/hub/inbox/${id}/accept`, body),
+    decide: (id: number, what: 'reject' | 'reopen') => post<HubContribution>(`${BASE}/hub/inbox/${id}/${what}`),
+    findFaces: () => post<{ ok: boolean }>(`${BASE}/hub/inbox/scan`),
+    branches: () => fetchJson<HubBranch[]>(`${BASE}/hub/branches`),
+    connectBranch: (code: string, openNetwork: boolean) => post<{ id: string; title: string }>(`${BASE}/hub/branches`, { code, open_network: openNetwork }),
+    disconnectBranch: async (id: string) => {
+      const res = await fetch(`${BASE}/hub/branches/${id}`, { method: 'DELETE' })
+      if (!res.ok) throw new Error(await res.text() || `HTTP ${res.status}`)
+    },
+    pull: (id: string) => post<{ job: string }>(`${BASE}/hub/branches/${id}/pull`),
+    home: () => fetchJson<{ pulled_at: string | null; undoable: boolean }>(`${BASE}/hub/home`),
+    compareHome: () => post<{ job: string }>(`${BASE}/hub/home/compare`),
+    pullStatus: <T>() => fetchJson<HubJob<T>>(`${BASE}/hub/pull/status`),
+    pullPhotoUrl: (token: string, id: string) => fileAddress(`/hub/pull/${token}/photos/${id}`),
+    applyPull: (choice: PullChoice) => post<{ job: string }>(`${BASE}/hub/pull/apply`, choice),
   },
   connections: {
     get: (minPhotos = 1) =>
@@ -394,6 +466,8 @@ export const api = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       }),
+    togglePrivacy: (id: number, isPrivate: boolean) =>
+      patch<PersonFull>(`${BASE}/persons/${id}`, { is_private: isPrivate }),
     delete: (id: number) =>
       fetchJson<{ ok: boolean }>(`${BASE}/persons/${id}`, { method: 'DELETE' }),
     mergeInto: (sourceId: number, targetId: number) =>
@@ -436,7 +510,7 @@ export const api = {
       if (meta.year != null) fd.append('year', String(meta.year))
       if (meta.date) fd.append('date', meta.date)
       if (meta.description) fd.append('description', meta.description)
-      const res = await fetch(`${BASE}/documents/upload`, { method: 'POST', body: fd })
+      const res = await send(`${BASE}/documents/upload`, { method: 'POST', body: fd })
       if (!res.ok) throw new Error(await res.text())
       return res.json()
     },
@@ -484,10 +558,10 @@ export const api = {
     bulkDelete: (ids: number[]) =>
       post<{ ok: boolean; count: number }>(`${BASE}/documents/bulk-delete`, { document_ids: ids }),
     fileUrl: (id: number, download = false) =>
-      `${BASE}/documents/${id}/file${download ? '?dl=1' : ''}`,
+      fileAddress(`/documents/${id}/file`, download ? { dl: 1 } : {}),
     /** URL for an extra file (beyond the primary one) on a document. */
     extraFileUrl: (docId: number, fileId: number, download = false) =>
-      `${BASE}/documents/${docId}/files/${fileId}${download ? '?dl=1' : ''}`,
+      fileAddress(`/documents/${docId}/files/${fileId}`, download ? { dl: 1 } : {}),
     removeFile: (docId: number, fileId: number) =>
       fetchJson<PersonDocument>(`${BASE}/documents/${docId}/files/${fileId}`, { method: 'DELETE' }),
     /**
@@ -617,12 +691,15 @@ export const api = {
       fetchJson<{ ok: boolean }>(`${BASE}/event-description-citations/${id}`, { method: 'DELETE' }),
   },
   faceThumbnailUrl: (id: number, size = 160) =>
-    `${BASE}/faces/${id}/thumbnail?size=${size}`,
+    fileAddress(`/faces/${id}/thumbnail`, { size }),
   imageViewUrl: (id: number, maxSize = 1200) =>
-    `${BASE}/images/${id}/view?max_size=${maxSize}`,
+    fileAddress(`/images/${id}/view`, { max_size: maxSize }),
   /** Stops the app process; the UI then shows a closing screen. */
   app: {
     quit: () => post<{ ok: boolean }>(`${BASE}/app/quit`),
+    /** A beacon, because an ordinary request is dropped when the page goes away. */
+    reportPage: (id: string, open: boolean) =>
+      navigator.sendBeacon(`${BASE}/app/page`, new Blob([JSON.stringify({ id, open })], { type: 'application/json' })),
   },
   update: {
     getStatus: () => fetchJson<UpdateStatus>(`${BASE}/update/status`),
@@ -673,7 +750,7 @@ export const api = {
     updatePage: (id: number, fields: Partial<{ text: string }>) =>
       patch<TranscriptPageFull>(`${BASE}/transcripts/pages/${id}`, fields),
     /** The scan itself, for showing next to its transcript. */
-    fileUrl: (id: number) => `${BASE}/transcripts/pages/${id}/file`,
+    fileUrl: (id: number) => fileAddress(`/transcripts/pages/${id}/file`),
     importPage: (id: number, fields: { person_ids: number[]; title?: string | null; doc_type?: string; date?: string | null; description?: string | null }) =>
       post<PersonDocument>(`${BASE}/transcripts/pages/${id}/import`, fields),
   },

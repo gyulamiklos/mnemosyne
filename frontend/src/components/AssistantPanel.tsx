@@ -412,11 +412,9 @@ export default function AssistantPanel({
 
   return (
     <aside
-      className="ai-panel shrink-0 h-full flex flex-col relative border-l border-zinc-800/80"
+      className="ai-panel shrink-0 h-full flex flex-col relative bg-sheet border-l border-zinc-800/80"
       style={{
         width: `${width}px`,
-        background: 'linear-gradient(165deg, rgba(33,32,46,0.92) 0%, rgba(24,24,27,0.96) 55%, rgba(18,18,20,0.98) 100%)',
-        backdropFilter: 'blur(12px)',
       }}
     >
       {/* Vertical counterpart of the header's brand hairline. */}
@@ -434,9 +432,8 @@ export default function AssistantPanel({
 
       {/* Header */}
       <div className="shrink-0 flex items-center gap-2 px-3.5 py-3 border-b border-zinc-800/70">
-        <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
-             style={{ background: 'linear-gradient(135deg, #9333ea 0%, #7e22ce 100%)' }}>
-          <svg className="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="currentColor">
+        <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 bg-action">
+          <svg className="w-3.5 h-3.5 text-on-action" viewBox="0 0 24 24" fill="currentColor">
             <path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2z" />
           </svg>
         </div>
@@ -514,7 +511,7 @@ export default function AssistantPanel({
           <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-3.5 py-4 space-y-4">
             {empty && !pendingUser ? (
               <div className="h-full flex flex-col items-center justify-center text-center px-2">
-                <h2 className="text-xl font-display font-bold ai-shimmer">{t('chat.empty.title')}</h2>
+                <h2 className="text-xl font-display font-bold">{t('chat.empty.title')}</h2>
                 <p className="text-xs text-zinc-500 mt-2 mb-6 leading-relaxed max-w-[280px]">
                   {t('chat.empty.subtitle')}
                 </p>
@@ -628,8 +625,7 @@ export default function AssistantPanel({
                   onClick={() => send(input)}
                   disabled={!input.trim() || !settings?.configured}
                   title={t('chat.send')}
-                  className="absolute right-2 bottom-2 w-7 h-7 rounded-lg flex items-center justify-center text-white transition-opacity disabled:opacity-30"
-                  style={{ background: 'linear-gradient(135deg, #9333ea 0%, #7e22ce 100%)' }}
+                  className="absolute right-2 bottom-2 w-7 h-7 rounded-lg flex items-center justify-center text-on-action transition-opacity disabled:opacity-30 bg-action"
                 >
                   <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M13 6l6 6-6 6" />

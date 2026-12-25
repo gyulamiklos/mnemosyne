@@ -15,3 +15,4 @@ anthropic
 openai
 pypdf
 beautifulsoup4
+segno

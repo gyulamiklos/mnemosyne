@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Button, EmptyState, Icon, IconButton, Input, PageHeader, Popover, Segmented, Toolbar } from '../ui'
 import { api } from '../api'
 import type { ConnectionsData, GraphEdge, GraphNode } from '../types'
 import { useT } from '../SettingsContext'
@@ -7,12 +8,8 @@ import { computeLayout, nodeRadius, CONNECTOR_CUTOFF } from '../graphLayout'
 
 // ── Visual helpers ─────────────────────────────────────────────────────────────
 
-const PALETTE = [
-  '#60a5fa', '#34d399', '#f472b6', '#fb923c', '#a78bfa',
-  '#38bdf8', '#4ade80', '#f87171', '#facc15', '#e879f9',
-  '#2dd4bf', '#fb7185',
-]
-const nodeColor = (id: number) => PALETTE[id % PALETTE.length]
+const NODE_COLOURS = 12    // --graph-1 … --graph-12 in index.css
+const nodeColor = (id: number) => `var(--graph-${id % NODE_COLOURS + 1})`
 
 // ── ForceGraph ─────────────────────────────────────────────────────────────────
 
@@ -272,13 +269,13 @@ function ForceGraph({
                   width={(g.maxX - g.minX) + pad * 2}
                   height={(g.maxY - g.minY) + pad * 2}
                   rx={34}
-                  fill="#a1a1aa" fillOpacity={0.028}
-                  stroke="#52525b" strokeOpacity={0.5} strokeWidth={1.25}
+                  fill="var(--graph-group)" fillOpacity={0.028}
+                  stroke="var(--graph-group-line)" strokeOpacity={0.5} strokeWidth={1.25}
                   strokeDasharray="7 7"
                 />
                 <text
                   x={g.minX - pad + 16} y={g.minY - pad - 9}
-                  fontSize={11} fill="#71717a" fontWeight="600"
+                  fontSize={11} fill="var(--graph-label)" fontWeight="600"
                 >
                   {t('conn.groupLabel', { n: g.index + 1, count: g.size })}
                 </text>
@@ -302,7 +299,7 @@ function ForceGraph({
               <g key={`${e.source}-${e.target}`}>
                 <line
                   x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                  stroke={active ? '#94a3b8' : '#3f3f46'}
+                  stroke={active ? 'var(--graph-tie-active)' : 'var(--graph-tie)'}
                   strokeWidth={w}
                   strokeOpacity={active ? 0.9 : faded ? 0.06 : 0.16 + strength * 0.42}
                   strokeLinecap="round"
@@ -356,13 +353,13 @@ function ForceGraph({
                 {isConnector && (
                   <circle
                     cx={p.x} cy={p.y} r={r + 9}
-                    fill="none" stroke="#f59e0b"
+                    fill="none" stroke="var(--graph-connector)"
                     strokeOpacity={isHov ? 0.85 : 0.5}
                     strokeWidth={1.5} strokeDasharray="3 4"
                   />
                 )}
                 <circle cx={p.x} cy={p.y} r={r + 5} fill={color} opacity={isHov ? 0.4 : 0.12} />
-                <circle cx={p.x} cy={p.y} r={r} fill="#111113" />
+                <circle cx={p.x} cy={p.y} r={r} fill="var(--graph-node)" />
                 {n.thumbnail_face_id != null ? (
                   <image
                     href={api.faceThumbnailUrl(n.thumbnail_face_id)}
@@ -390,7 +387,7 @@ function ForceGraph({
                   x={p.x} y={p.y + r + 15}
                   textAnchor="middle"
                   fontSize={11}
-                  fill={isHov ? '#e4e4e7' : '#71717a'}
+                  fill={isHov ? 'var(--graph-label-active)' : 'var(--graph-label)'}
                   fontWeight={isHov ? '600' : '400'}
                   style={{ pointerEvents: 'none' }}
                 >
@@ -402,7 +399,7 @@ function ForceGraph({
                     x={p.x} y={p.y + r + 27}
                     textAnchor="middle"
                     fontSize={9.5}
-                    fill="#b45309"
+                    fill="var(--graph-connector-label)"
                     fontWeight="600"
                     style={{ pointerEvents: 'none' }}
                   >
@@ -415,7 +412,7 @@ function ForceGraph({
                     x={p.x} y={p.y + r + 28}
                     textAnchor="middle"
                     fontSize={10}
-                    fill="#52525b"
+                    fill="var(--graph-label-faint)"
                     style={{ pointerEvents: 'none' }}
                   >
                     {t('conn.nodeStats', { photos: n.photo_count, links: deg })}
@@ -470,6 +467,7 @@ function ConnectionRankList({
   onEdgeClick?: (personIds: number[]) => void
   onNodeClick?: (clusterId: number) => void
 }) {
+  const t = useT()
   const nodeMap = useMemo(() => new Map(nodes.map(n => [n.id, n])), [nodes])
 
   const sorted = useMemo(() => {
@@ -537,7 +535,7 @@ function ConnectionRankList({
                   {scoring === 'weighted' ? edge.intimacy_score.toFixed(2) : edge.weight}
                 </span>
                 <span className="text-xs text-zinc-600 leading-tight whitespace-nowrap">
-                  {scoring === 'weighted' ? `${edge.weight} photos · weighted` : 'shared'}
+                  {scoring === 'weighted' ? t('conn.photosWeighted', { n: edge.weight }) : t('conn.shared')}
                 </span>
               </button>
 
@@ -583,6 +581,7 @@ export default function ConnectionsTab({
   const [scoring, setScoring] = useState<'count' | 'weighted'>('count')
   const [showTooltip, setShowTooltip] = useState(false)
   const [viewMode, setViewMode] = useState<'graph' | 'list'>('graph')
+  const helpButton = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const el = containerRef.current
@@ -630,150 +629,62 @@ export default function ConnectionsTab({
     // overflowed by ~17px and forced a scrollbar to reach the hint line.
     <div className="flex flex-col gap-3 h-full">
       {/* Toolbar */}
-      <div className="flex items-center gap-3 flex-wrap shrink-0">
-        <h2 className="text-sm font-semibold text-zinc-300">{t('conn.heading')}</h2>
-        <div className="flex items-center gap-2 ml-auto">
-          <label className="text-xs text-zinc-500 whitespace-nowrap">{t('conn.minShared')}</label>
-          <input
-            type="range"
-            min={1} max={20} step={1}
-            value={draft}
-            onChange={e => setDraft(Number(e.target.value))}
-            onMouseUp={() => setMinPhotos(draft)}
-            onTouchEnd={() => setMinPhotos(draft)}
-            onKeyUp={() => setMinPhotos(draft)}
-            className="w-24 accent-brand-400"
-          />
-          <div className="flex items-center gap-0.5">
-            <button
-              onClick={() => { const v = Math.max(1, draft - 1); setDraft(v); setMinPhotos(v) }}
-              className="w-6 h-6 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-700 flex items-center justify-center text-base leading-none transition-colors"
-              title={t('conn.decrease')}
-            >−</button>
-            <input
-              type="number"
-              min={1} max={20}
-              value={draft}
-              onChange={e => {
-                const v = Math.min(20, Math.max(1, Number(e.target.value) || 1))
-                setDraft(v)
-                setMinPhotos(v)
-              }}
-              className="w-10 text-center bg-zinc-800 border border-zinc-700 rounded text-sm text-zinc-200 py-0.5 focus:outline-none focus:border-zinc-500 tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-            />
-            <button
-              onClick={() => { const v = Math.min(20, draft + 1); setDraft(v); setMinPhotos(v) }}
-              className="w-6 h-6 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-700 flex items-center justify-center text-base leading-none transition-colors"
-              title={t('conn.increase')}
-            >+</button>
-          </div>
-        </div>
-        {data && data.nodes.length > 0 && (
-          <>
-            <span className="text-xs text-zinc-600 tabular-nums">
-              {visibleNodes.length}/{data.nodes.length} · {visibleEdges.length} {t(visibleEdges.length !== 1 ? 'conn.connections' : 'conn.connection')}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <div className="flex bg-zinc-800 rounded-lg p-0.5 gap-0.5">
-                {(['count', 'weighted'] as const).map(mode => (
-                  <button
-                    key={mode}
-                    onClick={() => setScoring(mode)}
-                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                      scoring === mode
-                        ? 'bg-zinc-600 text-zinc-100'
-                        : 'text-zinc-500 hover:text-zinc-300'
-                    }`}
-                  >
-                    {mode === 'count' ? t('conn.modeCount') : t('conn.modeWeighted')}
-                  </button>
-                ))}
-              </div>
-              <div className="relative">
-                <button
-                  onMouseEnter={() => setShowTooltip(true)}
-                  onMouseLeave={() => setShowTooltip(false)}
-                  className="w-5 h-5 rounded-full bg-zinc-700 hover:bg-zinc-600 text-zinc-400 hover:text-zinc-200 text-xs font-bold flex items-center justify-center transition-colors"
-                >ℹ</button>
-                {showTooltip && (
-                  <div className="absolute right-0 top-7 w-64 bg-zinc-800 border border-zinc-700 rounded-xl shadow-2xl p-3 z-50 text-xs text-zinc-300 leading-relaxed">
-                    <p className="font-semibold text-zinc-200 mb-1">{t('conn.modeHelpTitle')}</p>
-                    <p className="text-zinc-400 mb-2">{t('conn.modeCountDesc')}</p>
-                    <p className="text-zinc-400">{t('conn.modeWeightedDesc')}</p>
-                  </div>
-                )}
-              </div>
-            </div>
-            <button
-              onClick={() => setShowFilter(s => !s)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                showFilter || hiddenPersons.size > 0
-                  ? 'bg-brand-400/20 border-brand-400/40 text-brand-300'
-                  : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                  d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z" />
-              </svg>
-              {t('conn.filterPersons')}
-              {hiddenPersons.size > 0 && (
-                <span className="px-1.5 py-0.5 bg-brand-500 text-white rounded-full text-xs leading-none">
-                  {t('conn.hidden', { n: hiddenPersons.size })}
-                </span>
-              )}
-            </button>
-            {/* View mode toggle */}
-            <div className="flex bg-zinc-800 border border-zinc-700 rounded-lg overflow-hidden">
-              <button
-                onClick={() => setViewMode('graph')}
-                title={t('conn.graphView')}
-                className={`p-1.5 transition-colors ${viewMode === 'graph' ? 'bg-zinc-600 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'}`}
-              >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                  <circle cx="5" cy="12" r="2.2" />
-                  <circle cx="19" cy="5" r="2.2" />
-                  <circle cx="19" cy="19" r="2.2" />
-                  <circle cx="12" cy="12" r="2.2" />
-                  <line x1="7" y1="12" x2="10" y2="12" />
-                  <line x1="14" y1="12" x2="17.1" y2="6.5" />
-                  <line x1="14" y1="12" x2="17.1" y2="17.5" />
-                </svg>
-              </button>
-              <button
-                onClick={() => setViewMode('list')}
-                title={t('conn.ranking')}
-                className={`p-1.5 transition-colors ${viewMode === 'list' ? 'bg-zinc-600 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'}`}
-              >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-                </svg>
-              </button>
-            </div>
-          </>
+      <PageHeader title={t('tab.connections')} className="mb-0! shrink-0"
+        meta={data && data.nodes.length > 0 && `${visibleNodes.length}/${data.nodes.length} · ${visibleEdges.length} ${t(visibleEdges.length !== 1 ? 'conn.connections' : 'conn.connection')}`} />
+      <Toolbar label={t('ui.tools')} className="shrink-0" end={data && data.nodes.length > 0 && <>
+        <Segmented<'count' | 'weighted'> label={t('conn.modeHelpTitle')} value={scoring} onChange={setScoring}
+          options={[{ value: 'count', label: t('conn.modeCount') }, { value: 'weighted', label: t('conn.modeWeighted') }]} />
+        <span className="inline-flex" onMouseEnter={() => setShowTooltip(true)} onMouseLeave={() => setShowTooltip(false)}>
+          <IconButton ref={helpButton} icon="info" label={t('conn.modeHelpTitle')} title="" onClick={() => setShowTooltip(true)} aria-expanded={showTooltip} />
+        </span>
+        {showTooltip && (
+          <Popover anchor={helpButton} onClose={() => setShowTooltip(false)} label={t('conn.modeHelpTitle')} className="w-72 p-3 text-xs leading-relaxed">
+            <p className="font-semibold mb-1">{t('conn.modeHelpTitle')}</p>
+            <p className="text-soft mb-2">{t('conn.modeCountDesc')}</p>
+            <p className="text-soft">{t('conn.modeWeightedDesc')}</p>
+          </Popover>
         )}
-      </div>
+        <Button icon="filter" active={showFilter || hiddenPersons.size > 0} onClick={() => setShowFilter(s => !s)}>
+          {t('conn.filterPersons')}{hiddenPersons.size > 0 && ` (${t('conn.hidden', { n: hiddenPersons.size })})`}
+        </Button>
+        <Segmented<'graph' | 'list'> label={t('ui.view')} value={viewMode} onChange={setViewMode}
+          options={[{ value: 'graph', label: t('conn.graphView'), icon: 'network' }, { value: 'list', label: t('conn.ranking'), icon: 'list' }]} />
+      </>}>
+        <label htmlFor="conn-min" className="text-xs text-soft whitespace-nowrap">{t('conn.minShared')}</label>
+        <input
+          type="range"
+          min={1} max={20} step={1}
+          value={draft}
+          aria-label={t('conn.minShared')}
+          onChange={e => setDraft(Number(e.target.value))}
+          onMouseUp={() => setMinPhotos(draft)}
+          onTouchEnd={() => setMinPhotos(draft)}
+          onKeyUp={() => setMinPhotos(draft)}
+          className="w-28 accent-action"
+        />
+        <span className="flex items-center gap-0.5">
+          <IconButton icon="minus" label={t('conn.decrease')} onClick={() => { const v = Math.max(1, draft - 1); setDraft(v); setMinPhotos(v) }} />
+          <span className="w-12"><Input id="conn-min" size="sm" type="number" min={1} max={20} value={draft}
+            onChange={e => {
+              const v = Math.min(20, Math.max(1, Number(e.target.value) || 1))
+              setDraft(v)
+              setMinPhotos(v)
+            }}
+            className="text-center tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" /></span>
+          <IconButton icon="plus" label={t('conn.increase')} onClick={() => { const v = Math.min(20, draft + 1); setDraft(v); setMinPhotos(v) }} />
+        </span>
+      </Toolbar>
 
       {/* Person filter panel */}
       {showFilter && data && data.nodes.length > 0 && (
-        <div className="shrink-0 bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-2">
+        <div className="shrink-0 bg-sheet border border-line rounded-xl p-3 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs text-zinc-500">
               {t('conn.visibleOf', { visible: visibleNodes.length, total: data.nodes.length })}
             </span>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setHiddenPersons(new Set())}
-                className="text-xs text-brand-400 hover:text-brand-300 transition-colors"
-              >
-                {t('conn.showAll')}
-              </button>
-              <button
-                onClick={() => setHiddenPersons(new Set(data.nodes.map(n => n.id)))}
-                className="text-xs text-zinc-500 hover:text-zinc-300 transition-colors"
-              >
-                {t('conn.hideAll')}
-              </button>
+            <div className="flex gap-1">
+              <Button variant="quiet" onClick={() => setHiddenPersons(new Set())}>{t('conn.showAll')}</Button>
+              <Button variant="quiet" onClick={() => setHiddenPersons(new Set(data.nodes.map(n => n.id)))}>{t('conn.hideAll')}</Button>
             </div>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -797,7 +708,7 @@ export default function ConnectionsTab({
                     />
                   )}
                   {n.name}
-                  {!visible && <span className="text-zinc-700">✕</span>}
+                  {!visible && <Icon name="close" className="w-3 h-3" />}
                 </button>
               )
             })}
@@ -817,18 +728,11 @@ export default function ConnectionsTab({
         )}
 
         {!isLoading && data?.nodes.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-full gap-2 text-center px-8">
-            <p className="text-zinc-500 text-sm">{t('conn.noConnections')}</p>
-            <p className="text-zinc-600 text-xs max-w-sm">
-              {t('conn.noConnectionsHint', { n: minPhotos })}
-            </p>
-          </div>
+          <EmptyState icon="network" className="h-full" title={t('conn.noConnections')} hint={t('conn.noConnectionsHint', { n: minPhotos })} />
         )}
 
         {!isLoading && data && visibleNodes.length === 0 && data.nodes.length > 0 && (
-          <div className="flex items-center justify-center h-full">
-            <p className="text-zinc-600 text-sm">{t('conn.allHidden')}</p>
-          </div>
+          <EmptyState icon="filter" className="h-full" title={t('conn.allHidden')} />
         )}
 
         {!isLoading && data && visibleNodes.length > 0 && viewMode === 'graph' && size.width > 0 && (
@@ -856,7 +760,7 @@ export default function ConnectionsTab({
       </div>
 
       {viewMode === 'graph' && (
-        <p className="text-xs text-zinc-700 text-center shrink-0">
+        <p className="text-xs text-soft text-center shrink-0">
           {t('conn.graphHint')}
         </p>
       )}

@@ -1,6 +1,7 @@
 ﻿import { useState, useRef, useCallback, DragEvent } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Button, Field, Icon, IconButton, Input, PageHeader, Switch } from '../ui'
 import { api } from '../api'
 import FolderPicker from './FolderPicker'
 import { LibraryRootsPanel } from './LibraryRoots'
@@ -117,26 +118,19 @@ export default function ScanTab() {
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
+      <PageHeader title={t('tab.scan')} />
+
       {/* Folder picker */}
       <Panel title={t('scan.sourceFolder')}>
         <FolderPicker value={path} onChange={setPath} />
 
         <div className="flex items-center gap-3 pt-1">
           {isRunning ? (
-            <button
-              onClick={() => stopMut.mutate()}
-              className="px-5 py-2.5 bg-red-600 hover:bg-red-500 rounded-lg text-sm font-medium transition-colors"
-            >
-              {t('scan.stopScan')}
-            </button>
+            <Button size="md" variant="danger" onClick={() => stopMut.mutate()}>{t('scan.stopScan')}</Button>
           ) : (
-            <button
-              onClick={() => startMut.mutate()}
-              disabled={!path.trim() || startMut.isPending}
-              className="px-5 py-2.5 bg-brand-500 hover:bg-brand-400 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-sm font-medium transition-colors"
-            >
+            <Button size="md" variant="primary" onClick={() => startMut.mutate()} busy={startMut.isPending} disabled={!path.trim()}>
               {startMut.isPending ? t('scan.starting') : t('scan.startScan')}
-            </button>
+            </Button>
           )}
           {startMut.isError && (
             <span className="text-sm text-red-400">
@@ -146,24 +140,8 @@ export default function ScanTab() {
         </div>
 
         {/* Duplicate skip option */}
-        <label className="flex items-center gap-2.5 cursor-pointer select-none w-fit">
-          <button
-            role="switch"
-            aria-checked={skipDuplicates}
-            onClick={() => toggleSkipDuplicates(!skipDuplicates)}
-            disabled={isRunning}
-            className={`inline-flex items-center rounded-full transition-colors shrink-0 disabled:opacity-40 ${skipDuplicates ? 'bg-brand-500' : 'bg-zinc-700'}`}
-            style={{ width: '30px', height: '17px' }}
-          >
-            <span
-              className="inline-block w-3 h-3 rounded-full bg-white shadow transition-transform"
-              style={{ transform: skipDuplicates ? 'translateX(15px)' : 'translateX(2px)' }}
-            />
-          </button>
-          <span className="text-xs text-zinc-400">
-            {skipDuplicates ? t('scan.skipDupes.on') : t('scan.skipDupes.off')}
-          </span>
-        </label>
+        <Switch checked={skipDuplicates} onChange={toggleSkipDuplicates} disabled={isRunning} className="flex-row-reverse w-fit"
+          label={skipDuplicates ? t('scan.skipDupes.on') : t('scan.skipDupes.off')} />
       </Panel>
 
       {/* Folders the project's photos are read from */}
@@ -196,21 +174,19 @@ export default function ScanTab() {
               e.target.value = ''
             }}
           />
-          <svg className="w-8 h-8 mx-auto mb-2 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
-          </svg>
+          <Icon name="upload" className="w-7 h-7 mx-auto mb-2" />
           {importing ? (
             <p className="text-sm text-brand-400">{t('scan.uploading')}</p>
           ) : (
             <>
               <p className="text-sm font-medium">{t('scan.dropImages')}</p>
-              <p className="text-xs mt-1 opacity-70">{t('scan.browseFiles')}</p>
-              <p className="text-xs mt-1 opacity-50">{t('scan.supportedFormats')}</p>
+              <p className="text-xs mt-1">{t('scan.browseFiles')}</p>
+              <p className="text-xs mt-1">{t('scan.supportedFormats')}</p>
             </>
           )}
         </div>
         {importResult && !importing && (
-          <p className="text-sm text-emerald-400">✓ {importResult.message}</p>
+          <p className="flex items-center gap-1.5 text-sm text-emerald-400"><Icon name="check" />{importResult.message}</p>
         )}
         {importError && (
           <p className="text-sm text-red-400">{importError}</p>
@@ -226,7 +202,7 @@ export default function ScanTab() {
             </span>
             <span className="text-zinc-400 tabular-nums flex items-center gap-3">
               {status.dupes_skipped > 0 && (
-                <span className="text-amber-400/80 text-xs">
+                <span className="text-amber-400 text-xs">
                   {t('scan.dupesSkipped', { n: status.dupes_skipped })}
                 </span>
               )}
@@ -239,7 +215,7 @@ export default function ScanTab() {
           <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
             <div
               className="h-full rounded-full transition-all duration-500"
-              style={{ width: `${progress}%`, background: 'linear-gradient(90deg, #7e22ce, #c084fc)' }}
+              style={{ width: `${progress}%`, background: 'var(--color-action)' }}
             />
           </div>
         </Panel>
@@ -259,38 +235,17 @@ export default function ScanTab() {
             <StatCard label={t('scan.pending')} value={stats.pending} />
           </div>
           {(stats.duplicates ?? 0) > dupeBannerDismissedAt && (
-            <div
-              className="flex items-center gap-4 px-4 py-3 rounded-xl"
-              style={{ background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.18)' }}
-            >
-              <svg className="w-4 h-4 text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-              </svg>
+            <div className="flex items-center gap-4 px-4 py-3 rounded-xl bg-warning/7 border border-warning/18">
+              <Icon name="copy" className="w-4 h-4 text-amber-400" />
               <span className="text-xs text-amber-300 flex-1">
                 <span className="font-semibold">{stats.duplicates}</span>{' '}
                 {t('scan.dupeBanner', { n: stats.duplicates })}
                 {!skipDuplicates && t('scan.dupeBannerStored')}
               </span>
               {!skipDuplicates && (
-                <button
-                  onClick={() => setShowDupeReview(true)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-amber-300 transition-colors shrink-0"
-                  style={{ background: 'rgba(251,191,36,0.12)' }}
-                  onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(251,191,36,0.22)' }}
-                  onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'rgba(251,191,36,0.12)' }}
-                >
-                  {t('scan.dupeReview')}
-                </button>
+                <Button onClick={() => setShowDupeReview(true)}>{t('scan.dupeReview')}</Button>
               )}
-              <button
-                onClick={() => setDupeBannerDismissedAt(stats.duplicates ?? 0)}
-                title={t('app.dismiss')}
-                className="w-6 h-6 flex items-center justify-center rounded-lg text-amber-400/70 hover:text-amber-200 hover:bg-amber-400/10 transition-colors shrink-0"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
+              <IconButton icon="close" label={t('app.dismiss')} onClick={() => setDupeBannerDismissedAt(stats.duplicates ?? 0)} />
             </div>
           )}
         </section>
@@ -326,13 +281,9 @@ export default function ScanTab() {
               min={0}
               max={1}
             />
-            <button
-              onClick={() => clusterMut.mutate()}
-              disabled={clusterMut.isPending}
-              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 rounded-lg text-sm font-medium transition-colors"
-            >
+            <Button size="md" icon="faces" onClick={() => clusterMut.mutate()} busy={clusterMut.isPending}>
               {clusterMut.isPending ? t('scan.clusteringBusy') : t('scan.runClustering')}
-            </button>
+            </Button>
             {clusterMut.isError && (
               <span className="text-sm text-red-400 self-center">
                 {String((clusterMut.error as Error).message)}
@@ -357,12 +308,12 @@ function Panel({ title, children }: { title?: string; children: ReactNode }) {
     <section
       className="rounded-2xl border p-5 space-y-3"
       style={{
-        borderColor: 'rgba(255,255,255,0.07)',
-        background: 'linear-gradient(160deg, #171620 0%, #131219 100%)',
+        borderColor: 'color-mix(in srgb, var(--color-veil) 7%, transparent)',
+        background: 'var(--color-sheet)',
       }}
     >
       {title && (
-        <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-widest">{title}</h2>
+        <h2 className="text-sm font-semibold text-ink">{title}</h2>
       )}
       {children}
     </section>
@@ -378,16 +329,16 @@ function StatCard({
     <div
       className={`relative border rounded-xl p-4 overflow-hidden ${accent ? 'ring-1 ring-brand-500/25' : ''}`}
       style={{
-        borderColor: accent ? 'rgba(147,51,234,0.3)' : 'rgba(255,255,255,0.07)',
-        background: accent ? 'linear-gradient(160deg, #1e1628 0%, #18151e 100%)' : 'linear-gradient(160deg, #171620 0%, #131219 100%)',
+        borderColor: accent ? 'color-mix(in srgb, var(--color-brand-500) 30%, transparent)' : 'color-mix(in srgb, var(--color-veil) 7%, transparent)',
+        background: accent ? 'var(--color-raised)' : 'var(--color-sheet)',
       }}
     >
       {accent && <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-brand-600 via-brand-400 to-brand-600" />}
       <div className={`text-3xl font-bold tabular-nums ${accent ? 'text-brand-400' : 'text-zinc-100'}`}>
         {value.toLocaleString()}
       </div>
-      <div className="text-xs text-zinc-500 mt-1">{label}</div>
-      {sub && <div className="text-xs text-zinc-700 mt-0.5">{sub}</div>}
+      <div className="text-xs text-soft mt-1">{label}</div>
+      {sub && <div className="text-xs text-soft mt-0.5">{sub}</div>}
     </div>
   )
 }
@@ -399,17 +350,8 @@ function NumberInput({
   step: number; min: number; max: number
 }) {
   return (
-    <label className="flex flex-col gap-1">
-      <span className="text-xs text-zinc-500">{label}</span>
-      <input
-        type="number"
-        step={step}
-        min={min}
-        max={max}
-        value={value}
-        onChange={e => onChange(parseFloat(e.target.value))}
-        className="w-24 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-center tabular-nums focus:outline-none focus:border-brand-400 transition-colors"
-      />
-    </label>
+    <Field label={label} className="w-28">
+      {ids => <Input {...ids} type="number" step={step} min={min} max={max} value={value} onChange={e => onChange(parseFloat(e.target.value))} className="tabular-nums" />}
+    </Field>
   )
 }

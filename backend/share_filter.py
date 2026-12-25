@@ -72,17 +72,20 @@ RULES = (
     # Rules that name records instead of people — see RECORD_RULES.
     "documents",
     "events",
+    "images",
+    "notes",
 )
 
-# The two rules that pick rows rather than persons. Everything else in a profile
+# The rules that pick rows rather than persons. Everything else in a profile
 # is expressed through people, and their documents and events follow them; these
 # exist for the case that vocabulary cannot reach — one particular record, named
 # because of what it is rather than whose it is.
 #
 # In `exclude` such a rule keeps the record out. In `include` it brings the
 # record along even though its owner was not selected, which is the only way to
-# carry a document the project owns rather than a person.
-RECORD_RULES = ("documents", "events")
+# carry a document the project owns rather than a person. A note is the exception:
+# it is nothing without the person it is about, so `notes` only works in `exclude`.
+RECORD_RULES = ("documents", "events", "images", "notes")
 
 
 def _norm(value: Optional[str]) -> str:
@@ -256,7 +259,7 @@ def _rule_ids(tree: Tree, rule: dict[str, Any], proband_id: Optional[int]) -> se
         return {int(i) for i in (rule.get("ids") or []) if int(i) in tree.persons}
 
     if kind in RECORD_RULES:
-        # These name documents or events. They select no people at all, and
+        # These name documents, events, photos or notes. They select no people at all, and
         # saying so here is what stops their `ids` being read as person ids by
         # the fallthrough below.
         return set()
@@ -412,6 +415,29 @@ def resolve_record_ids(
         if kind not in RECORD_RULES:
             continue
         out[kind] |= {int(i) for i in (rule.get("ids") or [])}
+    return out
+
+
+def replace_person(stored: Any, old: int, new: int) -> Any:
+    """Rules or options with every mention of one person turned into another, for a merge.
+
+    `ids` are people only under the `persons` rule; under the others they are records.
+    """
+    def person(value: Any) -> Any:
+        return new if str(value) == str(old) else value
+
+    if isinstance(stored, list):
+        return [replace_person(v, old, new) for v in stored]
+    if not isinstance(stored, dict):
+        return stored
+    out = {}
+    for key, value in stored.items():
+        if key in ("person_id", "with_person_id"):
+            out[key] = person(value)
+        elif isinstance(value, list) and (key == "persons" or key == "ids" and stored.get("rule") == "persons"):
+            out[key] = list(dict.fromkeys(person(v) for v in value))
+        else:
+            out[key] = replace_person(value, old, new)
     return out
 
 

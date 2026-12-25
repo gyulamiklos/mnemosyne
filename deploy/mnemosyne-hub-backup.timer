@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly backup of the Mnemosyne family hub
+
+[Timer]
+OnCalendar=*-*-* 02:30
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

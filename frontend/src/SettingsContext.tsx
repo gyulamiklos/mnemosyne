@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react'
 import { translations, type Lang } from './i18n/translations'
+import { applyLook, storedLook, storedMode, type Look, type Mode } from './look'
 
 export type NameOrder = 'en' | 'hu'
 export type { Lang }
@@ -11,6 +12,10 @@ interface Settings {
   setAutoCheckUpdates: (v: boolean) => void
   lang: Lang
   setLang: (l: Lang) => void
+  look: Look
+  setLook: (l: Look) => void
+  mode: Mode
+  setMode: (m: Mode) => void
 }
 
 const SettingsContext = createContext<Settings>({
@@ -20,6 +25,10 @@ const SettingsContext = createContext<Settings>({
   setAutoCheckUpdates: () => {},
   lang: 'en',
   setLang: () => {},
+  look: 'base',
+  setLook: () => {},
+  mode: 'dark',
+  setMode: () => {},
 })
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
@@ -32,6 +41,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>(
     () => (localStorage.getItem('mnemosyne_lang') as Lang) ?? 'en'
   )
+  const [look, setLookState] = useState<Look>(storedLook)
+  const [mode, setModeState] = useState<Mode>(storedMode)
 
   function setNameOrder(o: NameOrder) {
     setNameOrderState(o)
@@ -48,8 +59,18 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('mnemosyne_lang', l)
   }
 
+  function setLook(l: Look) {
+    setLookState(l)
+    applyLook(l, mode)
+  }
+
+  function setMode(m: Mode) {
+    setModeState(m)
+    applyLook(look, m)
+  }
+
   return (
-    <SettingsContext.Provider value={{ nameOrder, setNameOrder, autoCheckUpdates, setAutoCheckUpdates, lang, setLang }}>
+    <SettingsContext.Provider value={{ nameOrder, setNameOrder, autoCheckUpdates, setAutoCheckUpdates, lang, setLang, look, setLook, mode, setMode }}>
       {children}
     </SettingsContext.Provider>
   )
@@ -110,9 +131,12 @@ type NameLike = {
   first_name?: string | null
   last_name?: string | null
   middle_name?: string | null
+  is_placeholder?: boolean
 }
 
 export function displayPersonName(person: NameLike, order: NameOrder, fallback = '(unnamed)'): string {
+  // Somebody the sender of an archive held back. Not unnamed: withheld.
+  if (person.is_placeholder) return '?'
   if (person.first_name || person.last_name) {
     const parts = order === 'en'
       ? [person.title, person.first_name, person.middle_name, person.last_name]

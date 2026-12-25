@@ -1,0 +1,46 @@
+[Unit]
+Description=Mnemosyne family hub
+After=network.target
+
+[Service]
+User=mnemosyne-hub
+Group=mnemosyne-hub
+WorkingDirectory=/opt/mnemosyne-hub/current
+EnvironmentFile=/etc/mnemosyne-hub/hub.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/mnemosyne-hub/current/venv/bin/python -m hub
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+
+# It may write its data and nothing else, and talk only to this machine (Caddy is in front).
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mnemosyne-hub/data
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

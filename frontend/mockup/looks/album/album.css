@@ -1,0 +1,69 @@
+/* The hub in the look Album: what cannot be said with a class on the element. */
+[data-look="album"] .mock-frame { --edge: 3rem; }
+[data-look="album"] .mock-frame[data-size="phone"] { --edge: 1.25rem; --text-xs: 0.85rem; --text-sm: 0.95rem; }
+/* Smaller than 16 px, and an iPhone enlarges the page when the field is touched. */
+[data-look="album"] .mock-frame[data-size="phone"] :is(input, textarea, select) { font-size: 1rem; }
+[data-look="album"] .toasts { top: calc(0.5rem + var(--safe-top)); }
+
+/* ── Mounts: a white edge and the soft shadow of the card ─────────────────────── */
+.mounted { display: block; width: 100%; height: 100%; padding: var(--rim, 5px); background: var(--mount); box-shadow: var(--mount-shadow); }
+[data-size="wide"] .mounted { --rim: 8px; }
+.photo-tile:hover > .mounted, .group:hover .mounted { box-shadow: 0 0 0 2px var(--color-edge), var(--mount-lift); }
+.mounted ~ .bg-black\/60 { inset: 5px; }
+[data-size="wide"] .mounted ~ .bg-black\/60 { inset: 8px; }
+.caption { position: absolute; left: 1px; right: 0; top: 100%; overflow: hidden; padding-top: 0.4rem; font-family: var(--font-display); font-size: 0.9rem; line-height: 1.35; text-align: left; white-space: nowrap; text-overflow: ellipsis; color: var(--color-soft); }
+/* On the dark leaf the edge is wider and the shadow deeper. */
+.on-leaf { border: 6px solid oklch(1 0 0); box-shadow: 0 14px 30px -12px oklch(.08 .04 315 / .9); }
+[data-size="wide"] .on-leaf { border-width: 10px; }
+/* Faces outside the leaf are medallions. */
+.medallion, [data-look="album"] .person-face { border-radius: 50%; box-shadow: 0 0 0 3px var(--mount), 0 0 0 4px oklch(.25 .04 315 / .14), 0 4px 8px -2px oklch(.25 .04 315 / .24); }
+[data-look="album"] .person-face { width: 3rem; height: 3.6rem; margin: 5px 6px 5px 4px; }
+[data-look="album"] .person-face + span > :first-child { font-family: var(--font-display); font-size: 1.05rem; }
+
+/* ── The register: the decades of the album, one of them open ─────────────────── */
+.register { display: flex; overflow-x: auto; scrollbar-width: none; }
+.register::-webkit-scrollbar { display: none; }
+.register button { position: relative; flex: none; height: 2.75rem; padding: 0 0.7rem; font-family: var(--font-display); font-size: 1rem; color: var(--color-soft); font-variant-numeric: tabular-nums; }
+.register button:hover { color: var(--color-ink); }
+.register button[aria-current] { color: var(--color-link); font-weight: 600; }
+.register button[aria-current]::after { content: ""; position: absolute; inset: auto 0.7rem 0.3rem; height: 2px; background: var(--color-action); }
+
+/* ── The tree: medallions with the name under them ────────────────────────────── */
+.oval { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; height: 100%; text-align: center; }
+.oval-face { flex: none; margin-top: 5px; width: var(--oval-w); height: var(--oval-h); border-radius: 50%; box-shadow: 0 0 0 4px var(--mount), 0 0 0 5px oklch(.25 .04 315 / .14), 0 8px 14px -4px oklch(.25 .04 315 / .3); transition: box-shadow 120ms; }
+.oval-name { flex: none; margin-top: 9px; max-width: 100%; overflow: hidden; padding: 0 1px 3px; margin-bottom: -2px; font-family: var(--font-display); font-weight: 500; font-size: 15px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
+.oval-years { color: var(--color-soft); font-size: 13px; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+[data-size="wide"] .oval-name { font-size: 16px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+[data-size="wide"] .oval-years { font-size: 14px; line-height: 18px; }
+/* The person the tree starts from has a double edge; the chosen one the colour. */
+.oval[data-root] .oval-face { box-shadow: 0 0 0 4px var(--mount), 0 0 0 6px var(--color-ink), 0 8px 14px -4px oklch(.25 .04 315 / .3); }
+.oval[data-root] .oval-name { font-weight: 700; }
+button:hover > .oval .oval-face { box-shadow: 0 0 0 4px var(--mount), 0 0 0 6px var(--color-edge); }
+.oval[data-chosen] .oval-face, button:hover > .oval[data-chosen] .oval-face { box-shadow: 0 0 0 4px var(--mount), 0 0 0 9px var(--color-action); }
+.oval[data-chosen] .oval-name { color: var(--color-link); }
+[data-look="album"] [data-card]:focus-visible { outline: none; }
+[data-look="album"] [data-card]:focus-visible .oval-face { box-shadow: 0 0 0 4px var(--mount), 0 0 0 8px var(--color-focus); }
+/* From afar the name grows and the years go. */
+[data-far] .oval-name { font-size: 21px; line-height: 24px; letter-spacing: -0.02em; text-overflow: clip; }
+[data-far] .oval-years { display: none; }
+.twig { display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; background: var(--color-action); color: var(--color-on-action); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--color-page); }
+.twig[data-open] { min-width: 18px; width: 18px; height: 18px; padding: 0; background: var(--color-sheet); color: var(--color-soft); box-shadow: 0 0 0 1px var(--color-edge); }
+
+/* ── A person beside the tree, or on a sheet that begins with the leaf ─────────── */
+[data-look="album"] .sheet { border-radius: 8px 8px 0 0; border-top: 0; overflow: clip; box-shadow: 0 -8px 26px oklch(.25 .04 315 / .2), 0 6rem 0 var(--color-sheet); }
+[data-look="album"] .sheet:has(.leaf-head) > .sheet-pull:first-child { position: absolute; inset: 0 0 auto; z-index: 5; }
+[data-look="album"] .sheet:has(.leaf-head) > .sheet-pull:first-child .bg-edge { background: oklch(.75 .03 315); }
+[data-look="album"] .sheet:has(.leaf-head) > header button { color: oklch(.93 .01 315); }
+[data-look="album"] .sheet-side { width: var(--side-width); border-left: 0; box-shadow: var(--page-shadow); }
+[data-look="album"] .sheet-side:has(> .sheet-body > .stacked) > header button { color: oklch(.93 .01 315); }
+
+/* ── A photo that is open lies on the leaf ─────────────────────────────────────── */
+[data-look="album"] .photo-stage { background: color-mix(in oklab, var(--color-leaf) calc((1 - var(--pulled, 0) * 0.7) * 100%), transparent); }
+[data-look="album"] .photo-stage [data-slide] { box-shadow: 0 0 0 5px oklch(1 0 0), 0 16px 34px -8px oklch(.08 .04 315 / .9); }
+[data-look="album"] [data-size="wide"] .photo-stage [data-slide] { box-shadow: 0 0 0 10px oklch(1 0 0), 0 16px 40px -6px oklch(.08 .04 315 / .9); }
+
+/* A page that was turned comes from the side it lay on. */
+.leaf-turn { animation: leaf-turn 200ms cubic-bezier(.23, 1, .32, 1); }
+@keyframes leaf-turn { from { transform: translateX(var(--from, 0)); opacity: 0 } }
+.register .face-line { height: auto; width: auto; padding: 0.375rem 0.5rem; font-size: 1rem; }
+.register .face-line > :last-child { white-space: nowrap; }

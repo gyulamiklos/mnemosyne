@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
 import { useSettings, useT } from '../SettingsContext'
+import { useAbilities } from '../abilities'
 import type { DocumentAiSettings, PersonDocument } from '../types'
 
 /**
@@ -26,7 +27,7 @@ export default function DocumentReadButton({ doc, onRead }: {
   onRead: (text: string) => void
 }) {
   const t = useT()
-  const { lang } = useSettings()
+  const { lang } = useSettings(), { reading } = useAbilities()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [fileId, setFileId] = useState<number | null>(null)
@@ -35,6 +36,7 @@ export default function DocumentReadButton({ doc, onRead }: {
     queryKey: ['doc-ai-settings'],
     queryFn: api.transcripts.getSettings,
     staleTime: 30_000,
+    enabled: reading,
   })
 
   const mime = doc.mime_type ?? ''
@@ -43,7 +45,7 @@ export default function DocumentReadButton({ doc, onRead }: {
   // Nothing here can read a file that is already text, or one that is neither a
   // picture nor a PDF — stay out of the way entirely rather than offer a
   // button that can only fail.
-  if (doc.is_text || !readable) return null
+  if (!reading || doc.is_text || !readable) return null
 
   const quotaLeft = settings ? settings.monthly_pages - settings.usage_month : 0
   // Why the button is unavailable, in the order the user can act on: switch it
@@ -82,8 +84,7 @@ export default function DocumentReadButton({ doc, onRead }: {
       )}
 
       <button onClick={run} disabled={busy || !!blocked} title={blocked ?? undefined}
-        className="w-full py-2 rounded-lg text-xs font-medium text-white transition-opacity disabled:opacity-40"
-        style={{ background: 'linear-gradient(135deg, #9333ea 0%, #7e22ce 100%)' }}>
+        className="w-full py-2 rounded-lg text-xs font-medium text-on-action transition-opacity disabled:opacity-40 bg-action">
         {busy ? t('docRead.reading') : t('docRead.read')}
       </button>
       <p className="text-[10px] text-zinc-600 mt-1.5 leading-relaxed">
