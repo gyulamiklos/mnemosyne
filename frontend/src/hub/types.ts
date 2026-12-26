@@ -59,6 +59,8 @@ export interface Home {
   lead: { photo: PhotoSize; event: EventLine | null } | null
   days: Day[]
   news: News[]
+  /** Only for an administrator, and only when an update of the server waits for one. */
+  restart_due?: true
 }
 
 /** Somebody in the tree. What is not known is not there; a placeholder has nothing but its number. */

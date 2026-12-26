@@ -9,6 +9,7 @@ here=$(dirname "$(readlink -f "$0")")
 umask 022
 
 need_root
+if [ -e "$HUB_IMAGE" ]; then need_open; fi
 [ $# -eq 1 ] || die "usage: sudo bash deploy/setup.sh hub.example.com"
 domain=${1,,}
 [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$ ]] \
@@ -21,7 +22,7 @@ domain=${1,,}
 say "Programs"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q ca-certificates curl gnupg python3-venv rsync openssh-client ufw unattended-upgrades
+apt-get install -y -q ca-certificates curl gnupg python3-venv rsync openssh-client ufw unattended-upgrades cryptsetup-bin e2fsprogs gpg
 # Caddy's own packages: Ubuntu's are older and get no regular security updates.
 if [ ! -f /etc/apt/sources.list.d/caddy-stable.list ]; then
   work=$(mktemp -d)
@@ -37,8 +38,7 @@ apt-get install -y -q caddy
 say "User, folders and settings"
 id "$HUB_USER" >/dev/null 2>&1 \
   || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$HUB_USER"
-install -d -m 755 "$HUB_APP" "$HUB_APP/releases" "$HUB_STATE" "$HUB_ETC"
-install -d -m 700 -o "$HUB_USER" -g "$HUB_USER" "$HUB_STATE/data" "$STAGING"
+install -d -m 755 "$HUB_APP" "$HUB_APP/releases" "$HUB_ETC"
 if [ ! -f "$HUB_ETC/hub.env" ]; then
   cat > "$HUB_ETC/hub.env" <<'ENV'
 # Settings of the hub. After a change: sudo systemctl restart mnemosyne-hub
@@ -72,7 +72,17 @@ need_root
 load_env
 hub_python "$HUB_APP/current" -m hub.admin "$@"
 ADMIN
-chmod 755 /usr/local/bin/hub-admin
+cat > /usr/local/bin/hub-unlock <<'UNLOCK'
+#!/usr/bin/env bash
+# Opens the encrypted disk after a restart and starts the hub. See docs/hub-server.md
+exec bash /opt/mnemosyne-hub/current/deploy/disk.sh unlock
+UNLOCK
+cat > /usr/local/bin/hub-lock <<'LOCK'
+#!/usr/bin/env bash
+# Stops the hub and closes the encrypted disk
+exec bash /opt/mnemosyne-hub/current/deploy/disk.sh lock
+LOCK
+chmod 755 /usr/local/bin/hub-admin /usr/local/bin/hub-unlock /usr/local/bin/hub-lock
 systemctl daemon-reload
 systemctl enable --quiet "$SERVICE"
 
@@ -82,10 +92,10 @@ APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 APT
 cat > /etc/apt/apt.conf.d/52mnemosyne-hub <<'APT'
-// Caddy's packages too; and a restart at night when an update needs one.
+// Caddy's packages too. No restart by itself: the hub would stay closed until somebody
+// unlocks its disk. The administrator's page says when one is due.
 Unattended-Upgrade::Origins-Pattern { "site=dl.cloudsmith.io"; };
-Unattended-Upgrade::Automatic-Reboot "true";
-Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+Unattended-Upgrade::Automatic-Reboot "false";
 APT
 systemctl enable --quiet --now unattended-upgrades
 
@@ -102,6 +112,17 @@ ufw allow 80/tcp >/dev/null
 ufw allow 443 >/dev/null
 ufw --force enable >/dev/null
 ufw status
+
+say "Nothing of the hub outside the encrypted disk"
+# Memory written to a swap file or a crash report would be readable there.
+swapoff -a
+sed -i -E '/^[^#].*[[:space:]]swap[[:space:]]/s/^/#/' /etc/fstab
+if [ -e /etc/default/apport ]; then
+  sed -i 's/^enabled=.*/enabled=0/' /etc/default/apport
+  systemctl disable --quiet --now apport.service 2>/dev/null || true
+fi
+[ -e "$HUB_IMAGE" ] || bash "$here/disk.sh" create
+install -d -m 700 -o "$HUB_USER" -g "$HUB_USER" "$HUB_STATE/data" "$STAGING" "$HUB_STATE/tmp"
 
 bash "$here/update.sh"
 systemctl enable --quiet --now mnemosyne-hub-backup.timer

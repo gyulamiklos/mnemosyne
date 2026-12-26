@@ -477,10 +477,17 @@ def shown_tree(tree: TreeAccess, conn: Db):
             "draft": own and own["tree_id"]}
 
 
+RESTART_DUE = Path("/run/reboot-required")    # Ubuntu's own mark that an update waits for a restart
+
+
 @root.get("/api/home")
 def show_home(tree: TreeAccess, caller: Reader, conn: Db, today: date | None = None):
     """`today` is the reader's, whose birthday it may already be when it is not yet on the server."""
-    return home.page(tree, identity(caller, conn)[2], today or date.today())
+    _, role, person = identity(caller, conn)
+    page = home.page(tree, person, today or date.today())
+    if role == allowlist.ADMIN and RESTART_DUE.exists():
+        page["restart_due"] = True
+    return page
 
 
 @root.get("/api/search")

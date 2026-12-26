@@ -16,4 +16,19 @@
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy 127.0.0.1:@PORT@
+	# The hub does not run: usually its disk waits for hub-unlock after a restart.
+	handle_errors 502 503 504 {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control no-store
+		header Retry-After 600
+		respond <<HTML
+			<!doctype html>
+			<html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+			<title>Mnemosyne Hub</title>
+			<body style="font:1.125rem/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem">
+			<p><strong>A családi hub karbantartás miatt zárva van.</strong><br>Kérjük, nézz vissza később.</p>
+			<p lang="en"><strong>The family hub is closed for maintenance.</strong><br>Please come back later.</p>
+			</html>
+			HTML 503
+	}
 }
