@@ -168,12 +168,14 @@ class Gedcom(ListCase):
         self.whole(self.db)
 
     def test_what_other_programs_write(self):
-        lines = gedcom_import._parse_lines("0 @I1@ INDI\n1 OCCU baker\n2 DATE ABT 1900\n2 AGNC Example Mill\n1 OCCU baker\n"
-                                           "1 OCCU smith\n2 DATE BET 1901 AND 1903\n1 EDUC\n1 EDUC school\n2 DATE unknown")
+        lines = gedcom_import._parse_lines("0 @I1@ INDI\n1 OCCU\n2 DATE 1920\n1 OCCU baker\n2 DATE ABT 1900\n2 AGNC Example Mill\n1 OCCU baker\n"
+                                           "1 OCCU smith\n2 DATE BET 1901 AND 1903\n1 OCCU\n2 DATE 1930\n1 EDUC\n2 DATE 1910\n1 EDUC school\n2 DATE unknown")
         person = gedcom_import._parse_gedcom(lines)["individuals"]["@I1@"]
         self.assertEqual(person["occupation"], [{"what": "baker", "place": "Example Mill", "date_from": "1900", "date_to": "1900"},
                                                 {"what": "smith", "date_from": "1901", "date_to": "1903"}])
         self.assertEqual(person["education"], "school")
+        for kind in ("occupation", "education"):
+            positions.clean(person[kind])
 
 
 class Package(ListCase):

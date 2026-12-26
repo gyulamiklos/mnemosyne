@@ -110,6 +110,8 @@ def _parse_position(val: str, sub: list[tuple[int, str, str]]) -> dict:
                     out[part] = iso
         elif t in ('AGNC', 'PLAC') and v.strip():
             places.append(v.strip())
+    if not out['what'] and not places:
+        return {}
     return out | {'place': ', '.join(places)}
 
 
