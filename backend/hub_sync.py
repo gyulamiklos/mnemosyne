@@ -18,7 +18,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, Callable
 
-from . import hub_package, share_contents
+from . import hub_package, photo_date, share_contents
 from .database import HubPublication, HubSubmission, ShareProfile
 from .hub_client import Hub, HubError, is_personal
 from .privacy import placeholder_stable_id
@@ -98,8 +98,20 @@ collecting = Job("hub-inbox")
 
 # ── publishing ────────────────────────────────────────────────────────────────
 
-_ITEMS = {"people": ("persons", "name"), "photos": ("images", "exif_date"), "documents": ("documents", "title"),
+_ITEMS = {"people": ("persons", "name"), "photos": ("images", photo_date.SQL), "documents": ("documents", "title"),
           "events": ("events", "title"), "notes": ("person_notes", "title")}
+
+
+def _with_label(conn: sqlite3.Connection, table: str, label: str) -> list[sqlite3.Row]:
+    if label == photo_date.SQL:
+        label = photo_date.sql(conn)
+    return conn.execute(f"SELECT {label} AS _label, * FROM {table}").fetchall()
+
+
+def _row_hash(row: sqlite3.Row) -> str:
+    """Of a photo without a date given by hand it is the same whether or not the package has that column."""
+    said = [row[c] for c in row.keys() if c != "_label" and (c != "given_date" or row[c] is not None)]
+    return hashlib.sha256(json.dumps(said, default=str).encode()).hexdigest()[:16]
 
 
 def package_items(package_db: Path) -> dict[str, dict[str, list]]:
@@ -108,8 +120,8 @@ def package_items(package_db: Path) -> dict[str, dict[str, list]]:
     conn.row_factory = sqlite3.Row
     try:
         return {kind: {r["stable_id"]: [
-            str(r[label] or ""), hashlib.sha256(json.dumps(list(r), default=str).encode()).hexdigest()[:16]]
-            for r in conn.execute(f"SELECT * FROM {table}")} for kind, (table, label) in _ITEMS.items()}
+            str(r["_label"] or ""), _row_hash(r)]
+            for r in _with_label(conn, table, label)} for kind, (table, label) in _ITEMS.items()}
     finally:
         conn.close()
 

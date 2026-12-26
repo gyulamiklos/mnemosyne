@@ -467,6 +467,9 @@ export const api = {
       fetchJson<ImageItem>(`${BASE}/images/${id}`),
     persons: (id: number) =>
       fetchJson<ImagePerson[]>(`${BASE}/images/${id}/persons`),
+    /** Null: the date of the file is back. */
+    setDate: (ids: number[], date: string | null) =>
+      post<{ ok: boolean; count: number; given_date: string | null }>(`${BASE}/images/given-date`, { image_ids: ids, date }),
     withEvents: () =>
       fetchJson<number[]>(`${BASE}/images/with-events`),
     togglePrivacy: (id: number, isPrivate: boolean) =>

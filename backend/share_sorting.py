@@ -8,7 +8,7 @@ grouping are in `docs/specs/2026-12-26-share-profiles.md` under *Sorting thousan
 from collections import Counter
 from typing import Any, Callable, Iterable
 
-from . import share_decide
+from . import photo_date, share_decide
 from .share_decide import GO, SIGNALS, STAY, WAIT, Data, Decided
 
 MOST_GROUPS = 60        # more than this nobody goes through in one sitting
@@ -18,9 +18,8 @@ COVER = 12
 
 def _day(row: dict) -> str:
     """`2019-07-08`, `1931` for a year alone, or nothing."""
-    for column in ("date", "exif_date"):
-        if row.get(column):
-            return str(row[column])[:10]
+    if date := photo_date.day(row) if "exif_date" in row else row.get("date"):
+        return str(date)[:10]
     return str(row["year"]) if row.get("year") else ""
 
 

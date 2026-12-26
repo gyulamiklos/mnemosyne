@@ -3,7 +3,7 @@
  * face, also those whose name nobody knows, and what is written about it. An editor changes all of
  * it here; a viewer sends what they know. See `photo` in abilities.tsx.
  */
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useAbilities } from '../../abilities'
@@ -14,11 +14,11 @@ import { OnPhotoContext } from '../../components/PhotoViewer'
 import TextDocumentEditor from '../../components/TextDocumentEditor'
 import { useT } from '../../SettingsContext'
 import type { ImageItem } from '../../types'
-import { Button, Icon, IconButton, Input } from '../../ui'
+import { Button, Icon, IconButton } from '../../ui'
 import { faceUrl, photoCalls } from '../api'
 import { useMe, useSentFaces } from '../data'
 import { useGive } from '../Give'
-import { PersonRow, Portrait, useDate, useWhen } from '../people'
+import { PersonRow, Portrait, useWhen } from '../people'
 import { boxOf, Marker, placeOf, type Mark } from '../Photo'
 import { href, navigate, openOver } from '../route'
 import { Problem } from '../states'
@@ -43,29 +43,7 @@ function useDoing() {
   }
 }
 
-export function Day({ img }: { img: ImageItem }) {
-  const t = useT(), date = useDate(), can = useAbilities(), one = useOne(img.id).data, { busy, run } = useDoing()
-  const day = (one ? one.photo.date : img.exif_date)?.slice(0, 10) ?? null, [written, write] = useState<string | null>(null)
-  useEffect(() => write(null), [img.id])
-  async function save(e: FormEvent) {
-    e.preventDefault()
-    if ((written || null) === day || await run(photoCalls.date(img.id, written || null))) write(null)
-  }
-  if (written != null) return (
-    <form onSubmit={save} className="space-y-2">
-      <label className="block text-sm font-semibold">{t('hub.desk.day')}
-        <Input type="date" autoFocus min="1800-01-01" max="2100-12-31" value={written} onChange={e => write(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); write(null) } }} className="mt-1 font-normal" /></label>
-      <p className="text-sm text-soft">{t('hub.desk.dayHint')}</p>
-      <div className="flex gap-2"><Button variant="primary" type="submit" busy={busy}>{t('docs.save')}</Button><Button onClick={() => write(null)}>{t('docs.cancel')}</Button></div>
-    </form>
-  )
-  return (
-    <div className="flex items-start gap-2">
-      <h2 className="min-w-0 flex-1 text-xl font-semibold leading-tight">{date(day) ?? t('images.noDate')}</h2>
-      {can.edit && <IconButton icon="edit" label={t('hub.desk.day')} onClick={() => write(day ?? '')} />}
-    </div>
-  )
-}
+export { PhotoDate as Day } from '../../components/PhotoDate'
 
 export function Known({ img }: { img: ImageItem }) {
   const t = useT(), when = useWhen(), can = useAbilities(), viewer = useMe().role === 'viewer', one = useOne(img.id), over = useContext(OnPhotoContext), { busy, run } = useDoing()

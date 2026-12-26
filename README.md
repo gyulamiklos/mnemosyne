@@ -104,6 +104,7 @@ From here you can also attach documents, write notes with citations, and find th
 - See which people appear in each photo
 - Filter photos by person — useful for "show me all photos with Grandma"
 - See which photos the app has **not scanned yet** for faces, and scan them with one button
+- **Give an old photo its date** with the pencil beside it, or many at once by ticking them: a day, a month, a year or a decade (*1950s*). It counts instead of the date in the file, which for a scanned print is the day of scanning
 
 ### Family tree
 - An interactive tree you can zoom and pan
@@ -290,7 +291,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Backend | FastAPI, ~160 REST endpoints in one module (`backend/main.py`), SQLAlchemy over SQLite |
 | Frontend | React 19 + TypeScript + Vite, Tailwind v4, react-query; one large component per tab in `frontend/src/components/` |
 | Data | one project directory per family archive: `projects/<id>/` with its own DB, documents and `project.json` |
-| Schema | version stamped in the DB, idempotent migrations at startup (currently v25) |
+| Schema | version stamped in the DB, idempotent migrations at startup (currently v26) |
 | Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the app window ([The app window](#the-app-window)). It records that port in `.mnemosyne-instance.json` in the app folder, and a second launch that finds it answering (`/api/update/status`) asks it for a window (`POST /api/app/window`), or opens a tab, and exits before importing `backend.main`. On Linux it also restores the system `LD_LIBRARY_PATH` before starting the browser, which otherwise loads the bundle's GLib and dies. The header's power button calls `POST /api/app/quit`, which raises SIGINT so uvicorn shuts down normally and the instance file is removed, with a daemon `os._exit` timer as the backstop |
 | CI | `.github/workflows/build.yml` — every pull request is built for Windows, macOS and Linux, with the bundles kept as artifacts on its run for testing; a push to `main` (a merged PR) builds again and publishes them as a release |
 | Tests | none; changes are verified by exercising the real endpoint or screen |
@@ -337,6 +338,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | The AI assistant — tools, prompt, providers, models | [AI assistant (implementation detail)](#ai-assistant-implementation-detail) | `backend/ai/`, `AssistantPanel.tsx`, `AssistantSetup.tsx` |
 | Reading scanned documents, triaging a folder of records | [Reading scanned documents](#reading-scanned-documents) | `ai/doc_reader.py`, `transcriber.py`, `ScanReadModal.tsx`, transcript endpoints in `main.py` |
 | Connections between people from shared photos | [Connections graph](#connections-graph) | `ConnectionsTab.tsx`, `graphLayout.ts`, connection endpoints in `main.py` |
+| When a photo was taken, a date given by hand | [The date of a photo](#the-date-of-a-photo) | `backend/photo_date.py`, `frontend/src/photoDate.ts`, `components/PhotoDate.tsx`, `tests/test_photo_date.py` |
 | Place names, autocomplete, the place hierarchy | [Places](#places) | `backend/places.py`, `components/PlaceInput.tsx`, `frontend/src/placeKey.ts` |
 | A field that should offer what was typed before | [Suggesting what the project already uses](#suggesting-what-the-project-already-uses) | `backend/field_values.py`, `components/SuggestInput.tsx`, `components/VocabInput.tsx` |
 | Global search, or the relationship finder | [Global Search](#global-search), [Relationship Path Finder](#relationship-path-finder) | `SearchPalette.tsx`, `RelationPathModal.tsx`, `kinshipLayout.ts` |
@@ -366,6 +368,15 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 - Resumable scanning — picks up where it left off after interruption
 - `scan_status = 'pending'` is shown as *Not scanned yet*. A photo waits like that after a scan that was stopped, after its file has changed, or when a duplicate is kept as a photo of its own. The button in that filter (`POST /api/scan/pending`) scans what waits without walking a folder. Files that are not there are left waiting and counted (`not_found`), because an *Error* would stay on them
 - EXIF metadata extraction (date, camera, resolution)
+
+### The date of a photo
+A photo has two dates. `images.exif_date` is what the file says and is read again by every scan; `images.given_date` is what somebody wrote, as text: `1950-03-04`, `1950-03`, `1950` or `1950s`. The one given by hand wins everywhere, the scanner never touches it, and removing it brings the date of the file back. `backend/photo_date.py` is the only place that knows this.
+
+- **As texts the two sort together**, so a query orders by `Image.date` (`COALESCE(given_date, exif_date)`) and a list by `photo_date.order`, without turning a year into a day. A year comes before the days in it and a decade after its first year.
+- **A decade means ten years** (`photo_date.years`): the assistant's year filter, the years of a face group and the period of a share profile each take a photo of the *1950s* for any of them. In a share profile that is the safe way round: it stays at home if one of the ten does.
+- **`POST /api/images/given-date`** writes one or many; the hub answers with the same handler. The answers of the app carry `date` (the one that counts), `given_date` and `exif_date`. The names of the sorts, `exif_date_desc` and `exif_date_asc`, are older than this and mean `date`.
+- **A merge fills it in** on a photo that is here already only if it is the same file (`content_hash`) and has none here; the undo takes it out again.
+- **The burst signal** of a share profile looks at the time of day, so a photo dated by hand is never part of a burst.
 
 ### Gallery maintenance
 Photos can disappear from disk without the app knowing — moved, deleted in the OS, a drive unmounted, or the project opened on another machine. The app **marks** such an image (`images.missing_since`) and never deletes it on its own: an absent file is far more often a drive that is not plugged in than a deleted photo, and a delete takes the faces, their named clusters and person links with it. An earlier version did delete here, and a project opened where its photo folders did not exist lost the face work for every photo outside the project. The mark clears itself when the file is back; removing a missing image is the user's decision, through the normal delete path.
@@ -400,7 +411,7 @@ A scan attaches new images to the deepest reachable root containing the scanned 
 - Rename, merge, and delete clusters
 - Assign unknown faces to existing or new clusters (with similarity suggestions)
 - Link a cluster to a genealogy person (1 person : 1 cluster)
-- Preview of the 4 most recent photos per cluster (sorted by EXIF date)
+- Preview of the 4 most recent photos per cluster (sorted by date)
 - Batch-delete clusters; empty clusters removed automatically after re-clustering (linked person preserved)
 - Export selected clusters to a ZIP archive
 
@@ -1505,6 +1516,7 @@ mnemosyne/
 │   ├── clusterer.py         # DBSCAN + centroid-based clustering
 │   ├── database.py          # SQLite schema, SQLAlchemy models, startup migrations
 │   ├── schemas.py           # Pydantic request/response models
+│   ├── photo_date.py        # Which of a photo's two dates counts
 │   ├── project_files.py     # A file's address holds for one project only
 │   ├── open_project.py      # Which project a call is about, when the hub makes it
 │   ├── project_manager.py   # Multi-project management
@@ -1711,6 +1723,7 @@ Each project has its own directory (`projects/<id>/`) with its own SQLite databa
 | v22→v23 | `hub_publications`, `hub_submissions` tables; see [The app's side](#the-apps-side) |
 | v23→v24 | `hub_pulls`, `hub_links` tables; see [Pulling somebody else's branch](#pulling-somebody-elses-branch) |
 | v24→v25 | `share_decisions` table. The record numbers in the rules of share profiles move into it (`_share_records_to_decisions`), guarded on the data: rules that name no record are left alone; see [One place that decides](#one-place-that-decides) |
+| v25→v26 | `images.given_date`, the date of a photo written by hand; see [The date of a photo](#the-date-of-a-photo) |
 
 `Base.metadata.create_all()` runs before the migration block, so new *tables* appear on their own; a new *column* on an existing table still needs an explicit `ALTER TABLE` in the version block.
 
@@ -2030,7 +2043,9 @@ HUB_DATA_DIR=<existing folder> python3 -m hub.admin administrator "Name" # the f
 
 ### The package
 
-A ZIP, format 1. `hub/package_format.py` defines it for both sides, uses the standard library only, and is the one module of the hub that the desktop app imports.
+A ZIP, format 1 or 2. `hub/package_format.py` defines it for both sides, uses the standard library and `backend/photo_date.py` only, and is the one module of the hub that the desktop app imports.
+
+Format 2 has one column more, `images.given_date`. It is written only when a photo that travels has a date given by hand (`format_of`), so a hub or an app from before still takes every other package; this one it refuses, with the number of the format in its answer. `read_rows` gives the column in both, empty for format 1, and the digest of a package of format 1 is what it always was.
 
 | Entry | Content |
 |---|---|
@@ -2152,7 +2167,7 @@ An administrator decides about submitted drafts (`hub/review.py`) and about what
 - **A contribution becomes what the app's inbox would make of it**: `_Acceptance` in `backend/main.py` does both. An accepted photo is drawn anew like an upload and its original deleted. A refused one keeps its file and can be reopened.
 - **What is sent for the hub's own tree is decided here and nowhere else.** `is_reviewed_here` answers the app's inbox with an empty list and `reviewed_here`, because the app would take the original away and what it accepts would only be in the project at home. For any other branch the inbox works as before.
 - **A photo comes with a proposal of its place.** The event is that of the guests' link (`event_links.event`, a stable id). The day is the camera's own (`submissions.taken`); a photo without one gets the day of the event, if that is a whole day and the administrator leaves it so. A photo that is in the tree already keeps its day.
-- **A corrected day of a photo changes the photo** if it is a whole day; a year alone becomes a text beside it, because `images.exif_date` cannot say how exactly a day is known.
+- **A corrected date of a photo changes the photo** (`images.given_date`) if it is a day, a month, a year or a decade; anything else ("the summer after the war") becomes a text beside it. The app's own inbox, for a branch without a tree of the hub's own, still keeps every such correction as a text.
 - **Alike** (`hub/alike.py`) means the same content, or a fingerprint of 56 bytes that is near: which of two neighbouring spots is brighter, and 16 colours. It is compared with the first of a group and not from one to the next, or a whole evening would be one group. A fingerprint is made once for each file (`looks`), at most two seconds in one request, so the page asks again until `left` is 0. Until then nothing can be accepted "with the rest", and what is alike never is.
 
 ### Accounts and roles
@@ -2495,6 +2510,7 @@ Produces a ZIP with `family.ged` (GEDCOM 5.5.1, UTF-8, CRLF) and a `media/` fold
 Each entry below is **trigger → the files that must change together**. They exist because these changes have parts in several places at once, and a change that edits only one part compiles, runs, and is wrong. Read the entries matching your change before you start, and again before you call it done.
 
 - **Anything that sets `images.path` on an existing row** → do it through `library_roots.py` (`refresh_paths`), and give a new row a `root_id` and `rel_path` (or leave both NULL for `assign_unrooted` to fill in on the next activation). `path` is a cache of root location + `rel_path`; a second writer makes the two disagree, and the next activation silently overwrites it — see *Library roots*
+- **Anything that shows, sorts or filters photos by date** → `Image.date` in a query, `photo_date.text` / `day` / `years` / `order` for a row, `img.date` through `formatPartialDate()` on a page; never `exif_date` alone. A database from before the column (an archive, a package) goes through `photo_date.sql(conn)`. Another form of the text → `photo_date.read`, `readPhotoDate` in `photoDate.ts`, `formatPartialDate`, and `tests/test_photo_date.py`
 - **New content toggle (ZIP)** → add row to *ZIP export* content table; update `build_export_db` in `export_utils.py`, endpoint in `main.py`, `api.ts`, `ExportModal.tsx`, and all three callers
 - **New content toggle (GEDCOM)** → update *GEDCOM export*; update `build_gedcom_zip` in `gedcom_export.py` and endpoint in `main.py`
 - **A new endpoint that sends a file or a picture** → its address goes through `fileAddress` in `api.ts`, never a string in a component; the server side needs nothing. Add its path to `FILES` in `tests/test_project_files.py`. **State in `App.tsx` or `Shell.tsx` that holds an id** → clear it where the others are cleared when `project` changes. Then run `node scripts/project_files.mjs` — see *Switching projects*
@@ -2572,7 +2588,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **New kind of material a share profile can hold back** → add it to `CONTENT_KINDS` in `backend/share_filter.py` (which `EXCLUDABLE_KINDS` extends), write its `_strip_*` helper in `export_utils.py` and register it in `_STRIP_HANDLERS`, add it to `CONTENT_KINDS` in `shareRules.ts` and to `ShareContentKind` in `types.ts`, give it a `share.content.<kind>` label in **both** dictionaries, and ask `people.bearers()` for that kind in `share_decide.py`. A kind added to the rule vocabulary but not to `_STRIP_HANDLERS` is accepted by the editor, shown in the preview, and then silently ignored by the export — the worst of the three outcomes, because the user is told it worked
 - **New column on `persons` that is biographical rather than structural** → add it to `_REDACTED_COLUMNS` in `export_utils.py`. A column missed there survives redaction, which is the one place in this feature where a mistake sends a living person's details to somebody who was told they would not get them
 - **New table or column that points at a person, document or source** → `backend/privacy.py` (`held_back()`, and `_SOURCE_REFS` if it cites sources), the matching delete in `strip_private` / `_delete_persons` / `_delete_documents` in `export_utils.py`, and `_criteria` in `ai/private_view.py`. Put a `MARKER` text in `tests/sample_family.py`, or the tests cannot see it leak
-- **New column or table relatives should see on the hub** → `_LAYOUT` in `hub/package_format.py` (what is not listed never leaves), a higher `FORMAT` there if a hub is already in use, the named field in `hub/tree.py`, and the package table in *Family hub*. A text column that can hold a path needs cleaning in `hub_package.py`
+- **New column or table relatives should see on the hub** → `_LAYOUT` in `hub/package_format.py` (what is not listed never leaves), a new number in `FORMATS` and `SINCE_…` there if a hub is already in use, as `given_date` has it, the named field in `hub/tree.py`, and the package table in *Family hub*. A text column that can hold a path needs cleaning in `hub_package.py`
 - **New screen or text on the page for relatives** → its place in `frontend/src/hub/places.ts` and `App.tsx`, its URL in `hub/api.ts`, `hub.*` keys in both dictionaries, a step in `scripts/hub.mjs` and in `scripts/hub_fits.mjs`, and a look at 390 px. Its text has one of the four sizes in `hub.css` (`DESIGN.md`, *Typography*); a changed one stands in `scripts/text_scale.mjs` and `hub/static/hub.css` as well. A new kind of resource (a font, a frame, another host) also needs the CSP in `hub/app.py`
 - **Buttons beside each other on the hub** → `className="buttons"` (`frontend/src/hub/pieces.css`), never a bare `flex gap-2`: the shared buttons do not break their words, so a longer language pushes the last one off the screen. A text that shows only its beginning gets `data-excerpt`, and the rest of it has to be one tap away
 - **A changed answer in `hub/home.py`** → `frontend/src/hub/types.ts` and `tests/test_hub_home.py`; in `hub/people.py` → `types.ts`, `tests/test_hub_people.py`; in `hub/gallery.py` → `types.ts`, `tests/test_hub_gallery.py`, `scripts/hub_photos.mjs`

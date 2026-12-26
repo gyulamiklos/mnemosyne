@@ -30,11 +30,11 @@ from hub import package_format as fmt
 from . import export_utils, hub_package, hub_pull, merge_import, open_project, privacy, pull_compare, share_contents
 from .hub_client import Hub, HubError, Live
 from .pull_compare import KINDS, SET_FIELD, Version
+from .pull_compare import PHOTO_DATES
 from .tree_compare import LINK, verdict
 
 COPY_DIR = "hub-copies"
 COPIES = 5
-PHOTO_DATE = "exif_date"
 PHOTOS = "photos"                                   # of an event: what was added there
 PEOPLE_HERE, PHOTOS_HERE = "people_here", "photos_here"     # what was added here
 ADDED = (SET_FIELD, PHOTOS, PEOPLE_HERE, PHOTOS_HERE)
@@ -234,7 +234,7 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
             def add(name: str, was, ours, other, conflict: bool | None) -> None:
                 changes.append({"field": name, "base": was, "mine": ours, "theirs": other, "conflict": bool(conflict),
                                 "side": "mine" if conflict is None else "both" if conflict else "theirs"})
-            plain = [f for f in pull_compare.FIELDS[kind] if f != SET_FIELD] + ([PHOTO_DATE] if kind == "images" else [])
+            plain = [f for f in pull_compare.FIELDS[kind] if f != SET_FIELD] + (list(PHOTO_DATES) if kind == "images" else [])
             for f in plain:
                 was, ours, other = (before or {}).get(f), mine.get(f), theirs.get(f)
                 if f not in listed and ours != other:
@@ -611,11 +611,12 @@ def _photo_details(db: sqlite3.Connection, here, chosen: dict, rollback: dict) -
             for c in here.rows[kind].get(sid, {}).get("changes", ()):
                 if name in names and c["field"] == name:
                     yield sid, c
-    for sid, change in offered("images", PHOTO_DATE):
-        if number := local.get(sid):
-            (old,) = db.execute("SELECT exif_date FROM images WHERE id = ?", (number,)).fetchone()
-            rollback["updated_rows"].append({"table": "images", "id": number, "before": {"exif_date": old}})
-            db.execute("UPDATE images SET exif_date = ? WHERE id = ?", (change["theirs"], number))
+    for column in PHOTO_DATES:
+        for sid, change in offered("images", column):
+            if number := local.get(sid):
+                (old,) = db.execute(f"SELECT {column} FROM images WHERE id = ?", (number,)).fetchone()
+                rollback["updated_rows"].append({"table": "images", "id": number, "before": {column: old}})
+                db.execute(f"UPDATE images SET {column} = ? WHERE id = ?", (change["theirs"], number))
     events = here.ids("events")
     for sid, change in offered("events", PHOTOS):
         event = rollback["remaps"]["events"].get(events[sid])

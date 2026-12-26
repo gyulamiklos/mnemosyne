@@ -4,6 +4,7 @@ from sklearn.cluster import DBSCAN
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
+from . import photo_date
 from .database import Face, Cluster, Person, PersonSubcluster
 
 # Minimum number of faces a sub-cluster must contain to be used as a
@@ -63,7 +64,7 @@ def recompute_person_subclusters(person_id: int, db: Session) -> None:
             centroid /= norm
 
         sub_faces = [faces[i] for i in range(len(faces)) if mask[i]]
-        years = [f.image.exif_date.year for f in sub_faces if f.image and f.image.exif_date]
+        years = [y for f in sub_faces if f.image for y in photo_date.years(f.image.date)]
         year_min = min(years) if years else None
         year_max = max(years) if years else None
 

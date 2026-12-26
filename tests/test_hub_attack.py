@@ -315,9 +315,10 @@ class Packages(Attacker, UploadCase):
             for statement in statements:
                 db.execute(*statement)
             db.commit()
-            rows = fmt.read_rows(db)
+            rows, number = fmt.read_rows(db), fmt.stored_format(db)
         entries |= {"project.db": path.read_bytes()} | (files or {})
         manifest = json.loads(entries["package.json"])
+        manifest["format"] = number
         manifest["digest"] = fmt.digest(manifest, rows, {n: hashlib.sha256(b).hexdigest() for n, b in entries.items()
                                                          if n not in ("package.json", "project.db")})
         return self.zipped(entries | {"package.json": json.dumps(manifest).encode()})
@@ -350,6 +351,7 @@ class Packages(Attacker, UploadCase):
                 ("hidden_auto_events", [("UPDATE persons SET hidden_auto_events = '[1, {}]'",)], {}),
                 ("hidden_auto_events", [("UPDATE persons SET hidden_auto_events = ?", ("[" * 20_000,))], {}),
                 ("sort_order", [(note, ("abc",))], {}), ("cannot be read", [("UPDATE images SET exif_date = 'garbage'",)], {}),
+                ("unusable date", [("ALTER TABLE images ADD COLUMN given_date",), ("UPDATE images SET given_date = 'garbage'",)], {}),
                 ("stable_id", [("UPDATE persons SET stable_id = '../../x' WHERE id = 1",)], {}),
                 ("placeholder", [("UPDATE persons SET is_placeholder = 1",)], {}),
                 ("unexpected trigger", [("CREATE TRIGGER t AFTER INSERT ON persons BEGIN SELECT 1; END",)], {}),

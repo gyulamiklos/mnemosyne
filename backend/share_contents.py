@@ -15,6 +15,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from . import photo_date
 from .privacy import neutralise_mentions, placeholder_ids
 
 # Columns that are no prose, or that hold the name of somebody who does travel.
@@ -66,7 +67,7 @@ def describe(source_db: Path, export_db: Path) -> dict[str, Any]:
         original = {r["id"]: r["path"] for r in src.execute("SELECT id, path FROM images")}
         photos = [
             {**r, "filename": re.split(r"[\\/]", original[r["id"]])[-1]}
-            for r in rows("SELECT id, exif_date FROM images ORDER BY id")
+            for r in rows(f"SELECT id, {photo_date.sql(out)} AS date FROM images ORDER BY id")
         ]
         documents = rows(
             "SELECT id, title, filename, doc_type, year, person_id FROM documents ORDER BY id")

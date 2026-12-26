@@ -25,7 +25,7 @@ const writes = (s: Sent) => s.kind === 'correction' && s.about_person && s.paylo
 /** Somebody knows the whole day of a photo: it is written into the photo. A year alone becomes a text beside it. */
 const days = (s: Sent) => s.kind === 'correction' && s.about_photo && s.payload.field === 'date' && !!s.suggested_value
 /** What goes along with accepting it just so. */
-const along = (s: Sent): Partial<SentVerdict> => days(s) ? { date: `${s.suggested_value}T00:00:00` } : {}
+const along = (s: Sent): Partial<SentVerdict> => days(s) ? { date: s.suggested_value! } : {}
 /** What it is about is gone, so it can only be refused. */
 const lost = (s: Sent) => s.kind === 'identify' ? s.face_id == null : s.about_person ? s.person_id == null : s.about_photo ? s.image_id == null : s.kind === 'photo' && !s.file?.saved
 /** Accepted just so, without a question. */

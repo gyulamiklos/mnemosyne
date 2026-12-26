@@ -8,6 +8,7 @@ how long it is and where a year begins; the pictures are fetched as somebody com
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend import photo_date
 from backend.database import Cluster, Document, DocumentImage, Event, EventImage, EventPerson, Face, Image, Person
 
 from . import drafts, home
@@ -16,7 +17,7 @@ SHOWN_OF_EVENT = 3      # photos of an event on the timeline
 
 
 def _day(photo: Image) -> str | None:
-    return photo.exif_date.date().isoformat() if photo.exif_date else None
+    return photo_date.day(photo)
 
 
 def dated(db: Session, photos: list[Image]) -> list[dict]:
@@ -27,7 +28,7 @@ def dated(db: Session, photos: list[Image]) -> list[dict]:
 def photos(tree: drafts.Access) -> dict:
     """The newest first, those without a day last."""
     with tree.reading() as db:
-        rows = db.scalars(select(Image).order_by(Image.exif_date.is_(None), Image.exif_date.desc(), Image.id.desc())).all()
+        rows = db.scalars(select(Image).order_by(Image.date.is_(None), Image.date.desc(), Image.id.desc())).all()
         return {"tree": tree.tree_id, "photos": dated(db, rows)}
 
 

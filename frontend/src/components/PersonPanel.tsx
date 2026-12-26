@@ -30,10 +30,6 @@ const PHOTOS_CAP = 6
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-function fmtDate(iso: string, locale: string) {
-  return new Date(iso).toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' })
-}
-
 function formatDate(date: string | null | undefined, fallbackYear: number | null | undefined, locale: string): string | null {
   if (date) return formatPartialDate(date, locale)
   return fallbackYear != null ? String(fallbackYear) : null
@@ -211,7 +207,7 @@ function PhotoGallery({ images, onOpen }: { images: ImageItem[]; onOpen: (i: num
   const look = useArrangement(), { files } = useAbilities()
   const sheet = useMemo(() => images.map(img => {
     const { width, height } = parseMeta(img.meta_json)
-    return { id: img.id, ratio: width && height ? width / height : undefined, label: [img.exif_date && fmtDate(img.exif_date, dateLocale), files && img.filename].filter(Boolean).join(', ') || t('images.noDate') }
+    return { id: img.id, ratio: width && height ? width / height : undefined, label: [img.date && formatPartialDate(img.date, dateLocale, 'short'), files && img.filename].filter(Boolean).join(', ') || t('images.noDate') }
   }), [images, dateLocale, files, t])
   return <PhotoGrid label={t('person.photosSection')} photos={sheet} rowHeight={look === 'album' ? 112 : look === 'branches' ? 92 : 104} onOpen={onOpen} />
 }

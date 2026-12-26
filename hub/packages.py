@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import threading
 import zipfile
+from contextlib import closing
 from pathlib import Path
 from typing import Iterator
 
@@ -107,7 +108,9 @@ class _Outbox(io.RawIOBase):
 def archive(folder: Path, version: sqlite3.Row) -> Iterator[bytes]:
     """The package as a ZIP, a piece at a time. If a new publication removes the folder
     meanwhile, the answer breaks off and the app asks again."""
-    manifest = {"format": fmt.FORMAT, "branch_id": version["branch_id"], "title": version["title"],
+    with closing(sqlite3.connect(f"{(folder / fmt.DATABASE).resolve().as_uri()}?mode=ro&immutable=1", uri=True)) as conn:
+        number = fmt.stored_format(conn)
+    manifest = {"format": number, "branch_id": version["branch_id"], "title": version["title"],
                 "counts": json.loads(version["counts"]), "digest": version["digest"],
                 "published_at": version["published_at"]}
     out = _Outbox()

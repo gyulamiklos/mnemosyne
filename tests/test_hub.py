@@ -460,11 +460,11 @@ class Program(unittest.TestCase):
             self.assertEqual(schema(), first)
 
     def test_only_one_module_loads_the_app(self):
-        """The schema and the comparison of two trees may be used anywhere, they open nothing. The
+        """The schema, the date of a photo and the comparison of two trees may be used anywhere, they open nothing. The
         handlers open a project when they are imported, so only hub/desktop.py loads them, and only
         when it is told where."""
-        harmless = {"backend.database", "backend.open_project", "backend.privacy", "backend.pull_compare", "backend.tree_apply",
-                    "backend.tree_compare"}
+        harmless = {"backend.database", "backend.open_project", "backend.photo_date", "backend.privacy", "backend.pull_compare",
+                    "backend.tree_apply", "backend.tree_compare"}
         files = list((ROOT / "hub").rglob("*.py"))
         self.assertTrue(files)
         for file in files:

@@ -87,7 +87,8 @@ ENTRIES = (
 
     # What an editor writes goes into their draft, what an administrator writes is live at once.
     # Only what `backend/tree_compare.py` can compare is here: nothing else could be reviewed.
-    # Faces, the date of a photo and new files have routes of the hub's own, in app.py.
+    Entry("POST", "/api/images/given-date", "date_images", EDITORS),
+    # Faces, the date of one photo and new files have routes of the hub's own, in app.py.
     Entry("GET", "/api/places", "list_places", EDITORS),
     Entry("GET", "/api/field-values", "list_field_values", EDITORS),
     Entry("POST", "/api/persons", "create_person", EDITORS),

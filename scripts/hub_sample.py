@@ -246,15 +246,25 @@ def hostile(data: Path, address: str, viewer: str, guest: str) -> None:
     editor("/api/draft/submit", {"message": HOSTILE})
 
 
+def is_current(database: Path) -> bool:
+    """Whether a kept project has every column of today. One the app has not opened since has not."""
+    from backend.database import Base
+    if not database.is_file():
+        return False
+    with closing(sqlite3.connect(database)) as conn:
+        return all({c.name for c in t.columns} <= {r[1] for r in conn.execute(f"PRAGMA table_info({t.name})")}
+                   for t in Base.metadata.sorted_tables)
+
+
 def fill(folder: Path, data: Path, address: str, total: int | None = None) -> dict:
     import sample_archive
     from backend import hub_package
     made = run(data, "create", sample_archive.TITLE)
     branch, key = (re.search(rf"^{what}: +(\S+)$", made, re.M)[1] for what in ("Branch", "Publisher key"))
     run(data, "administrator", ADMIN, said=PASSWORD + "\n")
-    # Drawing the pictures takes a minute, so the ones scripts/try-looks.sh keeps are used if there are any.
+    # Drawing the pictures takes a minute, so the ones scripts/try-looks.sh keeps are used if there are any of today's.
     kept = Path(os.environ.get("MNEMOSYNE_TRY_DIR") or Path.home() / ".cache" / "mnemosyne-try") / "sample" / "projects" / sample_archive.PROJECT_ID
-    project = kept if (kept / "photo_organizer.db").is_file() else sample_archive.build(folder / "app")
+    project = kept if is_current(kept / "photo_organizer.db") else sample_archive.build(folder / "app")
     if total:
         project = enlarge(project, folder, total)
     package = folder / "package.zip"

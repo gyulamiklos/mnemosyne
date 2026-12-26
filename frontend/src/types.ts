@@ -31,7 +31,7 @@ export interface DuplicateImageInfo {
   hamming_distance: number | null
   width: number | null
   height: number | null
-  exif_date: string | null
+  date: string | null
 }
 
 export interface DuplicateGroup {
@@ -70,7 +70,7 @@ export interface FaceInfo {
   image_path: string
   bbox: number[]
   det_score: number
-  exif_date?: string | null
+  date?: string | null
   dismissed?: boolean
 }
 
@@ -110,6 +110,10 @@ export interface ImageItem {
   scan_status: 'pending' | 'done' | 'no_face' | 'error'
   error_msg: string | null
   scanned_at: string | null
+  /** The date that counts: the one given by hand, or that of the file. */
+  date: string | null
+  /** `1950s`, `1950`, `1950-03` or `1950-03-04`, written by hand. */
+  given_date: string | null
   exif_date: string | null
   meta_json: string | null
   face_count: number
@@ -1149,7 +1153,7 @@ export interface ShareNameInText {
 export interface ShareContents extends ShareSummary {
   counts: ShareCounts
   people: (Pick<PersonFull, 'id' | 'name' | 'nickname' | 'is_placeholder'> & { redacted: boolean })[]
-  photos: { id: number; exif_date: string | null; filename: string }[]
+  photos: { id: number; date: string | null; filename: string }[]
   documents: { id: number; title: string | null; filename: string; year: number | null; person_id: number | null }[]
   events: { id: number; title: string | null; date: string | null; year: number | null }[]
   notes: { id: number; person_id: number; title: string | null }[]

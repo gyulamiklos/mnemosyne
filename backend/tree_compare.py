@@ -109,7 +109,7 @@ TABLES: dict[str, Table] = {
          *_values("marriage_year marriage_place divorce_year divorce_place")),
         left_out=_NUMBER | _PRIVATE),
     "images": Table(
-        (*_values("exif_date"), _ref("duplicate_of", "duplicate_of", "images", SOFT)),
+        (*_values("exif_date given_date"), _ref("duplicate_of", "duplicate_of", "images", SOFT)),
         carried={"path": "names the file, and a picture itself is never edited",
                  "mtime": "of the file", "content_hash": "of the file", "phash": "of the file",
                  "meta_json": "size and camera, read from the file",

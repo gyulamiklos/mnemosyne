@@ -201,6 +201,7 @@ WRITES = {
     "update_person": [(f"/api/persons/{CLARA}", {"occupation": "beekeeper", "hidden_auto_events": ["birth"]})],
     "delete_person": [(f"/api/persons/{LEO}", None)],
     "merge_persons": [(f"/api/persons/{ROSA}/merge-into/{KARLA}", {})],
+    "date_images": [("/api/images/given-date", {"image_ids": [8], "date": "1950s"})],
     "create_relation": [("/api/relations", {"type": "spouse", "person_a_id": EMIL, "person_b_id": FRIDA})],
     "update_relation": [("/api/relations/10", {"divorce_year": 1980})],
     "delete_relation": [("/api/relations/12", None)],
@@ -533,7 +534,8 @@ class Refusals(DraftCase):
                 (f"/api/persons/{CLARA}", "PATCH", {"hidden_auto_events": [1]}), ("/api/persons", "POST", []),
                 (f"/api/persons/{CLARA}", "PATCH", {"birth_year": 10**30}), ("/api/persons", "POST", {}),
                 ("/api/relations", "POST", {"type": "spouse", "person_a_id": [1], "person_b_id": 2}),
-                ("/api/document-types/1", "PATCH", {"sort_order": "x"}), ("/api/images/8", "PATCH", {"date": "1950"}),
+                ("/api/document-types/1", "PATCH", {"sort_order": "x"}), ("/api/images/8", "PATCH", {"date": "1950-13"}),
+                ("/api/images/given-date", "POST", {"image_ids": [8], "date": "about 1950"}),
                 (f"/api/events/{FAIR}/images", "POST", {"image_id": 999}), ("/api/note-citations/1", "PATCH", {"source_id": 999}),
                 (f"/api/sources/{REGISTER}", "PATCH", {"url": "javascript:alert(1)"}),
                 (f"/api/sources/{REGISTER}", "DELETE", None),       # texts cite it

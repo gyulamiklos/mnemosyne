@@ -352,7 +352,7 @@ class Deciding(ReviewCase):
                 (f"/api/sources/{source}", "url", "https://a.example", "https://b.example", "javascript:alert(1)",
                  "https://c.example", "sources.url"),
                 (f"/api/images/{LARGE}", "date", "1950-01-01T00:00:00", "1951-01-01T00:00:00", "about 1950",
-                 "1952-03-04", "images.exif_date")):
+                 "1952", "images.given_date")):
             self.ok(path, "PATCH", {field: mine})
             self.ok(path, "PATCH", {field: theirs}, self.ada)
             conflict = self.ok("/api/draft/conflicts")[0]["id"]
@@ -642,7 +642,7 @@ class Contributions(ReviewCase):
         self.assertEqual(self.verdict((items[0], "accept", {"event_id": FAIR}), (items[1], "accept", {"date": "1950-06-01T00:00:00"}),
                                       (items[2], "refuse", {}))[0], 200)
         fair = next(e for e in self.ok("/api/events", cookie=self.cookie) if e["id"] == FAIR)
-        new = self.rows(self.live_id(), "SELECT id, exif_date FROM images ORDER BY id DESC LIMIT 2")[::-1]
+        new = self.rows(self.live_id(), "SELECT id, COALESCE(given_date, exif_date) FROM images ORDER BY id DESC LIMIT 2")[::-1]
         self.assertEqual([date[:10] for _, date in new], ["1999-08-07", "1950-06-01"], "of the camera, and as chosen")
         self.assertEqual([number in [i["image_id"] for i in fair["images"]] for number, _ in new], [True, False])
         stored = b"".join((self.data / "files" / f).read_bytes() for f in self.files())

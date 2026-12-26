@@ -26,10 +26,12 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import (AwareDatetime, BaseModel, ConfigDict, Field, FiniteFloat, NaiveDatetime, StringConstraints,
+from pydantic import (AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints,
                       TypeAdapter, ValidationError)
 from starlette.background import BackgroundTask
 from starlette.datastructures import Headers, MutableHeaders
+
+from backend import photo_date
 
 from . import (access, accounts, alike, allowlist, contributed, database, desktop, drafts, editing, family, gallery, history, home, live,
                media, outgoing, packages, pages, people, review, roles, sight, submissions, uploads)
@@ -534,8 +536,11 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+PhotoDate = Annotated[str | None, AfterValidator(photo_date.read)]      # 1950s, 1950, 1950-03 or 1950-03-04
+
+
 class PhotoDetails(Strict):
-    date: NaiveDatetime | None
+    date: PhotoDate
 
 
 class NewFace(Strict):
@@ -845,7 +850,7 @@ class ContributionVerdict(Seen):
     text: Written | None = None
     value: Written | None = None
     replaces: Written | None = None
-    date: NaiveDatetime | None = None
+    date: PhotoDate = None
     event_id: int | None = None
 
 

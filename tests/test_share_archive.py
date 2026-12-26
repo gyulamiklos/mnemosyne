@@ -548,7 +548,7 @@ class FromBefore(ArchiveCase):
         cls.addClassCleanup(server.__exit__)
 
     def test_the_migration_runs_twice_without_harm(self):
-        self.assertEqual(self.first["schema_version"], [(25,)])
+        self.assertEqual(self.first["schema_version"], [(26,)])
         with closing(sqlite3.connect(self.db)) as db:
             again = db.execute("SELECT profile_id, kind, stable_id, answer, source FROM share_decisions ORDER BY id").fetchall()
         self.assertEqual([r[1:4] + (r[5], r[6]) for r in self.first["share_decisions"]], again)

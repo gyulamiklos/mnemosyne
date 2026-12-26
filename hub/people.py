@@ -9,6 +9,7 @@ import json
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from backend import photo_date
 from backend.database import (Cluster, Document, DocumentFile, DocumentPerson, Event, EventPerson, Face, Image, Person,
                               PersonNote, Relation)
 
@@ -71,8 +72,8 @@ def one(tree: drafts.Access, number: int) -> dict | None:
             return {"tree": tree.tree_id, "person": {"id": number, "is_placeholder": True}, "family": family}
         photos = db.scalars(select(Image).where(Image.id.in_(
             select(Face.image_id).join(Cluster, Cluster.id == Face.cluster_id).where(Cluster.person_id == number, ~Face.dismissed)))
-            .order_by(Image.exif_date.is_(None), Image.exif_date, Image.id)).all()
-        taken = {i.id: i.exif_date.date().isoformat() if i.exif_date else None for i in photos}
+            .order_by(Image.date.is_(None), Image.date, Image.id)).all()
+        taken = {i.id: photo_date.day(i) for i in photos}
         notes = db.scalars(select(PersonNote).where(PersonNote.person_id == number).order_by(PersonNote.sort_order, PersonNote.id))
         events = db.scalars(select(Event).where(Event.id.in_(select(EventPerson.event_id).where(EventPerson.person_id == number)))).all()
         return {

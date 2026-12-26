@@ -4,7 +4,8 @@ import type { ImageItem, ImagePerson, PersonEvent } from '../types'
 import { api } from '../api'
 import { useAbilities, useArrangement } from '../abilities'
 import { useBackdropClose } from '../modalBackdrop'
-import { useDateLocale, useSettings, useT } from '../SettingsContext'
+import { useSettings, useT } from '../SettingsContext'
+import { PhotoDate } from './PhotoDate'
 import { useNameOf } from './PersonSelect'
 import { plainMentions } from '../markdown'
 import { Icon, IconButton } from '../ui'
@@ -163,19 +164,14 @@ export function PhotoFacts({ img, camera, size, persons, onPerson, events = [], 
   children?: ReactNode
 }) {
   const t = useT()
-  const locale = useDateLocale()
   const lines = useLines()
   const nameOf = useNameOf()
   const foot = useContext(FootContext)
   const { files, photo, share: Share } = useAbilities()
-  const taken = img.exif_date ? new Date(img.exif_date) : null
   return (
     <>
       {photo ? <photo.Day img={img} /> : <div>
-        <h2 className="text-xl font-semibold leading-tight">
-          {taken ? taken.toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' }) : t('images.noDate')}
-        </h2>
-        {taken && (files || !img.exif_date!.includes('T00:00:00')) && <p className="mt-0.5 text-sm text-soft tabular-nums">{taken.toLocaleTimeString(locale)}</p>}
+        <PhotoDate img={img} />
         {(children || Share) && <div className="mt-3 flex flex-wrap items-center gap-2">{children}{Share && <Share key={img.id} kind="images" ids={[img.id]} />}</div>}
       </div>}
       {photo ? <photo.Known key={img.id} img={img} /> : lines ? foot && persons.length > 0 && createPortal(

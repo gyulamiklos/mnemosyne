@@ -6,7 +6,6 @@ answers like the handlers of the desktop app do.
 
 import json
 import uuid
-from datetime import datetime
 from pathlib import Path
 
 from PIL import Image as Picture
@@ -28,8 +27,9 @@ def _there(db, kind, number: int):
 
 # --- photos ----------------------------------------------------------------------------
 
-def date_photo(main, db, image_id: int, date: datetime | None) -> dict:
-    _there(db, Image, image_id).exif_date = date
+def date_photo(main, db, image_id: int, date: str | None) -> dict:
+    """Without a date that of the file is back."""
+    _there(db, Image, image_id).given_date = date
     db.commit()
     return main.get_image(image_id, db)
 

@@ -20,10 +20,10 @@ from pathlib import Path
 from typing import Any
 
 from hub import package_format as fmt
-from . import export_utils, gedcom_import, hub_home, merge_import, pull_compare
+from . import export_utils, gedcom_import, hub_home, merge_import, photo_date, pull_compare
 from .hub_client import Branch, HubError, Live
 from .hub_sync import Job, building
-from .pull_compare import KINDS, Version
+from .pull_compare import KINDS, PHOTO_DATES, Version
 
 PULL_DIR = "hub-pulls"
 RESERVE_BYTES = 512 * 2**20
@@ -254,7 +254,7 @@ def _shown(here: Pull, incoming: Version, local: Version, found: dict, last) -> 
                 record.get("person"), record.get("person_a"), record.get("person_b")) if p]
             shown = {"id": row["id"], "status": row["status"], "people": people,
                      "label": _plain(record.get("title")) or record.get("filename") or "", "type": record.get("type"),
-                     "date": record.get("date") or record.get("marriage_year") or record.get("exif_date"),
+                     "date": record.get("date") or record.get("marriage_year") or photo_date.text({f: record.get(f) for f in PHOTO_DATES}),
                      "changes": [{**c, **{k: _plain(c[k]) for k in ("base", "mine", "theirs")}}
                                  for c in row["changes"]]} | {k: row[k] for k in hub_home.SHOWN if k in row}
             for a in shown.get("along", ()):

@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable, Iterator
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from backend import tree_apply, tree_compare as compare
+from backend import photo_date, tree_apply, tree_compare as compare
 from backend.tree_compare import TABLES, Item, Record, Tree
 
 from . import access, history, live, sight, writing
@@ -259,6 +259,8 @@ def check_own_values(items: list[Item], choices: dict[str, Any]) -> dict[str, An
             continue
         if fields[item_id] == "exif_date":
             out[item_id] = {"value": datetime.fromisoformat(value).replace(tzinfo=None).isoformat(" ", "microseconds")}
+        elif fields[item_id] == "given_date":
+            out[item_id] = {"value": photo_date.read(value)}
         elif fields[item_id] in ("type", "bbox_json", "stored_name"):
             raise ValueError("only one of the two")
         elif fields[item_id] == "url" and not live.WEB_ADDRESS.match(value):

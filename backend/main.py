@@ -41,6 +41,7 @@ from . import share_contents as share_contents_reader
 from . import share_items
 from . import share_sorting
 from . import field_values as field_values_mod
+from . import photo_date
 from . import places as places_mod
 from . import transcriber
 from . import hub_client, hub_home, hub_package, hub_pull, hub_sync
@@ -54,7 +55,7 @@ from .schemas import (
     EventCreate, EventUpdate, EventImageAdd, EventPersonAdd,
     BulkDownloadRequest,
     TextDocumentCreate, TextDocumentBody, DocumentImageAdd,
-    DuplicateGroup, DuplicateImageInfo,
+    DuplicateGroup, DuplicateImageInfo, PhotoDates,
     AiSettingsUpdate, WebResearchSettingsUpdate, ChatThreadCreate, ChatThreadUpdate, ChatSendRequest,
     DocumentAiSettingsUpdate, TranscriptBatchCreate, TranscriptBatchStart,
     TranscriptPageUpdate, DocumentTranscribeRequest, TranscriptPageImport, TranscriptBatchAsk,
@@ -109,6 +110,13 @@ def _release_duplicates_of(db: Session, image_ids: list[int]) -> None:
     ).update({"scan_status": "pending"}, synchronize_session=False)
     db.query(DBImage).filter(DBImage.duplicate_of.in_(image_ids)).update(
         {"duplicate_of": None}, synchronize_session=False)
+
+
+def _photo_years_changed(db: Session, image_ids: list[int]) -> None:
+    """The years kept with the face groups of everybody on these photos."""
+    people = {p for found in _persons_on_images(db, image_ids).values() for p in found}
+    for person_id in people:
+        recompute_person_subclusters(person_id, db)
 
 
 def _purge_empty_named_clusters(db: Session) -> None:
@@ -1243,7 +1251,7 @@ def get_duplicate_groups(db: Session = Depends(get_db)):
                 hamming_distance=hamming,
                 width=meta.get("width"),
                 height=meta.get("height"),
-                exif_date=img.exif_date.isoformat() if img.exif_date else None,
+                date=img.date,
             )
 
         orig_info = _info(orig, "original")
@@ -1490,6 +1498,8 @@ def _image_dict(img: DBImage, face_count: int, first_face_id: int | None,
         "scan_status": img.scan_status,
         "error_msg": img.error_msg,
         "scanned_at": img.scanned_at.isoformat() if img.scanned_at else None,
+        "date": img.date,
+        "given_date": img.given_date,
         "exif_date": img.exif_date.isoformat() if img.exif_date else None,
         "meta_json": img.meta_json,
         "face_count": face_count,
@@ -1523,7 +1533,7 @@ def list_images(
     page_size: int = Query(default=50, ge=1, le=200),
     filter: str = Query(default="all"),  # all / done / no_face / error / pending / private / missing
     search: str = Query(default=""),
-    sort: str = Query(default="id_desc"),  # id_desc / exif_date_desc / exif_date_asc / filename_asc
+    sort: str = Query(default="id_desc"),  # id_desc / exif_date_desc / exif_date_asc (by the date that counts, photo_date.py) / filename_asc
     include_person_ids: str = Query(default=""),  # comma-separated — show only images with these persons
     include_mode: str = Query(default="or"),  # or = any person present, and = all persons must be present
     exclude_person_ids: str = Query(default=""),  # comma-separated — hide images with these persons
@@ -1592,9 +1602,9 @@ def list_images(
 
     total = q.count()
     if sort == "exif_date_desc":
-        q = q.order_by(nullslast(DBImage.exif_date.desc()), DBImage.id.desc())
+        q = q.order_by(nullslast(DBImage.date.desc()), DBImage.id.desc())
     elif sort == "exif_date_asc":
-        q = q.order_by(nullslast(DBImage.exif_date.asc()), DBImage.id.asc())
+        q = q.order_by(nullslast(DBImage.date.asc()), DBImage.id.asc())
     elif sort == "filename_asc":
         q = q.order_by(DBImage.path.asc())
     else:
@@ -1753,6 +1763,21 @@ def bulk_delete_images(body: dict, db: Session = Depends(get_db)):
     db.commit()
     _purge_empty_named_clusters(db)
     return {"ok": True, "count": count}
+
+
+@app.post("/api/images/given-date")
+def date_images(body: PhotoDates, db: Session = Depends(get_db)):
+    """Write the date of one photo or of many by hand; without a `date` that of the file is back."""
+    try:
+        date = photo_date.read(body.date)
+    except ValueError as error:
+        raise HTTPException(422, str(error))
+    images = db.query(DBImage).filter(DBImage.id.in_(body.image_ids)).all()
+    for img in images:
+        img.given_date = date
+    db.commit()
+    _photo_years_changed(db, [img.id for img in images])
+    return {"ok": True, "count": len(images), "given_date": date}
 
 
 @app.get("/api/images/{image_id}")
@@ -2341,11 +2366,11 @@ def get_cluster_faces(
     q = db.query(DBFace).filter(DBFace.cluster_id == cluster_id)
     if sort == "exif_date_asc":
         q = q.join(DBImage, DBFace.image_id == DBImage.id).order_by(
-            nullslast(DBImage.exif_date.asc()), DBFace.id.asc()
+            nullslast(DBImage.date.asc()), DBFace.id.asc()
         )
     elif sort == "exif_date_desc":
         q = q.join(DBImage, DBFace.image_id == DBImage.id).order_by(
-            nullslast(DBImage.exif_date.desc()), DBFace.id.desc()
+            nullslast(DBImage.date.desc()), DBFace.id.desc()
         )
     else:
         q = q.order_by(DBFace.id.asc())
@@ -2358,7 +2383,7 @@ def get_cluster_faces(
             "image_path": f.image.path,
             "bbox": json.loads(f.bbox_json),
             "det_score": round(f.det_score, 3),
-            "exif_date": f.image.exif_date.isoformat() if f.image.exif_date else None,
+            "date": f.image.date,
             "dismissed": bool(f.dismissed),
         }
         for f in faces
@@ -2511,12 +2536,12 @@ def fs_list(path: str = ""):
 # ── Persons (family tree) ─────────────────────────────────────────────────────
 
 def _preview_face_ids(cluster_id: int, db: Session, n: int = 4) -> list:
-    """Top-N face IDs from a cluster, ordered by most recent EXIF date (undated last)."""
+    """Top-N face IDs from a cluster, ordered by the most recent date of the photo (undated last)."""
     rows = (
         db.query(DBFace.id)
         .join(DBImage, DBFace.image_id == DBImage.id)
         .filter(DBFace.cluster_id == cluster_id)
-        .order_by(nullslast(DBImage.exif_date.desc()), DBFace.id.desc())
+        .order_by(nullslast(DBImage.date.desc()), DBFace.id.desc())
         .limit(n)
         .all()
     )
@@ -2530,7 +2555,7 @@ def _best_thumb_id(p: "DBPerson", db: Session) -> "int | None":
             db.query(DBFace.id)
             .join(DBImage, DBFace.image_id == DBImage.id)
             .filter(DBFace.cluster_id.in_([c.id for c in p.clusters]))
-            .order_by(nullslast(DBImage.exif_date.desc()), DBFace.id.asc())
+            .order_by(nullslast(DBImage.date.desc()), DBFace.id.asc())
             .first()
         )
         if best:
@@ -5168,22 +5193,6 @@ def _outside_text(text: str | None) -> str:
     return re.sub(r"<(?=[A-Za-z/!?])", "< ", re.sub(r"\]\(", "] (", text or "")).strip()
 
 
-_PARTIAL_DATE_RE = re.compile(r"(\d{4})(?:[\s./-]+(\d{1,2})(?:[\s./-]+(\d{1,2}))?)?[\s.]*")
-
-
-def _partial_date(text: str | None) -> str | None:
-    """`1911. 5. 3.` → `1911-05-03`; None for what is not a year, a month or a day."""
-    m = _PARTIAL_DATE_RE.fullmatch((text or "").strip())
-    if not m:
-        return None
-    year, month, day = (int(x) if x else None for x in m.groups())
-    try:
-        datetime(year, month or 1, day or 1)
-    except ValueError:
-        return None
-    return f"{year:04}" + (f"-{month:02}" if month else "") + (f"-{day:02}" if day else "")
-
-
 def _by_stable_id(db: Session, model, stable_id) -> "DBPerson | DBImage | None":
     return db.query(model).filter(model.stable_id == stable_id).first() if stable_id else None
 
@@ -5271,7 +5280,7 @@ def _contribution_dict(row: DBHubSubmission, db: Session, face_at=_contributed_f
         field = payload["field"]
         present, value = _present_value(person, field), payload.get("value") or ""
         if field.endswith("_date"):
-            value = _partial_date(value) or value
+            value = photo_date.partial_date(value) or value
         out.update(present_value=present, suggested_value=value,
                    conflict=present not in ((payload.get("seen") or "").strip(), value))
     return out
@@ -5406,7 +5415,7 @@ class _Acceptance:
 
     @staticmethod
     def date(text: str) -> str:
-        date = _partial_date(text)
+        date = photo_date.partial_date(text)
         if date is None:
             raise HTTPException(422, "Write the date as 1911, 1911-05 or 1911-05-03")
         return date

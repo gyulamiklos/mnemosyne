@@ -5,9 +5,12 @@ from datetime import datetime
 
 from sqlalchemy import (
     Column, Integer, String, Float, LargeBinary, Boolean,
-    ForeignKey, DateTime, Index, UniqueConstraint, event, text,
+    ForeignKey, DateTime, Index, UniqueConstraint, event, func, text,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, relationship
+
+from . import photo_date
 
 
 class Base(DeclarativeBase):
@@ -50,7 +53,8 @@ class Image(Base):
     id = Column(Integer, primary_key=True, index=True)
     path = Column(String, unique=True, nullable=False, index=True)
     mtime = Column(Float, nullable=False)
-    exif_date = Column(DateTime, nullable=True)
+    exif_date = Column(DateTime, nullable=True)      # what the file says; read again by every scan
+    given_date = Column(String, nullable=True)       # written by hand, and it wins: see photo_date.py
     scan_status = Column(String, default="pending", index=True)  # pending/done/no_face/error
     error_msg = Column(String, nullable=True)
     scanned_at = Column(DateTime, nullable=True)
@@ -69,6 +73,16 @@ class Image(Base):
     root_id  = Column(Integer, ForeignKey("library_roots.id"), nullable=True, index=True)
     rel_path = Column(String, nullable=True)
     faces = relationship("Face", back_populates="image", cascade="all, delete-orphan")
+
+    @hybrid_property
+    def date(self) -> str | None:
+        """The date that counts. In a query it sorts as `photo_date.order` does."""
+        return photo_date.text(self)
+
+    @date.inplace.expression
+    @classmethod
+    def _date(cls):
+        return func.coalesce(cls.given_date, cls.exif_date)
 
 
 class Face(Base):
@@ -1477,6 +1491,15 @@ def init_db_schema(engine):
             conn.execute(text("UPDATE schema_version SET version = 25"))
             conn.commit()
 
+        # v25 -> v26: `images.given_date`, the date of a photo written by hand.
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(images)")).fetchall()}
+        if "given_date" not in cols:
+            conn.execute(text("ALTER TABLE images ADD COLUMN given_date TEXT"))
+            conn.commit()
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 26:
+            conn.execute(text("UPDATE schema_version SET version = 26"))
+            conn.commit()
 
 
 # The table of each kind a share decision can be about.

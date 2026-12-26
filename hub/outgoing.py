@@ -51,13 +51,14 @@ def write(project: live.HubProject, branch_id: str, title: str, folder: Path) ->
 
     packed = folder / fmt.DATABASE
     with closing(sqlite3.connect(packed)) as db:
-        fmt.create_tables(db)
-        fmt.insert_rows(db, {t: [tuple(r[c] for c in fmt.TABLES[t]) for r in rows] for t, rows in tables.items()})
+        number = fmt.format_of(tables)
+        fmt.create_tables(db, number)
+        fmt.insert_rows(db, {t: [tuple(r[c] for c in fmt.TABLES[t]) for r in rows] for t, rows in tables.items()}, number)
         db.commit()
         if fmt.check_rows(db) != set(files):
             raise fmt.PackageError("the files do not match the tables")
         rows = fmt.read_rows(db)
-    manifest = {"format": fmt.FORMAT, "branch_id": branch_id, "title": title, "counts": fmt.counts(rows)}
+    manifest = {"format": number, "branch_id": branch_id, "title": title, "counts": fmt.counts(rows)}
     manifest["digest"] = fmt.digest(manifest, rows, {name: _sha256(path) for name, path in files.items()})
     manifest["published_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     archive = folder / "package.zip"

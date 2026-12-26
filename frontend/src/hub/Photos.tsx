@@ -21,16 +21,16 @@ const ROW = 132, GAP = 2
 const TOO_FAST = 6
 
 export function Photos() {
-  const t = useT(), may = useMay(), all = usePhotos(), photos = all.data?.photos
+  const t = useT(), may = useMay(), all = usePhotos(), date = useDate(), photos = all.data?.photos
   const marks = useMemo(() => {
     const years: (Mark & { first: number })[] = []
     for (const p of photos ?? []) {
-      const text = p.date?.slice(0, 4) ?? t('hub.person.noDate'), last = years[years.length - 1]
+      const text = (p.date?.endsWith('s') ? date(p.date) : p.date?.slice(0, 4)) ?? t('hub.person.noDate'), last = years[years.length - 1]
       if (last?.text === text) last.count++
       else years.push({ id: `year-${p.date ? text : 0}`, text, count: 1, first: p.id })
     }
     return years
-  }, [photos, t])
+  }, [photos, t]) // eslint-disable-line react-hooks/exhaustive-deps
   if (all.error && !photos) return <Missing error={all.error} retry={() => all.refetch()} title={t('hub.nav.photos')} />
   return (
     <div className="flex flex-1">

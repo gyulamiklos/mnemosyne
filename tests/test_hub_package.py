@@ -115,7 +115,7 @@ class Package(PackageCase):
         db = self.tables()
         found = {r[0]: {c[1] for c in db.execute(f"PRAGMA table_info({r[0]})")} for r in db.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
-        self.assertEqual(found, {t: set(c) for t, c in fmt.TABLES.items()})
+        self.assertEqual(found, {t: set(fmt.columns_in(1, t)) for t in fmt.TABLES})
         columns = {c for t in found.values() for c in t}
         for never in ("embedding", "centroid", "path", "source_path", "rel_path", "last_known_path",
                       "meta_json", "mtime", "phash", "is_private", "created_at", "updated_at"):

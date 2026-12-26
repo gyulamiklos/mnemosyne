@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Iterable, NamedTuple, Optional
 
-from . import privacy, share_filter
+from . import photo_date, privacy, share_filter
 from .places import fold, place_parts, split_levels
 
 GO, STAY, WAIT = "go", "stay", "wait"
@@ -103,7 +103,7 @@ def load(rows: Callable[[str], Iterable[Any]]) -> Data:
         persons=table("id, stable_id, last_name, birth_year, birth_date, christening_year, christening_date, "
                       "death_year, death_date, burial_year, burial_date", "persons"),
         relations=table("id, person_a_id, person_b_id, type", "relations"),
-        images=by_id("id, stable_id, content_hash, duplicate_of, exif_date, root_id, rel_path, meta_json, phash", "images"),
+        images=by_id("id, stable_id, content_hash, duplicate_of, exif_date, given_date, root_id, rel_path, meta_json, phash", "images"),
         documents=by_id("id, stable_id, person_id, date, year", "documents"),
         events=by_id("id, stable_id, date, year, place, description", "events"),
         notes=by_id("id, stable_id, person_id", "person_notes"),
@@ -211,11 +211,7 @@ class _Standing:
 def _years(row: dict) -> set[int]:
     """The years a record says it is from; empty when it does not say."""
     out = {int(row["year"])} if row.get("year") not in (None, "") else set()
-    for column in ("date", "exif_date"):
-        head = str(row.get(column) or "")[:4]
-        if len(head) == 4 and head.isdigit():
-            out.add(int(head))
-    return out
+    return out | set(photo_date.years(photo_date.text(row) if "exif_date" in row else str(row.get("date") or "")))
 
 
 def _path_parts(path: str) -> list[str]:
@@ -460,7 +456,7 @@ def _bursts(data: Data, same: dict[int, int], named: dict[int, set[int]]) -> set
     taken = []
     for image, row in data.images.items():
         try:
-            when = datetime.fromisoformat(str(row["exif_date"])) if row.get("phash") is not None and row["exif_date"] else None
+            when = datetime.fromisoformat(said) if row.get("phash") is not None and (said := photo_date.text(row)) else None
         except ValueError:
             continue
         # Midnight is a day without a time: a scan, or a clock that was never set.

@@ -39,7 +39,7 @@ const FIELD_LABELS: Record<string, string> = {
   publisher: 'pull.field.publisher', url: 'pull.field.url',
   marriage_year: 'pull.field.marriageYear', marriage_place: 'pull.field.marriagePlace',
   divorce_year: 'pull.field.divorceYear', divorce_place: 'pull.field.divorcePlace',
-  name: 'pull.field.name', exif_date: 'pull.field.date', photos: 'pull.field.photos', photos_here: 'home.field.photosHere',
+  name: 'pull.field.name', exif_date: 'pull.field.date', given_date: 'pull.field.date', photos: 'pull.field.photos', photos_here: 'home.field.photosHere',
   people_here: 'home.field.peopleHere',
 }
 /** What was added on one side, which leaves the other as it is or joins it. */

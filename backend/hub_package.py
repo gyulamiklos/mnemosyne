@@ -323,9 +323,10 @@ def build(source_db: Path, dest: Path | None, branch_id: str, title: str, cache_
         packed = work / fmt.DATABASE
         conn = sqlite3.connect(packed)
         try:
-            fmt.create_tables(conn)
+            number = fmt.format_of(tables)
+            fmt.create_tables(conn, number)
             fmt.insert_rows(conn, {t: [tuple(r[c] for c in fmt.TABLES[t]) for r in rows]
-                                   for t, rows in tables.items()})
+                                   for t, rows in tables.items()}, number)
             conn.commit()
             if fmt.check_rows(conn) != set(files):
                 raise fmt.PackageError("the files do not match the tables")
@@ -333,7 +334,7 @@ def build(source_db: Path, dest: Path | None, branch_id: str, title: str, cache_
         finally:
             conn.close()
 
-        manifest = {"format": fmt.FORMAT, "branch_id": branch_id, "title": title,
+        manifest = {"format": number, "branch_id": branch_id, "title": title,
                     "counts": fmt.counts(rows)}
         manifest["digest"] = fmt.digest(manifest, rows, {
             name: hashes.get(name) or _sha256(path) for name, path in files.items()})

@@ -3,10 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, downloadViaBrowser } from '../api'
 import type { Cluster, ImageItem, ImagePerson, PersonEvent, PersonFull } from '../types'
 import { EventEditor, EventIcon, EVENT_TYPE_OPTIONS, formatEventDate } from './EventTimeline'
-import { useT, useDateLocale, useSettings, displayPersonName } from '../SettingsContext'
+import { useT, useDateLocale, useSettings, displayPersonName, formatPartialDate } from '../SettingsContext'
 import { useNameOf } from './PersonSelect'
 import { useAbilities, useArrangement } from '../abilities'
 import { ImagePreviewModal } from './ImagePreviewModal'
+import { PhotoDatesDialog } from './PhotoDate'
+import { photoTime } from '../photoDate'
 import { plainMentions } from '../markdown'
 import { unitedLines } from '../familyLines'
 import { LineBand, LineLetters, useLines } from '../lineMarks'
@@ -22,11 +24,6 @@ const STATUS_KEY: Record<string, string> = {
   no_face: 'images.statusNoFace',
   error:   'images.statusError',
   pending: 'images.statusPending',
-}
-
-function fmtExifDate(iso: string, locale: string) {
-  const d = new Date(iso)
-  return d.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
 function parseMeta(metaJson: string | null): { width?: number; height?: number; make?: string; model?: string } {
@@ -62,6 +59,7 @@ export default function ImagesTab({
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [bulkDeleting, setBulkDeleting] = useState(false)
+  const [dating, setDating] = useState(false)
   const [bulkPrivacying, setBulkPrivacying] = useState(false)
   const [previewIdx, setPreviewIdx] = useState<number | null>(null)
   const [includePersonIds, setIncludePersonIds] = useState<Set<number>>(new Set())
@@ -389,7 +387,7 @@ export default function ImagesTab({
     const { width, height } = parseMeta(img.meta_json)
     return {
       id: img.id, img, ratio: width && height ? width / height : undefined,
-      label: [img.exif_date && fmtExifDate(img.exif_date, dateLocale), can.files && img.filename].filter(Boolean).join(', ') || t('images.noDate'),
+      label: [img.date && formatPartialDate(img.date, dateLocale, 'short'), can.files && img.filename].filter(Boolean).join(', ') || t('images.noDate'),
       stand: img.missing || img.unavailable ? <MissingThumb unavailable={img.unavailable} /> : undefined,
     }
   }), [data, dateLocale, can.files]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -646,12 +644,12 @@ export default function ImagesTab({
           openId={beside && previewIdx !== null ? pageItems[previewIdx]?.id : undefined}
           onOpen={i => dragPreview(() => setPreviewIdx(i))()}
           photoProps={p => ({ onMouseDown: handleDragMouseDown(p.id), onMouseEnter: () => handleDragMouseEnter(p.id) })}
-          caption={look === 'album' ? p => p.img.exif_date && fmtExifDate(p.img.exif_date, dateLocale) : lines ? p => {
+          caption={look === 'album' ? p => p.img.date && formatPartialDate(p.img.date, dateLocale, 'short') : lines ? p => {
             const shown = unitedLines(lines.of, p.img.person_ids)
             return <>
               <LineBand lines={shown} />
               <span className="mt-1 flex items-baseline justify-between gap-2 text-xs text-soft">
-                <span className="truncate">{p.img.exif_date ? fmtExifDate(p.img.exif_date, dateLocale) : t('images.noDate')}</span>
+                <span className="truncate">{p.img.date ? formatPartialDate(p.img.date, dateLocale, 'short') : t('images.noDate')}</span>
                 <LineLetters lines={shown} className="shrink-0" />
               </span>
             </>
@@ -691,6 +689,7 @@ export default function ImagesTab({
         return (
         <SelectionBar count={t('images.selected', { n: selected.size })}>
           <Button icon="calendar" onClick={() => setShowAttachModal(true)} disabled={bulkDeleting || exportingSelected}>{t('images.addToEvent')}</Button>
+          <Button icon="edit" onClick={() => setDating(true)} disabled={bulkDeleting || exportingSelected}>{t('photoDate.set')}</Button>
           {can.transfer && <Button variant="primary" icon="download" onClick={exportSelected} busy={exportingSelected} disabled={bulkDeleting}>
             {exportingSelected ? t('images.buildingZip') : t('images.exportN', { n: selected.size })}
           </Button>}
@@ -705,6 +704,8 @@ export default function ImagesTab({
         </SelectionBar>
         )
       })()}
+
+      {dating && <PhotoDatesDialog ids={[...selected]} onClose={() => setDating(false)} onDone={() => { setDating(false); setSelected(new Set()) }} />}
 
       {showAttachModal && (
         <AttachToEventModal
@@ -861,9 +862,9 @@ function ImageRow({
         <p className="text-xs text-zinc-600 truncate" title={img.folder}>
           {img.folder}
         </p>
-        {img.exif_date && (
+        {img.date && (
           <p className="text-xs text-zinc-500 tabular-nums">
-            {new Date(img.exif_date).toLocaleString(dateLocale)}
+            {[formatPartialDate(img.date, dateLocale, 'short'), photoTime(img.date, dateLocale)].filter(Boolean).join(' ')}
           </p>
         )}
         {img.error_msg && (

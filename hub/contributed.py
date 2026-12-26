@@ -10,7 +10,6 @@ import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import date, datetime
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -18,7 +17,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from backend import open_project
+from backend import open_project, photo_date
 from backend.database import Event, Image
 
 from . import access, drafts, editing, history, home, live, submissions, writing
@@ -36,7 +35,7 @@ class Decision:
     version: str
     how: str                            # accept, refuse, reopen
     body: Any = None                    # the desktop app's HubAccept
-    date: datetime | None = None        # of a photo, instead of the one the camera wrote or the tree has
+    date: str | None = None        # of a photo, instead of the one the camera wrote or the tree has
     event_id: int | None = None         # the event a photo belongs to
     media: Media | None = None          # a photo, already drawn anew
 
@@ -107,21 +106,21 @@ def _dates_photo(payload: dict) -> bool:
 
 
 def _day(image) -> str:
-    return image.exif_date.date().isoformat() if image.exif_date else ""
+    return photo_date.day(image) or ""
 
 
 def _tell_date(db, said: dict) -> None:
-    """The app keeps what somebody says about the day of a photo as a text. The hub's photos have a
-    day that can be changed; it takes a whole one, and a year alone still becomes a text."""
+    """The app keeps what somebody says about the day of a photo as a text. The hub writes it on the
+    photo if it is a day, a month, a year or a decade; anything else still becomes a text."""
     if said["image_id"] is None:
         return
     present, value = _day(db.get(Image, said["image_id"])), said["payload"].get("value") or ""
     try:
-        whole = date.fromisoformat(value).isoformat() == value
+        read = photo_date.read(value)
     except ValueError:
-        whole = False
-    said |= {"present_value": present, "suggested_value": value if whole else None,
-             "conflict": present not in ((said["payload"].get("seen") or "").strip(), value)}
+        read = None
+    said |= {"present_value": present, "suggested_value": read,
+             "conflict": present not in ((said["payload"].get("seen") or "").strip(), read or value)}
 
 
 # --- deciding --------------------------------------------------------------------------
@@ -155,8 +154,8 @@ def _acceptance(main: ModuleType):
             number = editing.add_photo(main, self.db, file["sha256"], self.decision.media, name)["id"]
             image = self.db.get(main.DBImage, number)
             # One that was there may have its day from somebody who knew it.
-            if self.decision.date and (there is None or image.exif_date is None):
-                image.exif_date = self.decision.date
+            if self.decision.date and (there is None or image.date is None):
+                image.given_date = self.decision.date
             if self.decision.event_id is not None:
                 main.add_event_image(self.decision.event_id, main.EventImageAdd(image_id=number), self.db)
             return self.with_note(image)
@@ -164,12 +163,12 @@ def _acceptance(main: ModuleType):
         def _correction(self) -> dict:
             if self.decision.date is None or not _dates_photo(self.payload):
                 return super()._correction()
-            image, day = self.photo_of(), self.decision.date.date().isoformat()
+            image, day = self.photo_of(), self.decision.date
             before = _day(image)
             agreed = self.payload.get("seen") if self.body.replaces is None else self.body.replaces
             if before not in ((agreed or "").strip(), day):
                 raise HTTPException(409, "This has changed since the sender saw it")
-            image.exif_date = self.decision.date
+            image.given_date = day
             return {"image_id": image.id, "field": "date", "before": before}
     return Acceptance
 

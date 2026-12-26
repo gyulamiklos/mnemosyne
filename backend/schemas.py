@@ -25,7 +25,12 @@ class DuplicateImageInfo(BaseModel):
     hamming_distance: Optional[int] = None
     width: Optional[int] = None
     height: Optional[int] = None
-    exif_date: Optional[str] = None
+    date: Optional[str] = None
+
+
+class PhotoDates(BaseModel):
+    image_ids: list[int]
+    date: Optional[str] = None      # see photo_date.py; empty: the date of the file
 
 
 class DuplicateGroup(BaseModel):

@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react'
 import { translations, type Lang } from './i18n/translations'
+import { decadeName } from './hub/dates'
 import { applyLook, storedLook, storedMode, type Look, type Mode } from './look'
 
 export type NameOrder = 'en' | 'hu'
@@ -105,10 +106,12 @@ export function useDateLocale() {
 /**
  * Formats a partial genealogy date — `YYYY`, `YYYY-MM` or `YYYY-MM-DD` — in the
  * UI language. Intl handles the part ordering, so Hungarian gets
- * "1950. március 12." where English gets "12 March 1950".
+ * "1950. március 12." where English gets "12 March 1950". The date of a photo may be a decade, "1950s",
+ * or have the time of the file after it, which is left out.
  */
 export function formatPartialDate(date: string, locale: string, month: 'long' | 'short' = 'long'): string {
-  const [y, m, d] = date.split('-').map(Number)
+  if (/^\d{4}s$/.test(date)) return decadeName(Number(date.slice(0, 4)), locale.slice(0, 2))
+  const [y, m, d] = date.slice(0, 10).split('-').map(Number)
   if (!Number.isFinite(y)) return date
   if (Number.isFinite(m) && Number.isFinite(d)) {
     return new Date(y, m - 1, d).toLocaleDateString(locale, { year: 'numeric', month, day: 'numeric' })

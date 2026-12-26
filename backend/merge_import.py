@@ -338,7 +338,7 @@ def read_zip_db(zip_data: bytes | Path) -> dict:
         # content_hash / source_path / root_id / rel_path let the merge find a
         # photo that is already on this machine (library_roots.find_local_copy);
         # an older ZIP lacks some of them.
-        extra = "".join(f", {c}" for c in ("content_hash", "source_path", "root_id", "rel_path")
+        extra = "".join(f", {c}" for c in ("content_hash", "source_path", "root_id", "rel_path", "given_date")
                         if _has_column(conn, "images", c))
         location = "path, mtime, exif_date, scan_status, meta_json" if package is None else \
             ("'images/' || stable_id || '.jpg' AS path, NULL AS mtime, exif_date, "
@@ -1390,6 +1390,7 @@ def execute_merge(
                     existing_id = local_mtimes.get(img['mtime'])
                     if existing_id is not None:
                         img_id_remap[img['id']] = existing_id
+                        _take_given_date(conn, img, existing_id, rollback)
                         continue
 
                     # The same photo may already be on this machine, in one of
@@ -1405,6 +1406,7 @@ def execute_merge(
                         if conn.execute("SELECT 1 FROM images WHERE path = ?", (new_abs,)).fetchone():
                             img_id_remap[img['id']] = conn.execute(
                                 "SELECT id FROM images WHERE path = ?", (new_abs,)).fetchone()[0]
+                            _take_given_date(conn, img, img_id_remap[img['id']], rollback)
                             continue
                     else:
                         # Copy image file from ZIP.
@@ -1423,9 +1425,9 @@ def execute_merge(
                             os.utime(new_abs, (img['mtime'], img['mtime']))
 
                     cur = conn.execute(
-                        "INSERT INTO images (path, mtime, exif_date, scan_status, meta_json) "
-                        "VALUES (?,?,?,?,?)",
-                        (new_abs, img['mtime'], img.get('exif_date'),
+                        "INSERT INTO images (path, mtime, exif_date, given_date, scan_status, meta_json) "
+                        "VALUES (?,?,?,?,?,?)",
+                        (new_abs, img['mtime'], img.get('exif_date'), img.get('given_date'),
                          img.get('scan_status') or 'done', img.get('meta_json')),
                     )
                     conn.commit()
@@ -1709,6 +1711,18 @@ def _overlap(a: list[float], b: list[float]) -> float:
     return both / either if either > 0 else 0
 
 
+def _take_given_date(conn: sqlite3.Connection, img: dict, image_id: int, rollback: dict) -> None:
+    """A photo that is here already gets the date somebody wrote on it there, if it is the same file
+    and nobody has written one here."""
+    if not img.get('given_date') or not img.get('content_hash'):
+        return
+    before = conn.execute("SELECT given_date FROM images WHERE id = ? AND given_date IS NULL AND content_hash = ?",
+                          (image_id, img['content_hash'])).fetchone()
+    if before:
+        rollback['updated_rows'].append({'table': 'images', 'id': image_id, 'before': {'given_date': None}})
+        conn.execute("UPDATE images SET given_date = ? WHERE id = ?", (img['given_date'], image_id))
+
+
 def _merge_package_photos(
     conn: sqlite3.Connection, incoming: dict, archive: bytes | Path, db_path: Path, choices: _Choices,
     id_remap: dict, img_id_remap: dict, cl_id_remap: dict, rollback: dict, stats: dict,
@@ -1763,10 +1777,10 @@ def _merge_package_photos(
                     path = str(folder / f"{uuid.uuid4().hex}_{img['stable_id']}.jpg")
                     Path(path).write_bytes(zf.read(img['path']))
                 cur = conn.execute(
-                    "INSERT OR IGNORE INTO images (stable_id, path, mtime, exif_date, scan_status, content_hash) "
-                    "VALUES (?,?,?,?,'done',?)",
+                    "INSERT OR IGNORE INTO images (stable_id, path, mtime, exif_date, given_date, scan_status, content_hash) "
+                    "VALUES (?,?,?,?,?,'done',?)",
                     (_claim_stable_id(conn, 'images', img.get('stable_id')), path, os.stat(path).st_mtime,
-                     img.get('exif_date'), img.get('content_hash') if owns_file else original))
+                     img.get('exif_date'), img.get('given_date'), img.get('content_hash') if owns_file else original))
                 if cur.rowcount == 1:
                     known = cur.lastrowid
                     choices.made('images', known)

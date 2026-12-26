@@ -2,6 +2,17 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · A date given by hand to a photo (unattended decision, awaiting the user's approval)
+- **Decision:** a column of its own, `images.given_date`, holds a day, a month, a year or a decade as text and wins over the date of the file. A decade is included, because it is one more form of the same text and sorts by itself. See *The date of a photo* in `README.md`.
+- **Mine:**
+  1. **A year stands before the days in it, a decade after its first year.** The order of the gallery follows from the text.
+  2. **For a share profile that keeps a period at home, a decade counts as all its years:** such a photo stays if one of them is in the period.
+  3. **A merge writes the date on a photo that is here already** only if nobody has written one here and the file is the same. It does not ask; the undo of the import takes it back.
+  4. **On the hub an editor writes the same date**, and what relatives send about the date of a photo is written on it even if it is only a year. It was a text beside the photo before.
+  5. **On the hub, removing the date brings that of the file back;** before, the photo was left without one.
+  6. **A package with such a date has format 2.** A hub from before this change refuses it, so the hub has to be updated before the app sends one. Without such a date nothing changes.
+- **Undo:** without the column the app is as it was; the dates of the files were never touched.
+
 ## 2026-12-26 · Share profiles: rules, questions, and a word on the object (unattended decision, awaiting the user's approval)
 - **Decision:** the rules decide the clear cases, doubtful photos wait and are answered in groups, and any object can be *always* or *never* in a profile. The whole of it, with the table of which rule wins and the questions, is in `docs/specs/2026-12-26-share-profiles.md`. The rules and the storage (task 03), the chooser with the editor (task 04), and the sorting in groups with the button on the object (task 05) are built.
 - **Mine:**
@@ -245,7 +256,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   3. **A photo without a day gets the day of the event**, if that is a whole day. It is a tick that can be taken out. The camera's own day stays, and so does that of a photo the tree has already.
   4. **All guests of a gathering are one row**, with the sender under each photo. Viewers keep a row each.
   5. **Photos that look alike are never accepted with the rest.** Somebody has to choose, also where only one was sent and the tree has one like it.
-  6. **A corrected day of a photo is written into the photo** if it is a whole day; a year alone becomes a text beside it.
+  6. **A corrected date of a photo is written into the photo** (changed 2026-12-26: also a month, a year or a decade); what is no date becomes a text beside it.
   7. **An editor or an administrator can mark a face on a photo** by tapping it. The task does not name this, but without face recognition a new photo could not stand on a person in any other way.
 - **Why:** 1. the app takes the original away when it collects, and what it accepts is only in the project at home, so two places would decide about one thing. 5. a second copy is easily let in and hard to find later.
 - **Undo:** 1 is `is_reviewed_here` in `hub/app.py`; 2 is `event_links.event` and `NewGathering`; 3 is `useWhere` in `SentPhotos.tsx`; 4 is `togetherOf` in `Review.tsx`; 5 is `similar` in `Sent.tsx`; 6 is `days` in `Sent.tsx`; 7 is `Marker` in `Photo.tsx`.

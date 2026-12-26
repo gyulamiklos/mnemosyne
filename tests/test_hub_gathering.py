@@ -146,9 +146,17 @@ class DayAndEvent(Case):
         self.take(old, date="1932-01-01T00:00:00", replaces="1931-07-26")
         self.assertEqual(self.photo_row(LARGE)["photo"]["date"], "1932-01-01")
 
-    def test_a_year_alone_becomes_a_text(self):
+    def test_a_year_alone_stays_a_year(self):
         now = self.photo_row(LARGE)["photo"]["date"]
-        self.say("correction", photo=LARGE, field="date", value="1931")
+        self.say("correction", photo=LARGE, field="date", value="1931", **({"seen": now} if now else {}))
+        sent = self.only()
+        self.assertEqual(sent["suggested_value"], "1931")
+        self.take(sent, date="1931")
+        self.assertEqual(self.photo_row(LARGE)["photo"]["date"], "1931")
+
+    def test_what_is_no_date_becomes_a_text(self):
+        now = self.photo_row(LARGE)["photo"]["date"]
+        self.say("correction", photo=LARGE, field="date", value="the summer after the war")
         sent = self.only()
         self.assertIsNone(sent["suggested_value"])
         self.take(sent)

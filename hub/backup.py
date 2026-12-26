@@ -115,9 +115,9 @@ def _package_problem(folder: Path, row: sqlite3.Row) -> str | None:
     package = packages.package_folder(folder, row["branch_id"], row["id"])
     try:
         with closing(_read(package / fmt.DATABASE)) as conn:
-            rows = fmt.read_rows(conn)
+            rows, number = fmt.read_rows(conn), fmt.stored_format(conn)
         hashes = {name: _sha256(package / name) for name in _package_files(package)}
-        manifest = {"format": fmt.FORMAT, "branch_id": row["branch_id"], "title": row["title"],
+        manifest = {"format": number, "branch_id": row["branch_id"], "title": row["title"],
                     "counts": json.loads(row["counts"])}
         if fmt.digest(manifest, rows, hashes) != row["digest"]:
             return "the content is not what was published"

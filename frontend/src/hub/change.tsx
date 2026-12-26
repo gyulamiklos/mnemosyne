@@ -20,7 +20,7 @@ const FIELD: Record<string, string> = {
   marriage_year: 'pull.field.marriageYear', marriage_place: 'pull.field.marriagePlace', divorce_year: 'pull.field.divorceYear', divorce_place: 'pull.field.divorcePlace',
   date: 'pull.field.date', year: 'pull.field.date', place: 'pull.field.place', location: 'pull.field.place', event_type: 'pull.field.type', doc_type: 'pull.field.type', source_type: 'pull.field.type',
   description: 'pull.field.text', body: 'pull.field.text', content: 'pull.field.text', author: 'pull.field.author', publisher: 'pull.field.publisher', url: 'pull.field.url',
-  title: 'merge.fieldTitle', name: 'hub.change.name', exif_date: 'hub.field.date', person: 'hub.change.who', portrait: 'hub.change.portrait', file: 'hub.change.file', filename: 'hub.change.file', caption: 'hub.change.caption', label: 'hub.change.name',
+  title: 'merge.fieldTitle', name: 'hub.change.name', exif_date: 'hub.field.date', given_date: 'hub.field.date', person: 'hub.change.who', portrait: 'hub.change.portrait', file: 'hub.change.file', filename: 'hub.change.file', caption: 'hub.change.caption', label: 'hub.change.name',
   event: 'hub.event', document: 'hub.change.documents', fact: 'hub.change.fact', detail: 'hub.change.detail',
   description_sources: 'hub.change.sources', body_sources: 'hub.change.sources', content_sources: 'hub.change.sources',
 }
@@ -46,7 +46,7 @@ export function useWords() {
     switch (b.kind) {
       case 'persons': return [nameOf(b), b.is_placeholder ? null : personLifeSummary({ birth_year: b.birth_year ?? undefined, death_year: b.death_year ?? undefined })].filter(Boolean).join(', ')
       case 'relations': return [b.person_a, b.person_b].filter(isBrief).map(nameOf).join(' – ')
-      case 'images': return date((b.exif_date as string | null)?.slice(0, 10)) ?? t('hub.change.noDate')
+      case 'images': return date((b.given_date ?? b.exif_date) as string | null) ?? t('hub.change.noDate')
       case 'faces': return isBrief(b.person) ? nameOf(b.person) : t('hub.unnamed')
       case 'event_persons': case 'document_persons': return isBrief(b.person) ? nameOf(b.person) : '?'
       case 'event_images': case 'document_images': return isBrief(b.image) ? nameOfRecord(b.image) : ''
@@ -73,7 +73,7 @@ export function useWords() {
     if (Array.isArray(v)) return v.map(one => typeof one === 'string' ? one : isBrief(one?.source) ? nameOfRecord(one.source) : plainMarkdown(String(one?.label ?? one?.detail ?? '?'))).join(', ')
     if (typeof v === 'object') return String((v as { name?: unknown }).name ?? '')
     const said = String(v)
-    if (field.endsWith('date')) return date(said.slice(0, 10))
+    if (field.endsWith('date')) return date(said)
     if (field === 'sex') return said === 'M' ? t('hub.change.male') : said === 'F' ? t('hub.change.female') : said
     if (field === 'event_type') return t(EVENT_TYPES[said] ?? 'hub.event')
     if (field === 'doc_type') return docTypeLabel(t, said, undefined)

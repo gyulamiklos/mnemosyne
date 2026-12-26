@@ -290,13 +290,37 @@ class Taking(HomeCase):
     def test_the_date_of_a_photo(self):
         self.start_from_what_was_sent()
         self.live(f"/api/images/{LARGE}", "PATCH", {"date": "1931-02-03"})
-        before = self.here("SELECT exif_date FROM images WHERE id = ?", LARGE)
+        before = self.here("SELECT exif_date, given_date FROM images WHERE id = ?", LARGE)
         seen = self.look()
         [photo] = self.find(seen, "images", "changed")
-        self.settle(seen, fields={"images": {photo["id"]: ["exif_date"]}})
-        self.assertEqual(self.here("SELECT exif_date FROM images WHERE id = ?", LARGE)[0][0][:10], "1931-02-03")
+        self.settle(seen, fields={"images": {photo["id"]: ["given_date"]}})
+        self.assertEqual(self.here("SELECT exif_date, given_date FROM images WHERE id = ?", LARGE), [(before[0][0], "1931-02-03")])
         self.undo()
-        self.assertEqual(self.here("SELECT exif_date FROM images WHERE id = ?", LARGE), before)
+        self.assertEqual(self.here("SELECT exif_date, given_date FROM images WHERE id = ?", LARGE), before)
+
+    def test_a_decade_comes_home_and_a_month_is_offered_there(self):
+        self.start_from_what_was_sent()
+        self.live("/api/images/given-date", "POST", {"image_ids": [LARGE], "date": "1930s"})
+        self.assertEqual(self.live(f"/api/photos/{LARGE}", "GET")["photo"]["date"], "1930s")
+        seen = self.look()
+        [photo] = self.find(seen, "images", "changed")
+        self.assertEqual([(c["field"], c["mine"], c["theirs"], c["side"]) for c in photo["changes"]], [("given_date", None, "1930s", "theirs")])
+        self.settle(seen, fields={"images": {photo["id"]: ["given_date"]}})
+        self.assertEqual(self.here("SELECT given_date FROM images WHERE id = ?", LARGE), [("1930s",)])
+        self.assertEqual(self.find(self.look(), "images", "changed"), [])
+
+        self.app_call("/api/images/given-date", {"image_ids": [LARGE], "date": "1932-05"})
+        seen = self.look()
+        [photo] = self.find(seen, "images", "mine")
+        self.settle(seen, send_fields={"images": {photo["id"]: ["given_date"]}})
+        [question] = self.ok("/api/upload", project=None)["questions"]
+        self.assertEqual((question["field"], question["values"]), ("given_date", {"here": "1930s", "upload": "1932-05"}))
+        self.ok("/api/upload/answer", "POST", {"question": question["id"], "answer": "upload"}, project=None)
+        self.assertEqual(self.call("/api/upload/take", "POST", {"submit": True}, project=None)[1]["submitted"], True)
+        [proposal] = [i for i in self.ok("/api/review", cookie=self.ada)["items"] if i["what"] == "proposal"]
+        [item] = self.ok(f"/api/review/{proposal['id']}", cookie=self.ada)["items"]
+        self.assertEqual((item["kind"], item["field"]), ("images", "given_date"))
+        self.assertIn("1932-05", json.dumps(item))
 
     def test_somebody_who_may_be_the_same(self):
         """The hub's Peter and the Peter made here are only alike: one person if the user says so."""

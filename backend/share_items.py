@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, Callable, Iterable
 
-from . import share_decide
+from . import photo_date, share_decide
 from .places import fold, place_parts, split_levels
 from .share_decide import GO, STAY, Data, Decided
 
@@ -23,9 +23,8 @@ def _file_name(path: str | None) -> str:
 
 
 def _day(row: dict) -> str | None:
-    for column in ("date", "exif_date"):
-        if row.get(column):
-            return str(row[column])[:10]
+    if date := photo_date.day(row) if "exif_date" in row else row.get("date"):
+        return str(date)[:10]
     return str(row["year"]) if row.get("year") else None
 
 
