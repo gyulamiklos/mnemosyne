@@ -7,7 +7,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 
 ## Now
 - **The family hub is on `main`** (PR #4, merged 2026-12-25), with the three styles, the exports that keep private records at home and the app window. Schema v24. Released as `build-20261225-41` for all three systems. If a macOS runner is missing, no release is made: `gh run rerun <id> --failed`.
-- **The hub runs on a real server** (Hetzner, Ubuntu 26.04) since 2026-12-26, with the branch `feat/hub-encryption`: encrypted disk, unlocked by the user with `hub-unlock` after a restart. The user has an administrator there; **no tree has been sent yet**. The address and the way in are in the agent's memory, not here: the repository is public.
+- **The hub runs on a real server** (Hetzner, Ubuntu 26.04) since 2026-12-26, with the branch `feat/hub-encryption`: encrypted disk, unlocked by the user with `hub-unlock` after a restart. The user has an administrator there; their app is connected, **no tree has been sent yet**. The address and the way in are in the agent's memory, not here: the repository is public.
 - **No backup, by the user's decision** (2026-12-26). What relatives add is on the server alone until it is brought home. The code for encrypted backups is there and was tried with a folder on the server, never with a storage box; the keys are in `~/mnemosyne-backup-key`.
 - **The user's install** is `/opt/mnemosyne`. It holds their real project. Before its update a copy was made in the home folder, `mnemosyne-mentes-2026-12-25`.
 - The hub is for the user's own family for now, see `docs/decisions.md`. At home: `docs/hub-local.md`; a server: `docs/hub-server.md`; a trial: `docs/kiprobalas.md`.
@@ -15,7 +15,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 - Known and open, both low: names of tree groups are kept in the browser by id for all projects together (`mnemosyne_group_names`); a running app that is busy for more than 2 seconds counts as stopped and a second one starts (`_running_instance_port` in `launcher.py`, read but not tried).
 
 ## Open branches and PRs
-- `feat/hub-encryption`: the encrypted disk of the server, encrypted backups, no restart by itself. The user tests and merges.
+- `feat/hub-encryption` (PR #5): the encrypted disk of the server, encrypted backups, no restart by itself. The user tests and merges.
 - Kept locally, never to be pushed (they hold working notes): `feat/hub-second-trial`, `unattended/*`. The clones under `~/.cache/mnemosyne-*` and the local `feat/ai-assistant` and `feat/family-hub` can go when the user agrees; `git stash` holds the notes from before the merge, all of them contained in `main`.
 
 ## Blocked / waiting on
@@ -29,7 +29,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
   - the outdated lines in `CLAUDE.md` and `.claude/rules/` ("no test suite", schema v21, no `hub/`).
 
 ## Next step
-0. **A long unattended run**, planned in a new session with `/agentic-code:d-unattended-run` from `docs/specs/2026-12-26-app-wishes.md` (nine items, all questions answered; the quiz is left out). Items 8 and 9, the hub's Sync page and the first tree on an empty hub, first. Before the run the user sees a design for the event editor and the person editor. Every import and export has to work at the end.
+0. **The unattended run** of 2026-12-26 builds `docs/specs/2026-12-26-app-wishes.md` without the quiz, on the local branch `unattended/2026-12-26` in its own worktree, `~/.cache/mnemosyne-run`. There: `python3 unattended/run.py status`, `pause`, `resume` then `start`. Afterwards: review, then one pull request per wish. It starts from PR #5.
 1. The user updates the app from its own banner. Faults go into small PRs.
 2. Proposed: a looser threshold for matching faces to known people (`eps * 0.7` in `clusterer.py`). It looked much too strict in a trial; test it with strangers' faces first, or it names unknown people as relatives.
 3. Click through the library-roots UI, not yet tested in a browser: the "folder not available" banner and Locate; the Missing filter, Recheck and Remove; the Photo folders panel on the Scan tab.

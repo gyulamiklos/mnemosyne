@@ -1,6 +1,6 @@
 # Wishes for the app, collected for an unattended run
 
-Status: collecting, nothing is built · 2026-12-26 · the user adds to it; the questions at the end are answered before the run is planned.
+Status: planned as the unattended run of 2026-12-26.
 
 "Found" is what the code does today, read and not tried. "Proposed" is the agent's, open to change.
 
@@ -59,6 +59,13 @@ Status: collecting, nothing is built · 2026-12-26 · the user adds to it; the q
 - **Also:** pages that need a tree ask for it again and again on an empty hub and get 404 (`/api/review`, `/api/member/tree`); they should not ask.
 - **Done when:** somebody gets from an empty hub to the family tree with one code, in a run over the real app and hub (`scripts/hub_two_apps.py` starts both). A check for the empty hub on a wide screen is part of it: an endless reload there was found only by looking at the server's log.
 
+## 10. Choosing what to share, much more easily
+- **Wish, in the user's words (translated):** "I chose events not to send, but the photos that belong to them were not taken out of the selection, although that is what I wanted by default." "I want to choose as simply as possible the objects I want to share with a part of the family." "There are many photos of our closest family too, but some are too personal to share, or were taken with friends the others do not know, so the photo would not interest them much." "The hardest is probably sorting the documents and photos, because there can be the most of them, and they should somehow not be sorted by hand." Perhaps the assistant could help to put a profile together. Perhaps every object in the app could also be edited by hand as to which share profile it belongs to. Open to further creative ideas. The present chooser and editor of profiles is very ugly and has to be redesigned.
+- **Found:** a profile is a set of rules (`backend/share_filter.py`) with `include` and `exclude` lists. Leaving out an event does not leave out its photos. An object can be kept at home one by one in the review (`ShareReview.tsx`), and nowhere else in the app. The editor is `ProfileEditor` in `ShareModal.tsx`.
+- **Agreed:** a whole session goes to thinking it through before anything is built.
+- **Not in this run:** help from the assistant, because it would send the family's content to a provider. It is described, and the user decides.
+- **Done when:** see `docs/specs/2026-12-26-share-profiles.md`, which that session writes.
+
 ## 7. A family quiz (later)
 - **Wish:** questions from the family's history (years of birth and death, religion, whose child somebody is), to learn the family. Alone in the app first, perhaps in the hub afterwards.
 - **Proposed:** questions made from the data by rules, without the assistant: four answers, the wrong ones from people of a similar age, so that they are not obvious. What was missed comes back sooner. Faces as questions too ("who is this?"). Branch and generations can be chosen. Results are working state: they stay out of exports.
@@ -73,6 +80,8 @@ Status: collecting, nothing is built · 2026-12-26 · the user adds to it; the q
 3. Item 4, then item 5. A design is shown to the user **before** the run, because taste cannot be checked unattended.
 4. Item 6, after item 5, with a review.
 5. Items 8 and 9 together, on the hub, independent of the others. They come first if the family is to be invited soon.
+
+As planned: 8 and 9, then 10, then 1 and 3, 2, 4, 5, 6, and a last check of every import and export. The user left before a design could be shown, so each design is made in the run and judged afterwards from screenshots.
 
 Item 7 is left out of this run.
 
