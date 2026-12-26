@@ -3,7 +3,7 @@
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
 ## 2026-12-26 · Share profiles: rules, questions, and a word on the object (unattended decision, awaiting the user's approval)
-- **Decision:** the rules decide the clear cases, doubtful photos wait and are answered in groups, and any object can be *always* or *never* in a profile. The whole of it, with the table of which rule wins and the questions, is in `docs/specs/2026-12-26-share-profiles.md`. The rules and the storage (task 03) and the chooser with the editor (task 04) are built; sorting in groups is task 05.
+- **Decision:** the rules decide the clear cases, doubtful photos wait and are answered in groups, and any object can be *always* or *never* in a profile. The whole of it, with the table of which rule wins and the questions, is in `docs/specs/2026-12-26-share-profiles.md`. The rules and the storage (task 03), the chooser with the editor (task 04), and the sorting in groups with the button on the object (task 05) are built.
 - **Mine:**
   1. **An event left out takes its photos, documents and sources with it**, also in profiles made before. A photo in two events stays if one of them does. Only a photo chosen by hand goes in spite of it.
   2. **Doubt stays at home:** what waits does not go. Old profiles ask nothing until the user switches it on.
@@ -21,6 +21,11 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   12. **Leaving people out and holding back something of theirs are two places again**: *Who* and *What goes along*, as the drawing has it. An earlier editor had joined them, because a row could land in the wrong one; now each place offers only what belongs there.
   13. **A new profile is named after its first rule** until it gets a name of its own.
   14. **On the hub's screen an earlier profile opens first**, and *Look through* is inside it: one press more than before.
+- **Added while building the sorting (task 05):**
+  15. **Every new profile asks**, so it sends less until the doubtful photos are answered. *Ask me about doubtful photos* switches it off, and switches it on in an old profile.
+  16. **A small event keeps its own group** while there are at most 60 groups; the spec joined it to others, and its name was lost.
+  17. **The burst signal leaves out photos dated exactly at midnight**: such a date has no time in it, and scans of one day would count as a burst.
+  18. **The button is called *Who gets it?*** and not *Sharing*, which is the name of the window with the profiles.
 - **Undo:** the order of the rows is in `judge_image`, `judge_document` and `judge_event` in `backend/share_decide.py`. The conversion of old profiles is not undone by an older app; a copy of the project from before is.
 
 ## 2026-12-26 · An administrator's code makes the first branch (unattended decision, awaiting the user's approval)

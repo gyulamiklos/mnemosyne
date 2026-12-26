@@ -167,7 +167,7 @@ export function PhotoFacts({ img, camera, size, persons, onPerson, events = [], 
   const lines = useLines()
   const nameOf = useNameOf()
   const foot = useContext(FootContext)
-  const { files, photo } = useAbilities()
+  const { files, photo, share: Share } = useAbilities()
   const taken = img.exif_date ? new Date(img.exif_date) : null
   return (
     <>
@@ -176,7 +176,7 @@ export function PhotoFacts({ img, camera, size, persons, onPerson, events = [], 
           {taken ? taken.toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' }) : t('images.noDate')}
         </h2>
         {taken && (files || !img.exif_date!.includes('T00:00:00')) && <p className="mt-0.5 text-sm text-soft tabular-nums">{taken.toLocaleTimeString(locale)}</p>}
-        {children && <div className="mt-3 flex flex-wrap items-center gap-2">{children}</div>}
+        {(children || Share) && <div className="mt-3 flex flex-wrap items-center gap-2">{children}{Share && <Share key={img.id} kind="images" ids={[img.id]} />}</div>}
       </div>}
       {photo ? <photo.Known key={img.id} img={img} /> : lines ? foot && persons.length > 0 && createPortal(
         <section aria-label={t('images.onPhoto')} className="px-5 py-3">

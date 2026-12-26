@@ -188,6 +188,10 @@ A private person who connects others in the tree is replaced by a **"?"** in wha
 
 **Sharing with a relative** starts with a profile: whose family tree it is, what happens to the living, what kinds of things go, and what stays at home. An event, a folder, a period, a place or every photo of somebody can stay, later ones too. Beside it you see at once what goes and what stays; you can search it, open one thing to read why, or tick several and bring them back. Everything is saved as you go.
 
+**Doubtful photos wait for you**, and what waits does not go: somebody who is not in the profile is on it, only your closest family is, there are many unknown faces, its event is private, it is one of a burst, or a screenshot. *Decide* shows them in groups, and one key answers a whole group: ← these stay, → all go, ↓ one by one, space later, Z undo. What you answered is not asked again; *Answered* asks it again if you change your mind.
+
+**You can also decide where you meet a thing.** A photo, a document, an event and a person each have *Who gets it?*, and so do many photos ticked at once: always, by the rules, or never, for each profile, or never in any.
+
 It always ends in a review: every person, photo, document, event and note in the archive, each with **Keep at home** and **Undo**. Your choices are saved in the share profile. An event you keep at home keeps its photos and documents at home too, also a photo that belongs to another event as well. A photo you chose yourself still goes. At the top it warns about photos that also show somebody who is not in the archive, about their names left in texts, and about people without whom the tree falls into separate parts.
 
 ### Family hub (optional)
@@ -307,7 +311,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Files and pictures in the browser, what happens when another project opens | [Switching projects](#switching-projects) | `backend/project_files.py`, `fileAddress` in `api.ts`, `ProjectScope` in `App.tsx`, `ProjectSwitcher.tsx`, `tests/test_project_files.py`, `scripts/project_files.mjs` |
 | A schema change or a new column | [Projects and database](#projects-and-database) | `database.py`, `project_manager.py`, `types.ts` |
 | ZIP export, project import, merge import | [ZIP export](#zip-export) | `export_utils.py`, `merge_import.py`, `ExportModal.tsx`, `MergeModal.tsx` |
-| Sharing a branch with a relative | [Collaboration and share profiles](#collaboration-and-share-profiles) | `backend/share_decide.py`, `backend/share_filter.py`, `backend/share_contents.py`, `backend/share_items.py`, `ShareModal.tsx`, `ShareProfile.tsx`, `ShareParts.tsx`, `ShareItems.tsx`, `ShareReview.tsx`, `shareRules.ts`, share endpoints in `main.py`, `_redact_persons` and `_keep_only` in `export_utils.py`, `tests/test_share_decide.py`, `tests/test_share_archive.py` |
+| Sharing a branch with a relative | [Collaboration and share profiles](#collaboration-and-share-profiles) | `backend/share_decide.py`, `backend/share_filter.py`, `backend/share_contents.py`, `backend/share_items.py`, `backend/share_sorting.py`, `ShareModal.tsx`, `ShareProfile.tsx`, `ShareParts.tsx`, `ShareItems.tsx`, `ShareSorting.tsx`, `ShareMembership.tsx`, `ShareReview.tsx`, `shareRules.ts`, share endpoints in `main.py`, `_redact_persons` and `_keep_only` in `export_utils.py`, `tests/test_share_decide.py`, `tests/test_share_sorting.py`, `tests/test_share_archive.py` |
 | The family hub: the package, publishing, what a relative can read | [Family hub](#family-hub) | `backend/hub_package.py`, `hub/package_format.py`, `hub/packages.py`, `hub/tree.py`, `hub/app.py`, `tests/test_hub_package.py` |
 | Publishing, invitations and the inbox in the app | [The app's side](#the-apps-side) | `backend/hub_client.py`, `backend/hub_sync.py`, *Family hub* section in `main.py`, `HubTab.tsx`, `HubInbox.tsx`, `tests/test_hub_exchange.py` |
 | The connection code, which address the app may send to | [The app's side](#the-apps-side) | `backend/hub_client.py`, `connection_code` in `hub/package_format.py`, `/api/key` in `hub/app.py`, `HubTab.tsx`, `OpenNetworkQuestion.tsx`, `Settle.tsx`, `tests/test_hub_connect.py`, `scripts/hub_guide.mjs` |
@@ -1483,6 +1487,7 @@ mnemosyne/
 │   ├── share_contents.py    # Lists what a share archive really contains
 │   ├── share_decide.py      # What goes with a share profile, what stays, and why
 │   ├── share_items.py       # The same, object by object, for the editor of a profile
+│   ├── share_sorting.py     # What waits for an answer, in at most 60 groups
 │   ├── hub_package.py       # Builds the package for the family hub and sends it
 │   ├── hub_client.py        # Address and key of the hub, which addresses are allowed, and the calls to it
 │   ├── hub_sync.py          # Review, publish and collect as background jobs
@@ -1560,7 +1565,8 @@ mnemosyne/
 │           ├── ShareProfile.tsx       # One profile: saving, its five parts, what goes
 │           ├── ShareParts.tsx         # Who, the living, what goes, what stays at home
 │           ├── ShareItems.tsx         # What goes, waits or stays, and one object large
-│           ├── ShareMembership.tsx    # Always / by the rules / never on one object, with the reason
+│           ├── ShareSorting.tsx       # Answering what waits, group by group, with the keyboard
+│           ├── ShareMembership.tsx    # Always / by the rules / never on one object, and the button for it
 │           ├── ShareReview.tsx        # Last look at an archive, with "Keep at home"
 │           ├── HubTab.tsx             # Family hub: connecting, sending, and what is under Advanced
 │           ├── HubInbox.tsx           # Family hub: accept, edit or reject what was sent in
@@ -1905,11 +1911,27 @@ This is how the present editor and unsaved rules *say* it. What is stored is a r
 
 - **An event that is left out takes its photos, its documents and the sources made from them with it.** A photo that also belongs to another event stays too. So do its copies (`duplicate_of`, or the same `content_hash`), because a copy in another folder is the same picture. Only a photo chosen by hand goes in spite of it. An event that merely has nobody of the profile in it holds nothing back.
 - **`rules.stay`** holds what stays for things to come as well: a folder, a period, a place, the photos with somebody. An entry that is unknown, or whose folder or person is gone, refuses the export (`LostStay`): skipping it would send what somebody wanted to keep.
-- **`rules.ask`** says what to do when a signal speaks against a photo. What waits for an answer does not go. A profile without it asks nothing. The editor writes `stay`; no screen writes `ask` yet.
+- **`rules.ask`** says what to do when a signal speaks against a photo. What waits for an answer does not go. A profile without it, or with `null`, asks nothing: that is how a profile from before sends what it always sent, and how *Ask me about doubtful photos* is switched off. `{}` asks about every signal, and the server writes it into each new profile.
 - **A row of `share_decisions` without a profile** is *never, in any profile*, and counts for profiles made later too.
 - **The export gets a list.** `build_export_db(only=…)` deletes every photo, document and event that is not on it, after all other filters, so the list can only take away and an object nobody thought of stays at home. `None` means no list and an empty list means nothing goes. Which source was made from which record is read before the first delete, because those columns become empty when their target goes.
 
 A profile from before this sends the same or less. If it left out events, `options.events_take_photos` is set to `"new"` once, and the editor and the review show the photos that stay from now on until the user has seen them.
+
+### Deciding thousands in groups
+
+What waits is answered in `ShareSorting.tsx`, one group at a time, with the arrow keys. `backend/share_sorting.py` makes the groups out of the same verdicts as everything else (`GET …/{id}/sorting`); the signals themselves are in `share_decide.py`.
+
+- **A group is an event, or a folder in one month.** Small ones are joined by month, year and decade. If there are more than 60 (`MOST_GROUPS`), the size below which a group counts as small grows by a quarter until there are not: nobody goes through more in one sitting. Events keep their name and stand alone as long as there is room.
+- **An answer never does more than what is on the screen.** *These stay* writes *never* on what is in the group. The whole event, the whole folder, or a signal for good are separate, quieter buttons, and only these hold for later photos too.
+- **Sending a group is weaker than sending by hand.** The decision has `source: "group"`, so a photo that was sent among a hundred others still stays when its event is left out later.
+- **Nothing answered is asked again**, except from *Answered*, which lists the decisions by the group they were given in (`batch`).
+- **The answers are stored in the background** (`numbers: false` leaves out the counting), so the next group stands there at once.
+
+### A word on the object itself
+
+A photo, a document, an event and a person each have the button *Who gets it?*, and so do many ticked photos or documents. It shows every profile with *always*, *by the rules* and *never*, and what follows from it (`POST /api/share-profiles/membership`). *Never, in any profile* is a decision without a profile (`…/anywhere`).
+
+It is one component, `ShareButton` in `ShareMembership.tsx`, and the hub must not have it. The hub draws the same gallery, documents, events and people, so these never import it: they take it from `useAbilities().share`, which `main.tsx` fills for the app and `hub/desk/Desk.tsx` leaves empty. The window with the profiles comes to the family tree in the same way (`shareDialog`). A test walks the imports of the hub's page and fails when one of the `Share…` components is reached.
 
 ### Which photographs, as opposed to which people
 
@@ -1954,6 +1976,10 @@ Redaction runs immediately after the person filter, so everything downstream see
 | `POST /api/share-profiles/{id}/decide` | say of some records that they go *always*, *never* or by the *rules*; answers the new numbers, what stays all the same and why, and `before` |
 | `POST /api/share-profiles/{id}/restore` | put `before` back, a former *never* included |
 | `GET /api/share-profiles/{id}/items` | the objects of one kind that go, wait or stay, each with its reason; `q` searches people, events, places, folders, years and names, `because` narrows it to one reason (`event:5`, `stay:0`, `reason:never`), `one` is a single object |
+| `GET /api/share-profiles/{id}/sorting` | what waits, in groups, with the signals and their numbers; `signal` narrows it to one |
+| `GET /api/share-profiles/{id}/answered` | the groups answered so far, newest first |
+| `POST /api/share-profiles/membership` | what each profile says of one object or of many |
+| `POST /api/share-profiles/anywhere` | *never, in any profile*, and taking it back |
 | `GET /api/share-profiles/stay-choices` | the folders and places that can be told to stay |
 | `GET /api/share-profiles/{id}/export` | resolve and hand the person set to the same `stream_project_zip` every other export uses |
 
@@ -2532,7 +2558,8 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **A new kind of file travelling in the project ZIP** → three places, and the third is the one that bites: copy it under its own prefix in **both** `create_project_zip` and `stream_project_zip`, rewrite the absolute path stored in the DB to the archive-relative one *before* `project.db` is written (the streaming builder writes the database first), and add the inverse rewrite to `import_project_zip`. `_stage_scan_files` / `_restore_scan_paths` are the worked pair. Anything large enough to matter also needs an opt-in flag threaded through `build_export_db` → both ZIP builders → the endpoint → `ExportModal`, defaulting to off
 - **New table whose rows travel between databases** (project content, as opposed to working state) → give it a `stable_id`: add the model column with `default=_new_stable_id`, add the table name to `STABLE_ID_TABLES` in `database.py` (the ALTER, the index and both backfills read that tuple, so nothing else enumerates them), carry the column through `read_zip_db` behind the `_sid()` guard in `merge_import.py`, check `_find_by_stable_id` before that section's own dedup, and write `_claim_stable_id` on insert. Without it the row cannot survive a round trip: the merge has to guess which local row it is, and for anything without a name to match on it cannot guess at all. See [Cross-database identity](#cross-database-identity)
 - **New selection rule for share profiles** → add it to `RULES` and `_rule_ids` in `backend/share_filter.py`, to `RULE_FIELDS` in `shareRules.ts` (its order is the order on the screen), to the `ShareRule` union in `types.ts`, to the rules table in *Collaboration and share profiles*, and add `share.rule.<name>` to **both** dictionaries. The rule names are stored inside every profile's `rules_json`, so renaming one silently empties every profile that used it
-- **New reason for something to stay at home** → a row in `judge_…` in `backend/share_decide.py`, in the table of `docs/specs/2026-12-26-share-profiles.md` and in `tests/test_share_decide.py`. Never a delete of its own in `build_export_db`: the counts and the review would not know of it. Its words are `share.why.<reason>` in **both** dictionaries (`useReason` in `ShareMembership.tsx`), and `TOLD` in `share_items.py` if the user asked for it. A new signal also goes into `SIGNALS`; a new standing answer into `_standing`, `ShareStay` in `types.ts`, `useStayName`, `KeepDialog` in `ShareParts.tsx` and `share.kind.<by>`
+- **New reason for something to stay at home** → a row in `judge_…` in `backend/share_decide.py`, in the table of `docs/specs/2026-12-26-share-profiles.md` and in `tests/test_share_decide.py`. Never a delete of its own in `build_export_db`: the counts and the review would not know of it. Its words are `share.why.<reason>` in **both** dictionaries (`useReason` in `ShareMembership.tsx`), and `TOLD` in `share_items.py` if the user asked for it. A new signal also goes into `SIGNALS` (its place there says which reason is shown first), `ShareSignal` in `types.ts` and `share.signal.<name>` in both dictionaries; a new standing answer into `_standing`, `ShareStay` in `types.ts`, `useStayName`, `KeepDialog` in `ShareParts.tsx` and `share.kind.<by>`
+- **New place where an object can be put in or kept out of a profile** → `useAbilities().share`, never an import of `ShareMembership.tsx`: the hub draws the same screens
 - **New way to send an archive out** → end it in `ShareReview.tsx` with its own `actionLabel` and `onAction`, never with a direct download from a profile
 - **New kind of item in the review** → `describe()` in `backend/share_contents.py`, `ShareContents` in `types.ts`, `ShareKind` in `types.ts`, `KINDS` in `ShareItems.tsx`, a branch in `find()` in `backend/share_items.py`, `TABS` in `ShareReview.tsx`, and a record rule of the same name (next entry), or *Keep at home* does nothing
 - **New screen that shows people** → a placeholder (`is_placeholder`) must not link to a profile. `displayPersonName` already prints "?", and `personMatches` keeps placeholders out of pickers

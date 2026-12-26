@@ -221,7 +221,7 @@ class Endpoints(unittest.TestCase):
                 self.assertEqual(quick, self.contents(rules, **options)["counts"])
 
     def test_share_and_plain_archives_are_clean(self):
-        profile = self.call("/api/share-profiles", {"name": "Cousins", "rules": self.EVERYONE,
+        profile = self.call("/api/share-profiles", {"name": "Cousins", "rules": {**self.EVERYONE, "ask": None},
                                                     "options": self.OPEN})
         for path in (f"/api/share-profiles/{profile['id']}/export", "/api/projects/export",
                      "/api/export/gedcom?photo_mode=all"):
@@ -232,7 +232,7 @@ class Endpoints(unittest.TestCase):
 
     def test_kept_at_home_in_the_review(self):
         """The calls `ShareReview.tsx` makes: list, add an exclusion, list, export."""
-        profile = self.call("/api/share-profiles", {"name": "Aunts", "rules": self.EVERYONE,
+        profile = self.call("/api/share-profiles", {"name": "Aunts", "rules": {**self.EVERYONE, "ask": None},
                                                     "options": self.OPEN})
         before = self.contents(profile["rules"])
         self.assertIn(6, {p["id"] for p in before["people"]})

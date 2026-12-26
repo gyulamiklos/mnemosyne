@@ -38,6 +38,7 @@ export const emptyRules = (): ShareRules => ({
   include: [{ rule: 'common_line_with', person_id: null }],
   exclude: [],
   closure: { spouses: true, parents_of_included: false },
+  ask: {},
 })
 
 export const defaultOptions = (): ShareOptions => ({

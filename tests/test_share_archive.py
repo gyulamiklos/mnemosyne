@@ -27,6 +27,8 @@ from backend import export_utils, hub_package, share_decide
 
 EVERYONE = {"include": [{"rule": "everyone"}]}
 OPEN = {"living_policy": "include"}
+# Most tests are about the rules, so their profiles ask nothing. A profile made without this asks.
+ASKS_NOTHING = {"ask": None}
 KEPT = "KEPTHOME"               # in every text and file name of what the tests keep at home
 
 # Records of the tests' own: an event with a photo, a copy of it, a document and two sources.
@@ -86,7 +88,7 @@ class ArchiveCase(unittest.TestCase):
             return [db.execute(s, v).fetchall() for s, v in statements]
 
     def profile(self, rules=None, name="Cousins", **options):
-        made = self.call("/api/share-profiles", {"name": name, "rules": {**EVERYONE, **(rules or {})}, "options": {**OPEN, **options}})
+        made = self.call("/api/share-profiles", {"name": name, "rules": {**EVERYONE, **ASKS_NOTHING, **(rules or {})}, "options": {**OPEN, **options}})
         self.addCleanup(self.call, f"/api/share-profiles/{made['id']}", None, "DELETE", raw=True)
         return made["id"]
 
@@ -358,13 +360,14 @@ class Decisions(ArchiveCase):
         self.assertNotIn(LANDSCAPE, self.archive(profile)[0]["images"])
 
     def test_restore_brings_back_a_former_never(self):
-        profile = self.profile({"ask": {"outsider": "send"}})
+        send = {signal: "send" for signal in share_decide.SIGNALS}
+        profile = self.profile({"ask": send})
         self.decide(profile, "images", [OTTO])
         got = self.decide(profile, "images", [OTTO, CLARA], "always", source="group", ask={"outsider": "stay"},
                           stay=[{"by": "period", "from": 2010}])
         self.assertIn(OTTO, self.archive(profile)[0]["images"])
         rules = self.call(f"/api/share-profiles/{profile}/restore", {"before": got["before"]})["rules"]
-        self.assertEqual((rules["ask"], rules.get("stay")), ({"outsider": "send"}, None))
+        self.assertEqual((rules["ask"], rules.get("stay")), (send, None))
         self.assertEqual(rules["exclude"], [{"rule": "images", "ids": [OTTO]}])
         found, _ = self.archive(profile)
         self.assertNotIn(OTTO, found["images"])
@@ -430,7 +433,7 @@ class Decisions(ArchiveCase):
         self.decide(profile, "images", [CLARA], source="group")
         saved = self.saved(profile)
         stored = json.loads(self.sql(("SELECT rules_json FROM share_profiles WHERE id = ?", (profile,)))[0][0][0])
-        self.assertEqual(stored, {**EVERYONE, "exclude": []})
+        self.assertEqual(stored, {**EVERYONE, **ASKS_NOTHING, "exclude": []})
         self.assertEqual(saved["rules"]["exclude"], [{"rule": "events", "ids": [EVENT]}, {"rule": "images", "ids": [OTTO]}])
         less = {**saved["rules"], "exclude": [{"rule": "events", "ids": [EVENT]}]}
         shown = self.call("/api/share-profiles/preview", {"rules": less, "options": OPEN, "profile_id": profile})["counts"]

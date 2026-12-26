@@ -54,7 +54,7 @@ def publish(app: Browser) -> None:
         if state["id"] != job or state["error"]:
             raise SystemExit(f"A cannot publish: {state}")
         return state["result"]
-    selection = {"rules": {"include": [{"rule": "everyone"}]}, "options": {"living_policy": "include"}}
+    selection = {"rules": {"include": [{"rule": "everyone"}], "ask": None}, "options": {"living_policy": "include"}}
     profile = app("/api/share-profiles", {"name": "Everybody", **selection})
     seen = finished(app("/api/hub/review", selection)["job"])["hub"]
     finished(app("/api/hub/publish", {"profile_id": profile["id"], "digest": seen["digest"], "first": seen["first"]})["job"])

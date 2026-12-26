@@ -245,6 +245,9 @@ export function WhatPart(props: PartProps) {
           return <Toggle key={key} label={n ? `${t(label)} · ${n.toLocaleString(locale)}` : t(label)} checked={options[key] !== false} onChange={v => onOptions(o => ({ ...o, [key]: v }))} />
         })}
       </div>
+      <div className="border-t border-line pt-4">
+        <Toggle label={t('share.askDoubtful')} checked={!!props.rules.ask} onChange={v => props.onRules(r => ({ ...r, ask: v ? {} : null }))} />
+      </div>
       {options.include_images !== false && (
         <div className="flex flex-col gap-3 border-t border-line pt-4">
           <Toggle label={t('share.photoScope')} checked={!!kinship} onChange={v => v ? near({}) : onOptions(o => ({ ...o, photo_kinship: null }))} />

@@ -210,7 +210,7 @@ class EmptyHub(WithAccounts, HubCase):
                     self.assertEqual(json.loads(error.read())["code"], why)
             self.assertEqual(local("/api/hub/status")["url"], self.address)
 
-            rules, options = {"include": [{"rule": "everyone"}]}, {"living_policy": "include"}
+            rules, options = {"include": [{"rule": "everyone"}], "ask": None}, {"living_policy": "include"}
             profile = local("/api/share-profiles", {"name": "Everybody", "rules": rules, "options": options})
             seen = finished(local("/api/hub/review", {"rules": rules, "options": options})["job"])["hub"]
             self.assertEqual((seen["first"], seen["personal"]), (True, True))

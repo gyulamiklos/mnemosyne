@@ -222,6 +222,8 @@ function Send({ status, onWide }: { status: HubStatus; onWide: (wide: boolean) =
   const { persons, familyMap, nameOrder } = usePersonDirectory()
   const { data: profiles } = useQuery({ queryKey: ['share-profiles'], queryFn: api.share.list, staleTime: 0 })
   const [editing, setEditing] = useState<ShareProfile | 'new' | null>(null)
+  /** The profile opens on what waits in it. */
+  const [sorting, setSorting] = useState(false)
   const [reviewing, setReviewing] = useState<ShareProfile | null>(null)
   /** The review was reached from this profile, so it leads back there. */
   const [backTo, setBackTo] = useState<ShareProfile | null>(null)
@@ -302,10 +304,10 @@ function Send({ status, onWide }: { status: HubStatus; onWide: (wide: boolean) =
   if (editing) {
     return (
       <div className="h-[calc(100dvh-11rem)] min-h-[34rem] overflow-hidden rounded-xl border border-line bg-sheet">
-        <ShareProfileEditor profile={editing === 'new' ? null : editing} persons={persons} familyMap={familyMap}
+        <ShareProfileEditor sorting={sorting} profile={editing === 'new' ? null : editing} persons={persons} familyMap={familyMap}
           newOptions={{ living_policy: 'include' }} newName={t('hubTab.partName')}
-          onBack={() => setEditing(null)}
-          onReview={p => { setEditing(null); setBackTo(p); setReviewing(p) }} />
+          onBack={() => { setSorting(false); setEditing(null) }}
+          onReview={p => { setSorting(false); setEditing(null); setBackTo(p); setReviewing(p) }} />
       </div>
     )
   }
@@ -321,7 +323,8 @@ function Send({ status, onWide }: { status: HubStatus; onWide: (wide: boolean) =
             actionLabel={t('hubTab.send')}
             extra={c => c.hub && <PackageNotes hub={c.hub} nameOf={nameOf} personLines={personLines} />}
             onAction={(p, c) => { setReviewing(p); if (c.hub) publish(p, c.hub) }}
-            onBack={p => { setReviewing(null); setMessage(null); if (backTo) setEditing(p) }} />
+            onBack={p => { setReviewing(null); setMessage(null); if (backTo) setEditing(p) }}
+            onSort={p => { setReviewing(null); setMessage(null); setSorting(true); setEditing(p) }} />
         </div>
         {sending && (
           <div role="status" className="absolute inset-x-5 top-24 rounded-xl border border-zinc-700 bg-zinc-800 p-4 shadow-2xl">

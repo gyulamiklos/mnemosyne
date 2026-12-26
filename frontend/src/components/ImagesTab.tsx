@@ -653,6 +653,7 @@ export default function ImagesTab({
           {can.privacy && <Button icon={allPrivate ? 'lock-open' : 'lock'} onClick={() => markSelectedPrivate(!allPrivate)} busy={bulkPrivacying} disabled={bulkDeleting || exportingSelected}>
             {bulkPrivacying ? t('images.saving') : allPrivate ? t('images.makePublic') : t('images.makePrivate')}
           </Button>}
+          {can.share && <can.share kind="images" ids={[...selected]} />}
           <Button variant="danger" icon="trash" onClick={deleteSelected} busy={bulkDeleting} disabled={exportingSelected || bulkPrivacying}>
             {bulkDeleting ? t('images.deleting') : t('images.deleteN', { n: selected.size })}
           </Button>

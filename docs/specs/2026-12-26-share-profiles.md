@@ -151,7 +151,7 @@ All from what the database holds. Only faces that were not dismissed count.
 - Not used: *nobody linked*, because such a photo does not go anyway. It is an offer instead, see below.
 - The scanner's near-duplicates never go, because they have no faces; only a kept one can be in a burst.
 
-A profile stores per signal `ask`, `send` or `stay` in `rules.ask`. New profiles ask about all. **A profile without `rules.ask` is an old one and sends, as before.** The server writes `rules.ask` into every profile it creates, so *Everybody* of the hub asks as well. A signal added later that a profile with `rules.ask` does not mention counts as `ask`. Where several speak, `stay` wins over `ask`, `ask` over `send`.
+A profile stores per signal `ask`, `send` or `stay` in `rules.ask`. New profiles ask about all. **A profile without `rules.ask` is an old one and sends, as before; `null` says the same on purpose.** The server writes `rules.ask` into every profile it creates, so *Everybody* of the hub asks as well. A signal added later that a profile with `rules.ask` does not mention counts as `ask`. Where several speak, `stay` wins over `ask`, `ask` over `send`.
 
 ### Groups
 
@@ -159,7 +159,7 @@ What waits is put in groups, so that one glance and one key decide many:
 
 1. By event, if it is in one (the first by date). An event is never split.
 2. Otherwise by folder and month; more than 200 are split by day.
-3. Groups under 8 are joined by month, then by year, so that no long tail of single photos is left.
+3. Groups under 8 are joined by month, then by year and by decade, and what is left goes into one, so that no long tail of single photos is left. An event stands alone, however small, while there are at most 60 groups. If there are more, the 8 grows by a quarter until there are not.
 4. Largest first.
 5. Documents stand after the photos, grouped by the first person linked to them, then by decade; the first page and the title are shown. Keys and answers are the same.
 
@@ -191,9 +191,9 @@ Above the groups the signals stand as filters with their numbers. With one chose
 
 ## On the object itself
 
-In the photo viewer, the document window, the event and the person panel: a *Sharing* button. It opens one line for each profile: its name, *Always · By the rules · Never*, and what follows from it now with the reason. Under them stands *Never, in any profile*. On ticked objects the same opens from the selection bar; where they differ, no choice is lit and the line says *12 go, 30 stay*.
+In the photo viewer, the document window, the event and the person panel: a *Who gets it?* button. It opens one line for each profile: its name, *Always · By the rules · Never*, and what follows from it now with the reason. Under them stands *Never, in any profile*. On ticked objects the same opens from the selection bar; where they differ, no choice is lit and the line says *12 go, 30 stay*.
 
-It is one component, `ShareMembership.tsx`, and it must not appear in the hub: the hub's pages reuse the app's gallery, documents, events and people. It hangs on a new ability `share` in `abilities.tsx`, `true` in the app and `false` in `hub/desk/Desk.tsx`.
+It is one component, `ShareMembership.tsx`, and it must not appear in the hub: the hub's pages reuse the app's gallery, documents, events and people. It hangs on a new ability `share` in `abilities.tsx`: the component itself in the app, `null` in `hub/desk/Desk.tsx`.
 
 Privacy stays a separate button. *Private* means nobody ever gets it; *Never* means not in this profile. On a private object the panel says so and offers nothing.
 
@@ -339,7 +339,7 @@ Tests in `tests/test_share_decide.py` (rules, no database) and `tests/test_share
 | 18 | Names and paths of folders, words of links to photos | `test_no_trace_of_a_folder_that_stays`, `test_photo_links` |
 | 19 | A standing answer whose person or folder is gone | `test_lost_stay_refuses` |
 | 20 | *Never, in any profile* forgotten by a new profile | `test_never_anywhere` |
-| 21 | The panel or a profile's name in the hub's pages | `test_hub_page_has_no_sharing`: the ability is `false`, and the words are not in the built hub page |
+| 21 | The panel or a profile's name in the hub's pages | `test_hub_page_has_no_sharing`: the ability is `null`, and no `Share…` component is reached from the hub's page. The words themselves are in it, because both pages have one dictionary |
 
 **Not caught by a test, and said to the user:** a photo of the same moment that was never marked as a copy; the title of a left-out event in running text (a note, a letter); the face of somebody left out on a photo that goes, of which the review counts the photos; the name of a file or folder, which goes with the photo in a ZIP (`images.source_path`) as it does today; a copy that was edited or saved in another size and so has another hash.
 

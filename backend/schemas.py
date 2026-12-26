@@ -340,8 +340,21 @@ class ShareDecide(BaseModel):
     answer: Literal["always", "never", "rules"]
     source: Literal["hand", "group"] = "hand"
     batch_label: Optional[str] = None
+    batch: Optional[str] = None         # answers given one by one that belong together
+    # Without the numbers it is stored at once: whoever goes through a group does not wait for them.
+    numbers: bool = True
     stay: Optional[list[dict]] = None
     ask: Optional[dict[str, Literal["ask", "send", "stay"]]] = None
+
+
+class ShareObjects(BaseModel):
+    """Some objects of one kind, wherever in the app they were chosen."""
+    kind: Literal["persons", "images", "documents", "events", "notes"]
+    ids: list[int]
+
+
+class ShareAnywhere(ShareObjects):
+    never: bool
 
 
 class ShareDecision(BaseModel):

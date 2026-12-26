@@ -139,6 +139,7 @@ function EventDetailView({ ev, persons, onBack, onEdit, onEventUpdated, onNavToC
           }}>
           {ev.is_private ? t('events.private') : t('events.makePrivate')}
         </Button>}
+        {can.share && <can.share key={ev.id} kind="events" ids={[ev.id]} />}
       </>} primary={can.edit && <Button variant="primary" icon="edit" onClick={onEdit}>{t('events.editEvent')}</Button>} />
 
       {/* Header card */}

@@ -6,7 +6,24 @@
 import { createContext, useContext, type ComponentType } from 'react'
 import { useSettings } from './SettingsContext'
 import type { Look } from './look'
-import type { ImageItem } from './types'
+import type { ImageItem, PersonFull, Relation, ShareKind } from './types'
+import type { ButtonVariant, ControlSize } from './ui/Button'
+
+export interface ShareButtonProps {
+  kind: ShareKind
+  ids: number[]
+  iconOnly?: boolean
+  variant?: ButtonVariant
+  size?: ControlSize
+  className?: string
+}
+
+export interface ShareDialogProps {
+  persons: PersonFull[]
+  relations: Relation[]
+  onClose: () => void
+  onPreviewOnTree?: (ids: number[], label: string) => void
+}
 
 export interface Abilities {
   /** Change people, relations, events, notes and documents. Without it no control for that is drawn. */
@@ -25,6 +42,10 @@ export interface Abilities {
   addPhotos: (() => void) | null
   /** Drawn in the viewer of a photo in place of its date and of the people on it, where more can be said about them. */
   photo: { Day: ComponentType<{ img: ImageItem }>; Known: ComponentType<{ img: ImageItem }> } | null
+  /** The button that says which share profiles an object goes with, and the window with the profiles.
+   *  Components and not a yes, so that the page of the hub is built without them. The app gives them in main.tsx. */
+  share: ComponentType<ShareButtonProps> | null
+  shareDialog: ComponentType<ShareDialogProps> | null
   /** Share, export and import. */
   transfer: boolean
   /** What is kept with the project: the pinned person, the names of the families. */
@@ -39,8 +60,8 @@ export interface Abilities {
   report: (message: string) => void
 }
 
-const DESKTOP: Abilities = {
-  edit: true, privacy: true, faces: true, files: true, reading: true, shows: () => true, addPhotos: null, photo: null, transfer: true, project: true,
+export const DESKTOP: Abilities = {
+  edit: true, privacy: true, faces: true, files: true, reading: true, shows: () => true, addPhotos: null, photo: null, share: null, shareDialog: null, transfer: true, project: true,
   arrangement: null, sees: { photos: true, everything: true }, changed: new Set(), report: message => alert(message),
 }
 

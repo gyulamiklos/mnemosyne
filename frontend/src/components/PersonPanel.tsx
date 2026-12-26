@@ -2179,6 +2179,7 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
                 title={person.is_private ? t('person.personPrivacyOn') : t('person.personPrivacyOff')} onClick={() => privacyMut.mutate(!person.is_private)}>
                 {person.is_private ? t('images.private') : t('images.makePrivate')}
               </Button>}
+              {can.share && <can.share key={person.id} kind="persons" ids={[person.id]} variant="quiet" />}
               {canDeletePerson && <Button variant="quiet" icon="trash" onClick={() => setConfirmDelete(true)}>{t('person.deletePerson')}</Button>}
             </div>
           </header>
@@ -2188,6 +2189,7 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
               {can.edit && !editingHeader && <IconButton icon="edit" label={t('person.editName')} onClick={startHeaderEdit} />}
               {can.privacy && <IconButton icon={person.is_private ? 'lock' : 'lock-open'} active={person.is_private} disabled={privacyMut.isPending}
                 label={person.is_private ? t('person.personPrivacyOn') : t('person.personPrivacyOff')} onClick={() => privacyMut.mutate(!person.is_private)} />}
+              {can.share && <can.share key={person.id} kind="persons" ids={[person.id]} iconOnly variant="quiet" />}
               <IconButton icon="network" label={t('person.findPath')} onClick={() => setRelatePickerOpen(true)} />
               {can.edit && <IconButton icon="merge" label={t('person.mergeWith')} onClick={() => setMergePickerOpen(true)} />}
               {canDeletePerson && <IconButton icon="trash" label={t('person.deletePerson')} onClick={() => setConfirmDelete(true)} />}
@@ -2230,6 +2232,7 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
                 <div className="flex justify-end">
                   {can.privacy && <IconButton icon={person.is_private ? 'lock' : 'lock-open'} active={person.is_private} disabled={privacyMut.isPending}
                     label={person.is_private ? t('person.personPrivacyOn') : t('person.personPrivacyOff')} onClick={() => privacyMut.mutate(!person.is_private)} />}
+                  {can.share && <can.share key={person.id} kind="persons" ids={[person.id]} iconOnly variant="quiet" />}
                   <IconButton icon="network" label={t('person.findPath')} onClick={() => setRelatePickerOpen(true)} />
                   {can.edit && <IconButton icon="merge" label={t('person.mergeWith')} onClick={() => setMergePickerOpen(true)} />}
                   {canDeletePerson && <IconButton icon="trash" label={t('person.deletePerson')} onClick={() => setConfirmDelete(true)} />}

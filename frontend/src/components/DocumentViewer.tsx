@@ -823,6 +823,7 @@ export default function DocumentViewer({ doc, onClose, onNavToPerson, onNavToDoc
             </svg>
             {t('docViewer.download')}
           </a>
+          {can.share && <can.share key={doc.id} kind="documents" ids={[doc.id]} />}
           {/* Redundant for images — clicking the preview above already opens the same carousel. */}
           {!isImage(mime) && (isPdf(mime) || isAudio(mime) || isVideo(mime) || allFiles.length > 1) && (
             <a href={fileUrl} target="_blank" rel="noreferrer"

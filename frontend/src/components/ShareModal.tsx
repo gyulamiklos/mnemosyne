@@ -1,6 +1,7 @@
 /** Sharing a branch as a ZIP: the profiles, one of them open, and the review before the download. */
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import type { ShareDialogProps } from '../abilities'
 import { api, downloadViaBrowser } from '../api'
 import { useSettings, useT } from '../SettingsContext'
 import { useFamilyContext } from '../familyContext'
@@ -8,20 +9,16 @@ import { Button, Dialog, EmptyState, SkeletonList } from '../ui'
 import ShareProfile from './ShareProfile'
 import ShareProfiles from './ShareProfiles'
 import ShareReview from './ShareReview'
-import type { PersonFull, Relation, ShareProfile as Profile } from '../types'
+import type { ShareProfile as Profile } from '../types'
 
-export default function ShareModal({ persons, relations, onClose, onPreviewOnTree }: {
-  persons: PersonFull[]
-  relations: Relation[]
-  onClose: () => void
-  onPreviewOnTree?: (ids: number[], label: string) => void
-}) {
+export default function ShareModal({ persons, relations, onClose, onPreviewOnTree }: ShareDialogProps) {
   const t = useT()
   const { nameOrder } = useSettings()
   const familyMap = useFamilyContext(persons, relations, nameOrder)
   const { data: profiles, error } = useQuery({ queryKey: ['share-profiles'], queryFn: api.share.list, staleTime: 0 })
   const [open, setOpen] = useState<Profile | 'new' | null>(null)
   const [reviewing, setReviewing] = useState<Profile | null>(null)
+  const [sorting, setSorting] = useState(false)
   const editing = open !== null && !reviewing
 
   return (
@@ -30,10 +27,10 @@ export default function ShareModal({ persons, relations, onClose, onPreviewOnTre
       {reviewing ? (
         <ShareReview key={reviewing.id} profile={reviewing} persons={persons} familyMap={familyMap} actionLabel={t('share.download')}
           onAction={p => { downloadViaBrowser(api.share.exportUrl(p.id)); setReviewing(null); setOpen(null) }}
-          onBack={p => { setOpen(p); setReviewing(null) }} />
+          onBack={p => { setSorting(false); setOpen(p); setReviewing(null) }} onSort={p => { setSorting(true); setOpen(p); setReviewing(null) }} />
       ) : editing ? (
         <div className="h-full border-t border-line">
-          <ShareProfile profile={open === 'new' ? null : open} persons={persons} familyMap={familyMap} onBack={() => setOpen(null)}
+          <ShareProfile sorting={sorting} profile={open === 'new' ? null : open} persons={persons} familyMap={familyMap} onBack={() => { setSorting(false); setOpen(null) }}
             onReview={p => { setOpen(p); setReviewing(p) }}
             onShowOnTree={onPreviewOnTree && ((ids, label) => { onPreviewOnTree(ids, label); onClose() })} />
         </div>

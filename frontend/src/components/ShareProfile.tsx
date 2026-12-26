@@ -13,6 +13,7 @@ import { useDateLocale, useT } from '../SettingsContext'
 import type { useFamilyContext } from '../familyContext'
 import { defaultOptions, emptyRules, rulesAlone } from '../shareRules'
 import { Button, EmptyState, IconButton, Input, Toast } from '../ui'
+import ShareSorting from './ShareSorting'
 import ShareItems, { ShareItemView, type OpenItem, type ShareView } from './ShareItems'
 import { choosesSomebody, HomePart, LivingPart, Part, SWITCHES, useCount, useRuleSentence, WhatPart, WhoPart } from './ShareParts'
 import type { PersonFull, ShareBefore, ShareItem, ShareKind, ShareOptions, ShareProfile as Profile, ShareRules, ShareStay } from '../types'
@@ -29,7 +30,7 @@ function lostEntry(error: unknown): { at: number; entry: ShareStay } | null {
   } catch { return null }
 }
 
-export default function ShareProfile({ profile: given, persons, familyMap, newOptions, newName, onBack, onReview, onShowOnTree }: {
+export default function ShareProfile({ profile: given, persons, familyMap, newOptions, newName, onBack, onReview, onShowOnTree, sorting: startSorting = false }: {
   /** Nothing yet: a new one. */
   profile: Profile | null
   persons: PersonFull[]
@@ -38,6 +39,8 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
   newOptions?: Partial<ShareOptions>
   /** What a new one is called until it has a name; otherwise it is named after its first rule. */
   newName?: string
+  /** Open on what waits. */
+  sorting?: boolean
   onBack: () => void
   onReview: (profile: Profile) => void
   onShowOnTree?: (ids: number[], label: string) => void
@@ -55,6 +58,7 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
   const [part, setPart] = useState<'who' | 'living' | 'what' | 'home' | null>(given ? null : 'who')
   const [view, setView] = useState<ShareView>({ kind: 'images', answer: 'go' })
   const [open, setOpen] = useState<OpenItem | null>(null)
+  const [sorting, setSorting] = useState(startSorting && !!given)
   const [right, setRight] = useState(false)           // on a narrow window: which of the two sides
   const [state, setState] = useState<'saved' | 'saving' | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -184,6 +188,15 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
   const { singles } = preview?.at_home ?? {}
   const something = left > 0 || !!singles && singles.images + singles.documents + singles.notes > 0
 
+  if (sorting && profile) return (
+    <Frame note={null}>
+      <ShareSorting profile={profile} onClose={p => {
+        // The sorting stores standing answers. The draft must have them, or the next change would drop them.
+        if (p) { took(p); setDraft(d => ({ ...d, rules: { ...d.rules, stay: p.rules.stay, ask: p.rules.ask } })) }
+        setSorting(false)
+      }} />
+    </Frame>
+  )
   if (open && profile) return (
     <Frame note={done && <Done text={done.text} onUndo={() => undo(done.before)} onDismiss={() => setDone(null)} />}>
       <ShareItemView profile={profile} persons={persons} familyMap={familyMap} open={open} onOpen={setOpen} onClose={() => setOpen(null)}
@@ -253,7 +266,7 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
             )}
             {waiting > 0 && (
               <Part warm title={t('share.waiting')} count={waiting} summary={t('share.waiting.about')}
-                onToggle={() => look({ kind: preview!.waiting.images ? 'images' : 'documents', answer: 'wait' })} />
+                onToggle={async () => { if (await flush()) setSorting(true) }} />
             )}
           </div>
           <footer className="shrink-0 flex gap-2 border-t border-line px-5 py-4">

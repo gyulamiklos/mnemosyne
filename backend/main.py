@@ -39,6 +39,7 @@ from . import export_utils
 from . import privacy, share_decide, share_filter
 from . import share_contents as share_contents_reader
 from . import share_items
+from . import share_sorting
 from . import field_values as field_values_mod
 from . import places as places_mod
 from . import transcriber
@@ -57,7 +58,7 @@ from .schemas import (
     AiSettingsUpdate, WebResearchSettingsUpdate, ChatThreadCreate, ChatThreadUpdate, ChatSendRequest,
     DocumentAiSettingsUpdate, TranscriptBatchCreate, TranscriptBatchStart,
     TranscriptPageUpdate, DocumentTranscribeRequest, TranscriptPageImport, TranscriptBatchAsk,
-    AppPageReport, ShareContentsRequest, ShareDecide, ShareRestore, ShareRulesPreview, ShareProfileCreate, ShareProfileUpdate,
+    AppPageReport, ShareAnywhere, ShareContentsRequest, ShareDecide, ShareObjects, ShareRestore, ShareRulesPreview, ShareProfileCreate, ShareProfileUpdate,
     HubSettingsUpdate, HubConnect, HubPublishRequest, HubBranchConnect, HubMemberCreate, HubPullApply, HubEventCreate, HubQrRequest, HubAccept,
 )
 from .image_utils import load_image_bgr, crop_thumbnail, IMAGE_EXTENSIONS
@@ -442,17 +443,19 @@ def _store_share_rules(db: Session, p: "DBShareProfile", rules: dict) -> None:
     p.rules_json = json.dumps(rest, ensure_ascii=False)
 
 
-def _share_resolve(db: Session, rules: dict, options: dict, profile_id: int | None = None) -> dict:
+def _share_resolve(db: Session, rules: dict, options: dict, profile_id: int | None = None,
+                   data: "share_decide.Data | None" = None) -> dict:
     """What an export of these rules would send. `share_decide.decide` answers it, and the counts,
     the reasons and the lists for `build_export_db` are all read from that one answer.
 
     `person_ids` go, `redact_ids` go emptied, `strips` go whole but without one kind of material.
     `only` is every photo, document and event that goes. With `profile_id` the decisions about
-    single records count too; the rules may still be unsaved.
+    single records count too; the rules may still be unsaved. `data` is what `share_decide.load`
+    read, for a caller that asks about several profiles.
     """
     rules, options = rules or {}, options or {}
     conn = db.connection()
-    data = share_decide.load(lambda sql: conn.exec_driver_sql(sql).fetchall())
+    data = data or share_decide.load(lambda sql: conn.exec_driver_sql(sql).fetchall())
     decisions = _share_decisions(db, rules, profile_id)
     pulled, proband = _pulled_left_out(db, options), project_manager.get_default_proband()
     try:
@@ -570,7 +573,9 @@ def create_share_profile(body: ShareProfileCreate, db: Session = Depends(get_db)
     )
     db.add(p)
     db.flush()
-    _store_share_rules(db, p, body.rules or {})
+    # A new profile asks about what a signal speaks against. Without `ask` it would be an old one,
+    # which sends such photos as it always did. `None` says so on purpose.
+    _store_share_rules(db, p, {"ask": {}, **(body.rules or {})})
     db.commit()
     db.refresh(p)
     return _share_profile_dict(db, p)
@@ -587,7 +592,9 @@ def update_share_profile(profile_id: int, body: ShareProfileUpdate, db: Session 
     if "notes" in data:
         p.notes = data["notes"]
     if data.get("rules") is not None:
-        _store_share_rules(db, p, data["rules"])
+        ask = _json_or(p.rules_json, {}).get("ask")
+        # A client that does not know about the signals must not switch them off by leaving them out.
+        _store_share_rules(db, p, data["rules"] if ask is None else {"ask": ask, **data["rules"]})
     if data.get("options") is not None:
         # What was there at the last sending is noted by the sending, and not by a client.
         sent = _json_or(p.options_json, {}).get("last_sent")
@@ -622,7 +629,7 @@ def decide_share(profile_id: int, body: ShareDecide, db: Session = Depends(get_d
     rules = _json_or(p.rules_json, {})
     before = {"kind": body.kind, "decisions": [], "standing": None}
     records = _records(db, body.kind, body.ids)
-    batch, rows = str(uuid.uuid4()), _decided_rows(db, p.id)
+    batch, rows = body.batch or str(uuid.uuid4()), _decided_rows(db, p.id)
     for record in records:
         old = rows.get((body.kind, record.stable_id))
         was = _decision_dict(old) if old else None
@@ -633,6 +640,9 @@ def decide_share(profile_id: int, body: ShareDecide, db: Session = Depends(get_d
         rules |= {k: v for k, v in (("stay", body.stay), ("ask", body.ask)) if v is not None}
         p.rules_json = json.dumps(rules, ensure_ascii=False)
     p.updated_at = datetime.now().isoformat()
+    if not body.numbers and before["standing"] is None:
+        db.commit()
+        return {"before": before}
     db.flush()
     resolved = _share_resolve(db, rules, _json_or(p.options_json, {}), p.id)     # refuses a standing answer that means nothing
     db.commit()
@@ -642,6 +652,87 @@ def decide_share(profile_id: int, body: ShareDecide, db: Session = Depends(get_d
         if verdict.answer != share_decide.GO:
             still_home[verdict.reason] = still_home.get(verdict.reason, 0) + 1
     return {"counts": resolved["counts"], **resolved["summary"], "still_home": still_home, "before": before, "profile": _share_profile_dict(db, p)}
+
+
+@app.get("/api/share-profiles/{profile_id}/sorting")
+def share_profile_sorting(
+    profile_id: int, signal: Optional[Literal[share_decide.SIGNALS]] = None, db: Session = Depends(get_db),
+):
+    """What waits, in groups; with `signal` only what this one speaks against."""
+    p = db.get(DBShareProfile, profile_id)
+    if not p:
+        raise HTTPException(404, "Profile not found")
+    resolved, conn = _share_resolve(db, _json_or(p.rules_json, {}), _json_or(p.options_json, {}), p.id), db.connection()
+    return share_sorting.sorting(
+        lambda sql: conn.exec_driver_sql(sql).fetchall(), resolved["data"], resolved["decided"], signal)
+
+
+@app.get("/api/share-profiles/{profile_id}/answered")
+def share_profile_answered(profile_id: int, db: Session = Depends(get_db)):
+    """What was answered while sorting, to ask again: `decide` with `rules` on the ids of one."""
+    p = db.get(DBShareProfile, profile_id)
+    if not p:
+        raise HTTPException(404, "Profile not found")
+    rows = db.query(DBShareDecision).filter(
+        DBShareDecision.profile_id == p.id, DBShareDecision.batch_label.isnot(None)).order_by(DBShareDecision.id).all()
+    numbers = {kind: {sid: i for i, sid in db.query(model.id, model.stable_id)}
+               for kind, model in _SHARE_KINDS.items() if any(r.kind == kind for r in rows)}
+    return share_sorting.answered([_decision_dict(r) for r in rows], _json_or(p.rules_json, {}), numbers)
+
+
+@app.post("/api/share-profiles/membership")
+def share_membership(body: ShareObjects, db: Session = Depends(get_db)):
+    """For each profile what was said of these objects, and how many of them go, wait and stay; for
+    one object the reason as well."""
+    conn = db.connection()
+
+    def rows(sql):
+        return conn.exec_driver_sql(sql).fetchall()
+    records = _records(db, body.kind, body.ids)
+    ids, stable = [r.id for r in records], {r.stable_id for r in records if r.stable_id}
+    said = db.query(DBShareDecision).filter(DBShareDecision.kind == body.kind).all()
+    said = [d for d in said if d.stable_id in stable]
+    data = share_decide.load(rows)
+    profiles = []
+    for p in db.query(DBShareProfile).order_by(DBShareProfile.name, DBShareProfile.id):
+        mine = [d.answer for d in said if d.profile_id == p.id]
+        about = {"id": p.id, "name": p.name, "lost": False, "answers": None, "item": None, "set": {
+            "always": mine.count("always"), "never": mine.count("never"), "rules": len(ids) - len(mine)}}
+        profiles.append(about)
+        rules = _json_or(p.rules_json, {})
+        try:
+            decided = _share_resolve(db, rules, _json_or(p.options_json, {}), p.id, data)["decided"]
+        except HTTPException:       # a standing answer that cannot be followed: nothing of it is sent
+            about["lost"] = True
+            continue
+        verdicts = [decided.verdicts[body.kind][i].answer for i in ids]
+        about["answers"] = {a: verdicts.count(a) for a in (share_decide.GO, share_decide.WAIT, share_decide.STAY)}
+        if len(ids) == 1:
+            about["item"] = share_items.find(rows, data, decided, rules.get("stay"), body.kind, one=ids[0])["items"][0]
+    held = getattr(data.held, body.kind)
+    return {"count": len(ids), "private": sum(i in held for i in ids),
+            "anywhere": sum(d.profile_id is None for d in said), "profiles": profiles}
+
+
+@app.post("/api/share-profiles/anywhere", status_code=204)
+def share_never_anywhere(body: ShareAnywhere, db: Session = Depends(get_db)):
+    """Never, in any profile, those made later included; or take that back."""
+    rows = {r.stable_id: r for r in db.query(DBShareDecision).filter(
+        DBShareDecision.profile_id.is_(None), DBShareDecision.kind == body.kind)}
+    for record in _records(db, body.kind, body.ids):
+        if not record.stable_id:
+            record.stable_id = str(uuid.uuid4())
+        row = rows.get(record.stable_id)
+        if row and not body.never:
+            db.delete(row)
+        elif body.never and not row:
+            db.add(DBShareDecision(
+                kind=body.kind, stable_id=record.stable_id, answer="never", source="hand",
+                content_hash=record.content_hash if body.kind == "images" else None, decided_at=datetime.now().isoformat()))
+    now = datetime.now().isoformat()
+    db.query(DBShareProfile).update({DBShareProfile.updated_at: now})   # what the screens know of them is old
+    db.commit()
+    return Response(status_code=204)
 
 
 @app.post("/api/share-profiles/{profile_id}/restore")

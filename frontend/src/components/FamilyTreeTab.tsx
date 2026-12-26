@@ -9,7 +9,6 @@ import type { PersonFull, Relation } from '../types'
 import TreeView from './TreeView'
 import PersonPanel from './PersonPanel'
 import ExportModal from './ExportModal'
-import ShareModal from './ShareModal'
 import LockIcon from './LockIcon'
 import StatisticsView from './StatisticsView'
 import GedcomImportModal from './GedcomImportModal'
@@ -607,7 +606,7 @@ export default function FamilyTreeTab({
         <PageHeader title={title ?? t('tab.genealogy')} className="mb-0!"
           meta={t('tree.statsLine', { persons: displayPersons.length, relations: displayRelations.length })}
           actions={can.transfer && <>
-            {persons.length > 0 && <Button icon="share" onClick={() => setShowShareModal(true)} title={t('share.title')}>{t('share.button')}</Button>}
+            {can.shareDialog && persons.length > 0 && <Button icon="share" onClick={() => setShowShareModal(true)} title={t('share.title')}>{t('share.button')}</Button>}
             <Menu label={t('ui.more')} busy={exporting || exportingGedcom} items={[
               // Only a chosen family can be exported as a picture.
               ...(activeGroup ? [{ icon: 'photo' as const, label: exporting ? t('tree.exportingPng') : t('tree.exportPng'), hint: t('tree.exportTreeTooltip'), disabled: exporting, onSelect: () => setShowExportModal(true) }] : []),
@@ -742,8 +741,8 @@ export default function FamilyTreeTab({
         />
       )}
 
-      {showShareModal && (
-        <ShareModal
+      {showShareModal && can.shareDialog && (
+        <can.shareDialog
           persons={persons}
           relations={relations}
           onPreviewOnTree={applySharePreview}

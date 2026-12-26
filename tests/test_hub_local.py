@@ -114,7 +114,7 @@ class HomeCase(unittest.TestCase):
                 return state["result"]
             local("/api/hub/settings", {"url": self.here, "key": key}, "PUT")
             self.assertEqual(local("/api/hub/test", method="POST"), {"title": "Oak family"})
-            rules, options = {"include": [{"rule": "everyone"}]}, {"living_policy": "include"}
+            rules, options = {"include": [{"rule": "everyone"}], "ask": None}, {"living_policy": "include"}
             profile = local("/api/share-profiles", {"name": "Relatives", "rules": rules, "options": options})
             seen = finished(local("/api/hub/review", {"rules": rules, "options": options})["job"])["hub"]
             finished(local("/api/hub/publish", {"profile_id": profile["id"], "digest": seen["digest"],

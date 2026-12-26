@@ -19,6 +19,7 @@ import { api } from '../api'
 import { displayPersonName, formatPartialDate, useDateLocale, useSettings, useT } from '../SettingsContext'
 import { FamilyContextLines, personLifeSummary, type useFamilyContext } from '../familyContext'
 import { plainMentions } from '../markdown'
+import { Button } from '../ui'
 import { useRecordOptions } from '../shareRecords'
 import { keepAtHome, keptAtHome, sendAfterAll } from '../shareRules'
 import type { PersonFull, PullKind, ShareBefore, ShareContents, ShareKind, ShareNameInText, ShareOptions, ShareProfile, ShareRules } from '../types'
@@ -108,7 +109,7 @@ export function Warning({ title, desc, rows }: { title: string; desc: string; ro
 // ── Review ────────────────────────────────────────────────────────────────────
 
 export default function ShareReview({
-  profile, persons, familyMap, actionLabel, onAction, onBack,
+  profile, persons, familyMap, actionLabel, onAction, onBack, onSort,
   load = api.share.contents, intro, listing, extra,
 }: {
   profile: ShareProfile
@@ -118,6 +119,8 @@ export default function ShareReview({
   onAction: (profile: ShareProfile, contents: ShareContents) => void
   /** With the profile as it is after what was decided here. */
   onBack: (profile: ShareProfile) => void
+  /** The same, to decide about what waits. */
+  onSort: (profile: ShareProfile) => void
   load?: (rules: ShareRules, options: ShareOptions, profileId: number) => Promise<ShareContents>
   intro?: string
   /** Shown while the contents are being listed. */
@@ -401,7 +404,10 @@ export default function ShareReview({
         <>
           {extra?.(data)}
           {data.waiting.images + data.waiting.documents > 0 && (
-            <p className="text-sm text-amber-300">{t('review.waiting', { n: data.waiting.images + data.waiting.documents })}</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="min-w-0 flex-1 text-sm text-amber-300">{t('review.waiting', { n: data.waiting.images + data.waiting.documents })}</p>
+              <Button size="md" onClick={async () => { await queue.current; onSort(saved.current) }}>{t('review.decide')}</Button>
+            </div>
           )}
           {newlyHome.length > 0 && (
             <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 flex flex-col gap-3" data-notice="events-take-photos">

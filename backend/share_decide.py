@@ -12,9 +12,11 @@ Two principles settle the hard cases. Staying at home is decided for things to c
 sending only for things seen. And doubt stays at home: whatever waits for an answer does not go.
 """
 
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Callable, Iterable, NamedTuple, Optional
 
 from . import privacy, share_filter
@@ -27,8 +29,12 @@ KINDS = ("persons", "images", "documents", "events", "notes")
 # by hand. Rules that come back with it replace those decisions; rules without it only add to them.
 COMPLETE = "records"
 
-SIGNALS = ("outsider", "undated")
+# What can speak against a photo or a document. Of several the first one is the reason shown.
+SIGNALS = ("outsider", "private_event", "household", "unknown", "burst", "screenshot", "undated")
+BURST_SECONDS, BURST_ALIKE = 60, 12     # of the 64 bits of a dHash
 PERIOD_KINDS = ("images", "documents", "events")
+
+_SCREENSHOT = re.compile(r"screen[ _-]?shot|screen[ _-]?capture|kepernyo(kep|foto|felvetel)")
 
 _DOC_LINK = re.compile(r"\]\(#doc-([\d,]+)\)")
 
@@ -70,6 +76,8 @@ class Data:
     citations: list[tuple[int, int, Optional[int]]]     # source, person, relation
     note_citations: list[tuple[int, int]]       # source, note
     event_citations: list[tuple[int, int]]      # source, event
+    # Faces that were not dismissed: image, cluster, height in the photo, certainty of the detector.
+    portraits: list[tuple[int, Optional[int], float, float]] = field(default_factory=list)
 
 
 def load(rows: Callable[[str], Iterable[Any]]) -> Data:
@@ -84,11 +92,18 @@ def load(rows: Callable[[str], Iterable[Any]]) -> Data:
     def pairs(sql: str) -> list[tuple]:
         return [tuple(r) for r in rows(sql)]
 
+    def height(bbox: str) -> float:
+        try:
+            _, top, _, bottom = json.loads(bbox)
+            return abs(float(bottom) - float(top))
+        except (TypeError, ValueError):
+            return 0.0
+
     return Data(
         persons=table("id, stable_id, last_name, birth_year, birth_date, christening_year, christening_date, "
                       "death_year, death_date, burial_year, burial_date", "persons"),
         relations=table("id, person_a_id, person_b_id, type", "relations"),
-        images=by_id("id, stable_id, content_hash, duplicate_of, exif_date, root_id, rel_path", "images"),
+        images=by_id("id, stable_id, content_hash, duplicate_of, exif_date, root_id, rel_path, meta_json, phash", "images"),
         documents=by_id("id, stable_id, person_id, date, year", "documents"),
         events=by_id("id, stable_id, date, year, place, description", "events"),
         notes=by_id("id, stable_id, person_id", "person_notes"),
@@ -104,6 +119,8 @@ def load(rows: Callable[[str], Iterable[Any]]) -> Data:
         citations=pairs("SELECT source_id, person_id, relation_id FROM citations"),
         note_citations=pairs("SELECT source_id, note_id FROM note_citations WHERE source_id IS NOT NULL"),
         event_citations=pairs("SELECT source_id, event_id FROM event_description_citations WHERE source_id IS NOT NULL"),
+        portraits=[(image, cluster, height(bbox), score or 0.0) for image, cluster, bbox, score in rows(
+            "SELECT image_id, cluster_id, bbox_json, det_score FROM faces WHERE dismissed IS NULL OR dismissed = 0")],
     )
 
 
@@ -368,6 +385,9 @@ class Decided:
     always: dict[str, set[int]]     # brought along by a word on the record, whoever's it is
     never: dict[str, set[int]]
     counts: dict[str, int]
+    spoken: dict[str, dict[int, dict[str, Any]]]    # of what waits: every signal that speaks against it
+    same: dict[int, int]            # photo → one number for all copies of the picture
+    cited: dict[int, set]           # document → what that goes cites it: an event, or None for the rest
 
     def ids(self, kind: str, answer: str = GO) -> set[int]:
         return {i for i, v in self.verdicts[kind].items() if v.answer == answer}
@@ -393,6 +413,80 @@ def _copies(images: dict[int, dict]) -> dict[int, int]:
         if row["content_hash"]:
             group[root(i)] = root(first.setdefault(row["content_hash"], i))
     return {i: root(i) for i in images}
+
+
+def papers_of_events(data: Data) -> dict[int, set[int]]:
+    """The documents of each event: those its description cites or links to."""
+    out: dict[int, set[int]] = {}
+    for source, event in data.event_citations:
+        if document := data.source_documents.get(source):
+            out.setdefault(event, set()).add(document)
+    for event, row in data.events.items():
+        for m in _DOC_LINK.finditer(row["description"] or ""):
+            out.setdefault(event, set()).update(int(i) for i in m[1].split(",") if i)
+    return out
+
+
+# ── signals ───────────────────────────────────────────────────────────────────
+
+def _unknown(data: Data) -> set[int]:
+    """Photos with at least two more unnamed faces than named ones. Faces less than half as high as
+    the largest are people in the background."""
+    faces: dict[int, list[tuple[float, bool]]] = {}
+    for image, cluster, height, _ in data.portraits:
+        faces.setdefault(image, []).append((height, cluster in data.clusters))
+    out = set()
+    for image, there in faces.items():
+        least = max(h for h, _ in there) / 2
+        near = [named for h, named in there if h >= least]
+        if near.count(False) >= near.count(True) + 2:
+            out.add(image)
+    return out
+
+
+def _household(data: Data, proband: int | None) -> set[int]:
+    if proband is None or not any(p["id"] == proband for p in data.persons):
+        return set()
+    tree = share_filter.Tree(data.persons, data.relations)
+    couple = {proband} | tree.spouses.get(proband, set())
+    return couple.union(*(tree.children.get(p, ()) for p in couple))
+
+
+def _bursts(data: Data, same: dict[int, int], named: dict[int, set[int]]) -> set[int]:
+    """Photos taken within a minute of a better one that looks alike."""
+    score: Counter = Counter()
+    for image, _, _, certain in data.portraits:
+        score[image] += certain
+    taken = []
+    for image, row in data.images.items():
+        try:
+            when = datetime.fromisoformat(str(row["exif_date"])) if row.get("phash") is not None and row["exif_date"] else None
+        except ValueError:
+            continue
+        # Midnight is a day without a time: a scan, or a clock that was never set.
+        if when and (when.hour, when.minute, when.second) != (0, 0, 0):
+            taken.append((when.replace(tzinfo=None), image, row["phash"] & 0xFFFFFFFFFFFFFFFF))
+    taken.sort()
+    rank = {image: (len(named.get(image, ())), score[image], -image) for _, image, _ in taken}
+    out, first = set(), 0
+    for n, (when, image, look) in enumerate(taken):
+        while (when - taken[first][0]).total_seconds() > BURST_SECONDS:
+            first += 1
+        for _, other, its in taken[first:n]:
+            if same[image] != same[other] and (look ^ its).bit_count() <= BURST_ALIKE:
+                out.add(min(image, other, key=rank.__getitem__))
+    return out
+
+
+def _is_screenshot(row: dict) -> bool:
+    try:
+        meta = json.loads(row.get("meta_json") or "{}")
+    except ValueError:
+        meta = {}
+    if isinstance(meta, dict) and (meta.get("make") or meta.get("model")):
+        return False
+    name = fold((_path_parts(row["rel_path"] or "") or [""])[-1])
+    return name.endswith(".png") or bool(_SCREENSHOT.search(name))
 
 
 def _ref(kind: str, number: int) -> dict:
@@ -428,7 +522,7 @@ def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iter
     def ask(signal: str) -> str:
         if signal == "undated":
             return "ask"
-        if "ask" not in rules:          # a profile from before there were signals
+        if rules.get("ask") is None:    # from before there were signals, or told not to ask
             return "send"
         said = rules["ask"].get(signal) if isinstance(rules["ask"], dict) else None
         return said if said in ("send", "stay") else "ask"
@@ -461,6 +555,14 @@ def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iter
         return out
 
     verdicts: dict[str, dict[int, Verdict]] = {"persons": people.verdicts}
+    against: dict[str, dict[int, dict[str, Any]]] = {"images": {}, "documents": {}}
+
+    def row_10(kind: str, number: int, spoken: dict[str, Any]) -> Verdict | None:
+        verdict = signalled(spoken)
+        if verdict and verdict.answer == WAIT:
+            against[kind][number] = {s: spoken[s] for s in SIGNALS if s in spoken and ask(s) == "ask"}
+        return verdict
+
     outsiders = {p for p, v in people.verdicts.items() if v.answer != GO or v.reason == "placeholder"}
 
     # ── events ──
@@ -494,24 +596,22 @@ def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iter
 
     # ── documents ──
     of_events: dict[int, int] = {}      # document → a left-out event it belongs to
-    cited: set[int] = set()             # documents that something that goes cites
+    cited: dict[int, set] = {}          # documents that something that goes cites
     for source, event in data.event_citations:
-        if document := data.source_documents.get(source):
-            if event in left_out_events:
-                of_events.setdefault(document, event)
-            elif verdicts["events"][event].answer == GO:
-                cited.add(document)
-    for event in left_out_events:
-        for m in _DOC_LINK.finditer(data.events[event]["description"] or ""):
-            for document in (int(i) for i in m[1].split(",") if i):
+        document = data.source_documents.get(source)
+        if document and event not in left_out_events and verdicts["events"][event].answer == GO:
+            cited.setdefault(document, set()).add(event)
+    for event, papers in papers_of_events(data).items():
+        if event in left_out_events:
+            for document in papers:
                 of_events.setdefault(document, event)
     ends = {r["id"]: (r["person_a_id"], r["person_b_id"]) for r in data.relations}
     for source, person, relation in data.citations:
         if person in people.effective and all(p in people.effective for p in ends.get(relation, ())):
-            cited.add(data.source_documents.get(source))
+            cited.setdefault(data.source_documents.get(source), set()).add(None)
     for source, note in data.note_citations:
         if verdicts["notes"][note].answer == GO:
-            cited.add(data.source_documents.get(source))
+            cited.setdefault(data.source_documents.get(source), set()).add(None)
 
     linked = with_people([*data.document_persons, *((i, r["person_id"]) for i, r in data.documents.items() if r["person_id"])])
     owners = people.bearers("documents")
@@ -541,7 +641,7 @@ def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iter
             spoken["outsider"] = sorted(strangers)
         if has_period["documents"] and not _years(row):
             spoken["undated"] = None
-        return signalled(spoken) or Verdict(GO, "person", _ref("persons", min(here)))     # 10, 11
+        return row_10("documents", number, spoken) or Verdict(GO, "person", _ref("persons", min(here)))    # 10, 11
 
     verdicts["documents"] = {i: judge_document(i, r) for i, r in data.documents.items()}
 
@@ -580,6 +680,24 @@ def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iter
         if not _years(row):
             undated.add(picture)
 
+    unknown, bursts, private_events, screenshots = set(), set(), {}, set()
+    household: set[int] = set()
+    elsewhere: set[int] = set()             # pictures from an event that goes with somebody not of the household
+    if rules.get("ask") is not None:
+        unknown = {same[i] for i in _unknown(data) if i in same}
+        bursts = _bursts(data, same, named)
+        screenshots = {same[i] for i, row in data.images.items() if _is_screenshot(row)}
+        household = _household(data, proband)
+        if people.open <= household:
+            household = set()
+        for event, image in data.event_images:
+            if image not in same:
+                continue
+            if event in held.events:
+                private_events.setdefault(same[image], event)
+            if verdicts["events"][event].answer == GO and present.get(event, set()) - household:
+                elsewhere.add(same[image])
+
     def judge_image(number: int) -> Verdict:
         picture = same[number]
         if first := first_rows("images", number, held.images):                  # 1 to 4
@@ -600,9 +718,16 @@ def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iter
         spoken: dict[str, Any] = {}
         if strangers := shown[picture] & outsiders:
             spoken["outsider"] = sorted(strangers)
+        if picture in private_events:
+            spoken["private_event"] = _ref("events", private_events[picture])
+        if shown[picture] and shown[picture] <= household and picture not in elsewhere:
+            spoken["household"] = None
+        for signal, found in (("unknown", picture in unknown), ("burst", number in bursts), ("screenshot", picture in screenshots)):
+            if found:
+                spoken[signal] = None
         if has_period["images"] and picture in undated:
             spoken["undated"] = None
-        return signalled(spoken) or Verdict(GO, "person", _ref("persons", min(here)))     # 10, 11
+        return row_10("images", number, spoken) or Verdict(GO, "person", _ref("persons", min(here)))   # 10, 11
 
     verdicts["images"] = {i: judge_image(i) for i in data.images}
 
@@ -617,4 +742,4 @@ def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iter
             "relations": sum(1 for a, b in _pairs(data, pulled) if a in travelling and b in travelling),
             "documents": len(going["documents"]), "events": len(going["events"]),
             "notes": len(going["notes"]), "images": len(going["images"]),
-        })
+        }, spoken=against, same=same, cited=cited)

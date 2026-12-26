@@ -1,4 +1,4 @@
-import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareKind, ShareBefore, ShareSummary, ShareCounts, ShareOptions, SharePreview, ShareContents, ShareAnswer, ShareItem, ShareStayChoices, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance } from './types'
+import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareKind, ShareBefore, ShareSummary, ShareCounts, ShareOptions, SharePreview, ShareContents, ShareAnswer, ShareItem, ShareStay, ShareStayChoices, ShareSignal, ShareSortingList, ShareAnswered, ShareMembershipList, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance } from './types'
 
 const BASE = '/api'
 
@@ -350,9 +350,25 @@ export const api = {
     contents: (rules: ShareRules, options: ShareOptions, profileId?: number) =>
       post<ShareContents>(`${BASE}/share-profiles/contents`, { rules, options, profile_id: profileId }),
     /** A word on single records: always, never, or by the rules again. */
-    decide: (id: number, body: { kind: ShareKind; ids: number[]; answer: 'always' | 'never' | 'rules' }) =>
+    decide: (id: number, body: { kind: ShareKind; ids: number[]; answer: 'always' | 'never' | 'rules'; source?: 'hand' | 'group'
+      /** What it is called among the answers of the sorting; `batch` puts several together. */
+      batch_label?: string; batch?: string
+      /** The new standing answers as a whole. */
+      stay?: ShareStay[]; ask?: ShareRules['ask']
+      /** False: store it and answer `before` alone. */
+      numbers?: boolean }) =>
       post<ShareSummary & { counts: ShareCounts; still_home: Record<string, number>; before: ShareBefore; profile: ShareProfile }>(
         `${BASE}/share-profiles/${id}/decide`, body),
+    /** What waits, in groups; with a signal only what this one speaks against. */
+    sorting: (id: number, signal?: ShareSignal | null) =>
+      fetchJson<ShareSortingList>(`${BASE}/share-profiles/${id}/sorting${signal ? `?signal=${signal}` : ''}`),
+    answered: (id: number) => fetchJson<ShareAnswered[]>(`${BASE}/share-profiles/${id}/answered`),
+    membership: (kind: ShareKind, ids: number[]) => post<ShareMembershipList>(`${BASE}/share-profiles/membership`, { kind, ids }),
+    /** Never, in any profile, also those made later; or take that back. */
+    neverAnywhere: async (kind: ShareKind, ids: number[], never: boolean) => {
+      const r = await fetch(`${BASE}/share-profiles/anywhere`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, ids, never }) })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    },
     /** Back to what `decide` found. */
     restore: (id: number, before: ShareBefore) =>
       post<ShareProfile>(`${BASE}/share-profiles/${id}/restore`, { before }),

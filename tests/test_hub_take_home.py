@@ -492,7 +492,7 @@ class KeptHome(HomeCase):
         for event in (skating, fair):
             for photo in (kept, goes):
                 self.app_call(f"/api/events/{event}/images", {"image_id": photo})
-        profile = self.app_call("/api/share-profiles", {"name": "Hub", "rules": {"include": [{"rule": "everyone"}]},
+        profile = self.app_call("/api/share-profiles", {"name": "Hub", "rules": {"include": [{"rule": "everyone"}], "ask": None},
                                                         "options": {"living_policy": "include"}})["id"]
         self.app_call(f"/api/share-profiles/{profile}/decide", {"kind": "images", "ids": [kept], "answer": "never"})
         self.app_call(f"/api/share-profiles/{profile}/decide", {"kind": "images", "ids": [goes], "answer": "always"})

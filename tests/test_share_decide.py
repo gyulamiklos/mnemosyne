@@ -189,6 +189,100 @@ class Photos(Case):
         self.assertEqual(self.check("images", 1, GO, "person", self.d).ref, {"kind": "persons", "id": ADA})
 
 
+class Signals(Case):
+    """Photo 1 shows Ada."""
+
+    def setUp(self):
+        self.d = data(images=rows(image, 1, 2), faces=[(1, ADA, False)])
+        self.d.portraits = [(1, ADA, 100.0, 0.9)]
+
+    def waits(self, signal, rules=None, number=1, decisions=(), **more):
+        return self.check("images", number, WAIT, signal, self.d, {"ask": {}, **(rules or {})}, None, decisions, **more)
+
+    def goes(self, **more):
+        return self.check("images", 1, GO, "person", self.d, {"ask": {}}, **more)
+
+    def test_unknown_faces(self):
+        self.d.portraits += [(1, None, 90.0, 0.9), (1, None, 80.0, 0.9)]
+        self.goes()                                         # one named, two not
+        self.d.portraits += [(1, 77, 60.0, 0.9)]            # in a cluster without a name
+        self.waits("unknown")
+        self.d.portraits[-1] = (1, None, 49.0, 0.9)         # somebody in the background
+        self.goes()
+        self.d.portraits += [(1, None, 60.0, 0.9)]
+        self.check("images", 1, GO, "person", self.d)       # an old profile asks nothing
+        self.check("images", 1, STAY, "unknown", self.d, {"ask": {"unknown": "stay"}})
+        self.check("images", 1, GO, "group", self.d, {"ask": {"unknown": "stay"}}, None, [said("images", 1, "always", "group")])
+
+    def household(self):
+        self.d.relations = [{"id": 1, "person_a_id": ADA, "person_b_id": BEN, "type": "spouse"},
+                            {"id": 2, "person_a_id": BEN, "person_b_id": CLEO, "type": "parent"}]
+        self.d.faces += [(1, BEN, False), (1, CLEO, False)]
+        return {"include": [{"rule": "persons", "ids": [ADA, BEN, CLEO, DAN]}]}
+
+    def test_only_the_closest_family(self):
+        rules = self.household()
+        self.waits("household", rules, proband=ADA)
+        self.check("images", 1, GO, "person", self.d, {**rules, "ask": {}})                 # nobody is the sender
+        self.check("images", 1, GO, "person", self.d, {"ask": {}}, proband=ADA)             # the profile is all household
+        self.d.faces.append((1, DAN, False))
+        self.check("images", 1, GO, "person", self.d, {**rules, "ask": {}}, proband=ADA)    # somebody else is on it
+
+    def test_the_closest_family_at_an_event_with_others(self):
+        rules = self.household()
+        self.d.events, self.d.event_images, self.d.event_persons = rows(event, 1), [(1, 1)], [(1, ADA), (1, DAN)]
+        self.check("images", 1, GO, "person", self.d, {**rules, "ask": {}}, proband=ADA)
+        self.d.event_persons = [(1, ADA)]
+        self.waits("household", rules, proband=ADA)
+
+    def test_a_private_event(self):
+        self.d.events, self.d.event_images = rows(event, 1), [(1, 1)]
+        self.goes()
+        self.d.held.events = {1}
+        self.assertEqual(self.waits("private_event").ref, {"kind": "events", "id": 1})
+
+    def burst(self, seconds=30, look=0b111, named=False):
+        self.d.images[1]["phash"] = 0
+        self.d.images[2] |= {"phash": look, "exif_date": f"1900-05-01 10:00:{seconds:02d}"}
+        self.d.portraits += [(2, ADA, 100.0, 0.5)]
+        self.d.faces += [(2, ADA, False)] + ([(2, BEN, False)] if named else [])
+
+    def test_the_weaker_one_of_a_burst(self):
+        self.burst()
+        self.waits("burst", number=2)
+        self.goes()
+
+    def test_the_better_one_of_a_burst_has_more_people(self):
+        self.burst(named=True)
+        self.waits("burst")
+
+    def test_no_burst(self):
+        self.burst(look=2 ** 13 - 1)            # they do not look alike
+        self.check("images", 2, GO, "person", self.d, {"ask": {}})
+        self.d.images[2] |= {"phash": 0, "exif_date": "1900-05-01 10:01:01"}
+        self.check("images", 2, GO, "person", self.d, {"ask": {}})
+        for i in (1, 2):                        # a day without a time
+            self.d.images[i]["exif_date"] = "1900-05-01 00:00:00"
+        self.check("images", 2, GO, "person", self.d, {"ask": {}})
+
+    def test_screenshots(self):
+        for name, meta, found in (("a.png", None, True), ("a.PNG", '{"model": "Cam"}', False), ("Screenshot_1.jpg", "{}", True),
+                                  ("Képernyőkép 1.jpg", None, True), ("a.jpg", None, False), ("a.png", "nonsense", True)):
+            with self.subTest(name, meta=meta):
+                self.d.images[1] |= {"rel_path": f"trip/{name}", "meta_json": meta}
+                self.waits("screenshot") if found else self.goes()
+
+    def test_stay_wins_over_ask_and_ask_over_send(self):
+        self.d.faces.append((1, DAN, False))
+        self.d.images[1]["rel_path"] = "a.png"
+        found = self.decide(self.d, {"ask": {}})
+        self.assertEqual(found.verdicts["images"][1].reason, "outsider")
+        self.assertEqual(list(found.spoken["images"][1]), ["outsider", "screenshot"])
+        self.check("images", 1, WAIT, "screenshot", self.d, {"ask": {"outsider": "send"}})
+        self.check("images", 1, STAY, "screenshot", self.d, {"ask": {"screenshot": "stay"}})
+        self.check("images", 1, GO, "person", self.d, {"ask": {"screenshot": "send", "outsider": "send"}})
+
+
 class Documents(Case):
     """Document 1 is Ada's; event 1 cites it."""
 

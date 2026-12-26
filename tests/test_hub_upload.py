@@ -634,7 +634,7 @@ class TwoApps(UploadCase):
             local("/api/hub/settings", {"url": self.address, "key": self.app_key()}, "PUT")
             self.assertTrue(local("/api/hub/status")["personal"])
             self.assertEqual(local("/api/hub/test", method="POST"), {"title": "Oak family"})
-            rules, options = {"include": [{"rule": "everyone"}]}, {"living_policy": "include"}
+            rules, options = {"include": [{"rule": "everyone"}], "ask": None}, {"living_policy": "include"}
             profile = local("/api/share-profiles", {"name": "Cousins", "rules": rules, "options": options})
             seen = finished(local("/api/hub/review", {"rules": rules, "options": options})["job"])["hub"]
             self.assertEqual((seen["first"], seen["personal"]), (False, True))

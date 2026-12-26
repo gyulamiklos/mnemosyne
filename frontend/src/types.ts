@@ -930,8 +930,9 @@ export interface ShareRules {
   closure?: { spouses?: boolean; parents_of_included?: boolean }
   /** What stays at home for things to come as well, see `share_decide.py`. */
   stay?: ShareStay[]
-  /** What to do when a signal speaks against a photo. Absent on a profile that asks nothing. */
-  ask?: Record<string, 'ask' | 'send' | 'stay'>
+  /** What to do when a signal speaks against a photo; one that is not named is asked about. Absent
+   *  or null on a profile that asks nothing. */
+  ask?: Partial<Record<ShareSignal, 'ask' | 'send' | 'stay'>> | null
   /** Set by the server: the rules that name records are all the decisions made by hand, so one
    *  that is missing when they come back is taken back. Never drop it. */
   records?: 'all'
@@ -939,11 +940,74 @@ export interface ShareRules {
 
 /** A standing answer: it also holds for what comes later. */
 export type ShareStay =
-  | { by: 'folder'; root: string; path: string }
+  /** With a `batch` it was said while sorting, and stands among the answers there. */
+  | { by: 'folder'; root: string; path: string; batch?: string }
   | { by: 'period'; from: number | null; to: number | null; kinds?: ('images' | 'documents' | 'events')[] }
   | { by: 'place'; value: string }
   /** By `stable_id`, so that a deleted person's number cannot point at somebody else. */
   | { by: 'photos_with'; person: string }
+
+/** What can speak against a photo or a document: SIGNALS in `share_decide.py`. */
+export type ShareSignal = 'outsider' | 'private_event' | 'household' | 'unknown' | 'burst' | 'screenshot' | 'undated'
+
+export interface ShareSortItem {
+  id: number
+  date: string | null
+  signals: ShareSignal[]
+  /** Who is on it and not in the profile. */
+  people: number[]
+  /** Only of a document. */
+  label?: string | null
+  mime?: string | null
+}
+
+/** Some of what waits, to be answered together. */
+export interface ShareSortGroup {
+  key: string
+  kind: 'images' | 'documents'
+  by: 'event' | 'folder' | 'time' | 'person'
+  /** Nobody is named on these. They stay unless they are sent from here. */
+  offer: boolean
+  title: string | null
+  person_id: number | null
+  from: string | null
+  to: string | null
+  /** The events and folders in a group that is one only by its time, and how many more there are. */
+  names: string[]
+  more: number
+  whole: ({ images: number; documents: number } & ({ by: 'event'; id: number } | { by: 'folder'; root: string; path: string })) | null
+  cover: number[]
+  items: ShareSortItem[]
+}
+
+export interface ShareSortingList {
+  waiting: { images: number; documents: number }
+  signals: { signal: ShareSignal; images: number; documents: number }[]
+  groups: ShareSortGroup[]
+}
+
+export type ShareAnswered =
+  | { signal: ShareSignal }
+  | { stay: number; entry: ShareStay }
+  | { kind: ShareKind; answer: 'always' | 'never'; label: string; at: string | null; ids: number[] }
+
+/** What the profiles do with some objects, wherever in the app they were chosen. */
+export interface ShareMembershipList {
+  count: number
+  private: number
+  /** How many of them are never sent, in any profile. */
+  anywhere: number
+  profiles: {
+    id: number
+    name: string
+    /** Something it should keep at home is gone, so nothing of it can be sent. */
+    lost: boolean
+    set: Record<'always' | 'never' | 'rules', number>
+    answers: Record<ShareAnswer, number> | null
+    /** For one object. */
+    item: Omit<ShareItem, 'set'> | null
+  }[]
+}
 
 /** Which single records a decision can be about. */
 export type ShareKind = 'persons' | 'images' | 'documents' | 'events' | 'notes'

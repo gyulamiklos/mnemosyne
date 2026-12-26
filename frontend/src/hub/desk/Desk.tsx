@@ -71,7 +71,7 @@ export default function Desk() {
 
   const abilities = useMemo((): Abilities => ({
     edit: may.edit && !looksAtLive && draft?.state !== 'submitted',
-    privacy: false, faces: false, files: false, reading: false, transfer: false, project: false, arrangement: 'base',
+    privacy: false, faces: false, files: false, reading: false, share: null, shareDialog: null, transfer: false, project: false, arrangement: 'base',
     shows: isShown,
     addPhotos: !may.edit || looksAtLive || draft?.state === 'submitted' ? null : sendPhotos,
     photo: ONE_PHOTO,
