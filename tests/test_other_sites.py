@@ -79,5 +79,26 @@ class OtherSites(AppCase):
         self.assertEqual(self.ask("GET", "/", Sec_Fetch_Site="cross-site")[0], self.ask("GET", "/")[0], "a link to the app")
 
 
+class FilesOfOthers(AppCase):
+    def test_a_document_cannot_act_as_the_app(self):
+        """A document can come from anybody: the hub, a branch, an archive."""
+        page = b"<script>1</script>"
+        for kind, name, held in (("text/html", "a.html", True), ("image/svg+xml", "a.svg", True), ("application/xhtml+xml", "a.xhtml", True),
+                                 ("text/xml", "a.xml", True), ("TEXT/HTML; charset=utf-8", "a.txt", True), ("unknown/unknown", "a", True),
+                                 ("application/pdf", "a.pdf", False), ("image/jpeg", "a.jpg", False), ("audio/mpeg", "a.mp3", False),
+                                 ("text/plain", "a.txt", False)):
+            with self.subTest(kind):
+                status, _, made = self.upload("/api/documents/upload", "files", name, kind, page)
+                self.assertEqual(status, 201)
+                path = f"/api/documents/{json.loads(made)['id']}/file"
+                status, headers, body = self.ask("GET", path)
+                self.assertEqual((status, body), (200, page))
+                policy = headers["Content-Security-Policy"] or ""
+                self.assertEqual("sandbox" in policy and "default-src 'none'" in policy, held, policy)
+                self.assertNotIn("allow-", policy)
+                again = self.ask("GET", path, If_None_Match=headers["ETag"])
+                self.assertEqual((again[0], again[1]["Content-Security-Policy"] or ""), (304, policy), "one the browser has kept")
+
+
 if __name__ == "__main__":
     unittest.main()

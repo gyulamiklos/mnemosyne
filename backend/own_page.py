@@ -8,6 +8,9 @@ can send requests to this computer too. Two things tell them apart, before anyth
 - The browser says which page asks, in `Origin` or `Sec-Fetch-Site`. Every page of this computer
   counts as the app's: in development it comes from another port. A request that says neither is
   no page of a browser, like the launcher.
+
+A document can come from anybody as well. What a browser would run as a page is shown under
+`INERT`: no script, no form, nothing loaded, and not under the app's address.
 """
 
 import re
@@ -16,6 +19,14 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
 HERE = r"(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
+INERT = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+# Everything else is INERT, also a type nobody knows: a browser may take it for a page.
+NO_PAGE = re.compile(r"(audio|video)/[\w.+-]+|image/(jpeg|png|gif|webp|bmp|tiff|heic|heif|avif)|text/(plain|event-stream)"
+                     r"|application/(json|pdf|zip|octet-stream)")
+
+
+def may_act(content_type: str) -> bool:
+    return not NO_PAGE.fullmatch(content_type.partition(";")[0].strip().lower())
 
 
 class OwnPage:
