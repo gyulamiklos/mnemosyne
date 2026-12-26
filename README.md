@@ -57,9 +57,9 @@ No Python, no Node.js, no technical setup needed — just download and run.
 
 > **Mac note:** The app is not signed, so macOS blocks it the first time. Double-click it once and close the message, then open **System Settings → Privacy & Security**, scroll down to the line about Mnemosyne and click **Open Anyway**. You only need to do this once. (Control-click → Open works only on macOS 14 Sonoma and older.)
 
-Mnemosyne opens in a window of its own, for which it uses Chrome, Edge or Chromium, whichever is installed. **Closing the window quits the app.** If a scan, a document reading or an update is still running, it finishes in the background first; start Mnemosyne again meanwhile and you are back in the running app. The **power button** at the right end of the header quits at once.
+Mnemosyne opens in a window of its own, for which it uses Chrome, Edge, Chromium, Brave or Vivaldi: the one that is your usual browser, or one that is installed. **Settings → Open the app in** lists those found on your computer, and a tab in your browser; a change applies from the next start. **Closing the window quits the app.** If a scan, a document reading or an update is still running, it finishes in the background first; start Mnemosyne again meanwhile and you are back in the running app. The **power button** at the right end of the header quits at once.
 
-Without one of these browsers it opens as a tab in your usual browser. Closing a tab does not stop the app, so quit with the power button. If you prefer the tab, set the environment variable `MNEMOSYNE_BROWSER` to `tab`.
+Without one of these browsers (Firefox and Safari have no such window) it opens as a tab in your usual browser. Closing a tab does not stop the app, so quit with the power button. The environment variable `MNEMOSYNE_BROWSER=tab` always opens a tab, whatever the setting says.
 
 ---
 
@@ -340,7 +340,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Place names, autocomplete, the place hierarchy | [Places](#places) | `backend/places.py`, `components/PlaceInput.tsx`, `frontend/src/placeKey.ts` |
 | A field that should offer what was typed before | [Suggesting what the project already uses](#suggesting-what-the-project-already-uses) | `backend/field_values.py`, `components/SuggestInput.tsx`, `components/VocabInput.tsx` |
 | Global search, or the relationship finder | [Global Search](#global-search), [Relationship Path Finder](#relationship-path-finder) | `SearchPalette.tsx`, `RelationPathModal.tsx`, `kinshipLayout.ts` |
-| The app's own window, quitting with it | [The app window](#the-app-window) | `backend/app_window.py`, `launcher.py`, `main.tsx`, `/api/app/*` in `main.py`, `tests/test_app_window.py` |
+| The app's own window, quitting with it | [The app window](#the-app-window) | `backend/app_window.py`, `launcher.py`, `main.tsx`, `AppMenus.tsx`, `/api/app/*` in `main.py`, `tests/test_app_window.py` |
 | Updating, packaging, bundled files | [Auto-update](#auto-update-implementation-detail) | `updater.py`, `launcher.py`, `app_window.py`, `mnemosyne.spec`, `build_linux.sh`, `main.py` (`/api/update/*` + the startup `check_install_result()`), `UpdateBanner.tsx`, `types.ts` (`UpdateStatus`) |
 | Buttons, fields, dialogs, menus, the photo gallery, page headers | [Keeping this document up to date](#keeping-this-document-up-to-date) | `frontend/src/ui/`, `DESIGN.md` (*Components*), `scripts/flows.mjs` |
 | The frame around the tabs: navigation, the rail and folding it, settings menu | [Keeping this document up to date](#keeping-this-document-up-to-date) | `Shell.tsx`, `rail.tsx`, `AppMenus.tsx`, `ProjectSwitcher.tsx`, `App.tsx`, `DESIGN.md` (*Layout*, *Album*, *Branches*) |
@@ -1349,7 +1349,9 @@ The app exits via `os._exit(0)` (not `sys.exit`) one second after launching the 
 
 ### The app window
 
-`backend/app_window.py` starts an installed Chrome, Edge or Chromium with `--app=` and a profile folder of its own, `.mnemosyne-window` in the app folder. The own profile is what makes the window watchable: with the user's profile, the browser would pass the window to the process that already runs and return.
+`backend/app_window.py` starts an installed Chrome, Edge, Chromium, Brave or Vivaldi with `--app=` and a profile folder of its own, `.mnemosyne-window/<browser>` in the app folder. One per browser, because a profile written by a newer version may not open in another browser. The own profile is what makes the window watchable: with the user's profile, the browser would pass the window to the process that already runs and return.
+
+`choose()` takes the browser from the settings, then the system's usual one, then the first of `_KNOWN` that is installed; one that was removed counts as not chosen. The choice is `window_browser` in `config.json`, because it belongs to the computer and not to a project (`GET`/`POST /api/app/browser`, `SettingsMenu` in `AppMenus.tsx`). A new browser is one line in `_KNOWN`; its id has to be a word that the system's names for it contain.
 
 | Situation | What decides that the window is closed |
 |---|---|
@@ -1358,7 +1360,7 @@ The app exits via `os._exit(0)` (not `sys.exit`) one second after launching the 
 | macOS, where the browser stays running without windows | The pages as well, or the end of the process |
 | The browser failed within 20 s, before any page loaded | Nothing: a normal tab opens, and only the power button quits |
 
-`_quit_with_window` in `launcher.py` then waits until `_busy()` is false and lets uvicorn shut down. A second launch asks the running app to open the window, so that it can watch it, and that cancels the wait. Quitting and `_exit_app()` in the updater close the window, because the restarted app has another port.
+`_quit_with_window` in `launcher.py` then waits until `_busy()` is false and lets uvicorn shut down. A second launch asks the running app to open the window, so that it can watch it, and that cancels the wait. Quitting and `_exit_app()` in the updater close the window, because the restarted app has another port. On Linux and macOS that ends the browser's whole process group, because the command may be a script that waits for the real program (Brave).
 
 ### Verifying that the update landed
 

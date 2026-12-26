@@ -1,7 +1,7 @@
-"""The app's own window: an installed Chrome, Edge or Chromium in app mode.
+"""The app's own window: an installed browser of the Chrome family in app mode.
 
 launcher.py makes one AppWindow and leaves it in `current`; without it (development, or
-MNEMOSYNE_BROWSER=tab) `current` is None and the UI is an ordinary browser tab.
+MNEMOSYNE_BROWSER=tab, or that choice in the settings) `current` is None and the UI is an ordinary browser tab.
 
 When is the window closed? The browser runs on a profile folder of its own, so the process
 started here normally lives exactly as long as its windows. Two cases break that, and there
@@ -17,12 +17,13 @@ the backend is imported.
 
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 # A browser that ends sooner than this may only have passed the window on. Generous, since
 # a cold start is slow, and taking that for a closed window would stop an app in use.
@@ -30,33 +31,108 @@ HANDOVER_SECONDS = 20.0
 # A reload says goodbye too, and comes back under a new id.
 PAGE_GRACE_SECONDS = 10.0
 
-_MAC_APPS = ('Google Chrome', 'Microsoft Edge', 'Chromium')
-_WINDOWS_PATHS = (r'Google\Chrome\Application\chrome.exe', r'Microsoft\Edge\Application\msedge.exe',
-                  r'Chromium\Application\chrome.exe')
-_LINUX_COMMANDS = ('google-chrome', 'google-chrome-stable', 'microsoft-edge', 'microsoft-edge-stable',
-                   'chromium', 'chromium-browser')
+# The choice of a tab in the usual browser instead of a window.
+TAB = 'tab'
 
 
-def find_browser(platform: str = sys.platform, env=os.environ,
-                 exists: Callable[[str], bool] = os.path.isfile, which=shutil.which) -> str | None:
-    """The program that can open an app window, or None."""
+class Browser(NamedTuple):
+    id: str                     # what the choice is stored as, and the word its maker's names contain
+    name: str
+    path: str
+
+
+# (id, name, below Program Files, commands on Linux). In this order when nothing was chosen and
+# the usual browser cannot open an app window. On a Mac the name is also that of the app.
+_KNOWN = (
+    ('chrome', 'Google Chrome', r'Google\Chrome\Application\chrome.exe', ('google-chrome', 'google-chrome-stable')),
+    ('edge', 'Microsoft Edge', r'Microsoft\Edge\Application\msedge.exe', ('microsoft-edge', 'microsoft-edge-stable')),
+    ('chromium', 'Chromium', r'Chromium\Application\chrome.exe', ('chromium', 'chromium-browser')),
+    ('brave', 'Brave Browser', r'BraveSoftware\Brave-Browser\Application\brave.exe',
+     ('brave-browser', 'brave-browser-stable', 'brave')),
+    ('vivaldi', 'Vivaldi', r'Vivaldi\Application\vivaldi.exe', ('vivaldi', 'vivaldi-stable')),
+)
+
+
+def tab_by_variable() -> bool:
+    """MNEMOSYNE_BROWSER=tab beats the choice in the settings."""
+    return os.environ.get('MNEMOSYNE_BROWSER', '').strip().lower() == TAB
+
+
+def installed_browsers(platform: str = sys.platform, env=os.environ,
+                       exists: Callable[[str], bool] = os.path.isfile, which=shutil.which) -> list[Browser]:
+    """The browsers of this computer that can open an app window."""
     if platform == 'win32':
-        folders = [env.get(name) for name in ('PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA')]
-        candidates = [f'{folder}\\{path}' for path in _WINDOWS_PATHS for folder in folders if folder]
+        folders = [env[name] for name in ('PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA') if env.get(name)]
     elif platform == 'darwin':
         folders = ['/Applications', f"{env.get('HOME', '')}/Applications"]
-        candidates = [f'{folder}/{name}.app/Contents/MacOS/{name}' for name in _MAC_APPS for folder in folders]
-    else:
-        return next((path for path in map(which, _LINUX_COMMANDS) if path), None)
-    return next((path for path in candidates if exists(path)), None)
+    found = []
+    for id, name, windows_path, commands in _KNOWN:
+        if platform == 'win32':
+            path = next(filter(exists, (f'{folder}\\{windows_path}' for folder in folders)), None)
+        elif platform == 'darwin':
+            path = next(filter(exists, (f'{folder}/{name}.app/Contents/MacOS/{name}' for folder in folders)), None)
+        else:
+            path = next(filter(None, map(which, commands)), None)
+        if path:
+            found.append(Browser(id, name, path))
+    return found
+
+
+def _usual_browser_name() -> str:
+    """What the system calls the user's usual browser: `BraveHTML`, `com.brave.browser`, `brave-browser.desktop`."""
+    if sys.platform == 'win32':
+        import winreg
+        key = r'Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice'
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as choice:
+            return winreg.QueryValueEx(choice, 'ProgId')[0]
+    if sys.platform == 'darwin':
+        import plistlib
+        file = Path.home() / 'Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist'
+        handlers = plistlib.loads(file.read_bytes()).get('LSHandlers', [])
+        return next(h.get('LSHandlerRoleAll', '') for h in handlers if h.get('LSHandlerURLScheme') == 'https')
+    return subprocess.run(['xdg-settings', 'get', 'default-web-browser'], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=5).stdout
+
+
+def usual_browser() -> str | None:
+    """The id of the user's usual browser, or None when it cannot open an app window or is not known."""
+    try:
+        name = _usual_browser_name().lower()
+    except Exception:
+        return None                     # only a preference, never a reason not to start
+    return next((known[0] for known in _KNOWN if known[0] in name), None)
+
+
+def choose(found: list[Browser], choice: str | None, usual: Callable[[], str | None] = usual_browser) -> Browser | None:
+    """The browser for the window, or None for a tab. A chosen one that is gone counts as no choice."""
+    if choice == TAB or not found:
+        return None
+    by_id = {browser.id: browser for browser in found}
+    return by_id.get(choice) or by_id.get(usual()) or found[0]
+
+
+class _Browser(subprocess.Popen):
+    def terminate(self) -> None:
+        """End its whole group: /usr/bin/brave-browser is a script that waits for the real program."""
+        if sys.platform == 'win32':
+            return super().terminate()
+        deadline = time.monotonic() + 3
+        try:
+            os.killpg(self.pid, signal.SIGTERM)
+            while time.monotonic() < deadline:
+                self.poll()
+                os.killpg(self.pid, 0)       # raises when none of them is left
+                time.sleep(0.05)
+        except OSError:
+            pass
 
 
 def _start(command: list[str]) -> subprocess.Popen:
     # A group of its own, so that Ctrl+C in the app's terminal reaches only the app.
     own_group = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == 'win32'
                  else {'start_new_session': True})
-    return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, **own_group)
+    return _Browser(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, **own_group)
 
 
 class AppWindow:

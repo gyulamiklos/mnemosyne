@@ -58,7 +58,7 @@ from .schemas import (
     AiSettingsUpdate, WebResearchSettingsUpdate, ChatThreadCreate, ChatThreadUpdate, ChatSendRequest,
     DocumentAiSettingsUpdate, TranscriptBatchCreate, TranscriptBatchStart,
     TranscriptPageUpdate, DocumentTranscribeRequest, TranscriptPageImport, TranscriptBatchAsk,
-    AppPageReport, ShareAnywhere, ShareContentsRequest, ShareDecide, ShareObjects, ShareRestore, ShareRulesPreview, ShareProfileCreate, ShareProfileUpdate,
+    AppPageReport, ShareAnywhere, ShareContentsRequest, ShareDecide, ShareObjects, ShareRestore, ShareRulesPreview, ShareProfileCreate, ShareProfileUpdate, WindowBrowserChoice,
     HubSettingsUpdate, HubConnect, HubPublishRequest, HubBranchConnect, HubMemberCreate, HubPullApply, HubEventCreate, HubQrRequest, HubAccept,
 )
 from .image_utils import load_image_bgr, crop_thumbnail, IMAGE_EXTENSIONS
@@ -5675,6 +5675,22 @@ def app_open_window(request: Request):
     if window is None:
         return {'result': 'tab'}
     return {'result': 'opened' if window.open(f'http://localhost:{request.scope["server"][1]}') else 'closing'}
+
+
+@app.get('/api/app/browser')
+def app_browser():
+    """The browsers that can open the app window, and the choice in effect from the next start."""
+    found = [] if app_window.tab_by_variable() else app_window.installed_browsers()
+    browser = app_window.choose(found, project_manager.window_browser())
+    return {'choice': browser.id if browser else app_window.TAB, 'browsers': [{'id': b.id, 'name': b.name} for b in found]}
+
+
+@app.post('/api/app/browser')
+def app_choose_browser(body: WindowBrowserChoice):
+    if body.choice != app_window.TAB and body.choice not in [b.id for b in app_window.installed_browsers()]:
+        raise HTTPException(400, 'This browser was not found on the computer')
+    project_manager.set_window_browser(body.choice)
+    return app_browser()
 
 
 @app.post('/api/app/page')

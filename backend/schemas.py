@@ -452,6 +452,10 @@ class AppPageReport(BaseModel):
     open: bool
 
 
+class WindowBrowserChoice(BaseModel):
+    choice: str
+
+
 class ShareProfileCreate(BaseModel):
     name: str
     notes: Optional[str] = None

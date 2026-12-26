@@ -146,6 +146,16 @@ class ProjectManager:
         cfg.setdefault("library_roots", {}).setdefault(project_id, {})[root_stable_id] = path
         CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    def window_browser(self) -> str | None:
+        """Which browser opens the app window: an id of app_window.py, 'tab', or None if never chosen."""
+        return self._read_config().get("window_browser")
+
+    def set_window_browser(self, choice: str):
+        """Of this computer, not of a project. Merges, like _write_config."""
+        cfg = self._read_config()
+        cfg["window_browser"] = choice
+        CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
     def _write_config(self, active_id: str):
         # Merge rather than replace: config.json also carries the `ai` block
         # (assistant provider + API key), and a project switch must not wipe it.

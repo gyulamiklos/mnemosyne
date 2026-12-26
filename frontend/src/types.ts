@@ -9,6 +9,12 @@ export interface ScanStatus {
   current_path: string | null
 }
 
+/** What opens the app window; `choice` is the id of a browser or 'tab'. */
+export interface WindowBrowser {
+  choice: string
+  browsers: { id: string; name: string }[]
+}
+
 export interface MaintenanceStatus {
   running: boolean
   missing_images: number

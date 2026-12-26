@@ -14,14 +14,21 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from backend import app_window
-from backend.app_window import HANDOVER_SECONDS, PAGE_GRACE_SECONDS, AppWindow, find_browser
+from backend.app_window import (HANDOVER_SECONDS, PAGE_GRACE_SECONDS, TAB, AppWindow, Browser, choose,
+                                installed_browsers, usual_browser)
+
+
+def paths(*args, **kwargs):
+    return [browser.path for browser in installed_browsers(*args, **kwargs)]
 
 
 class FindBrowser(unittest.TestCase):
@@ -30,22 +37,66 @@ class FindBrowser(unittest.TestCase):
                "LOCALAPPDATA": r"C:\Users\Test\AppData\Local"}
         edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
         chrome = r"C:\Users\Test\AppData\Local\Google\Chrome\Application\chrome.exe"
-        self.assertEqual(find_browser("win32", env, {edge}.__contains__), edge)
-        self.assertEqual(find_browser("win32", env, {edge, chrome}.__contains__), chrome)
-        self.assertIsNone(find_browser("win32", {}, lambda path: True))
+        self.assertEqual(paths("win32", env, {edge}.__contains__), [edge])
+        self.assertEqual(paths("win32", env, {edge, chrome}.__contains__), [chrome, edge])
+        self.assertEqual(paths("win32", {}, lambda path: True), [])
+        brave = r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"
+        vivaldi = r"C:\Users\Test\AppData\Local\Vivaldi\Application\vivaldi.exe"
+        self.assertEqual(paths("win32", env, {vivaldi, brave}.__contains__), [brave, vivaldi])
 
     def test_mac_looks_in_both_application_folders(self):
         own = "/Users/test/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
         edge = "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
         env = {"HOME": "/Users/test"}
-        self.assertEqual(find_browser("darwin", env, {edge}.__contains__), edge)
-        self.assertEqual(find_browser("darwin", env, {edge, own}.__contains__), own)
-        self.assertIsNone(find_browser("darwin", env, lambda path: False))
+        self.assertEqual(paths("darwin", env, {edge}.__contains__), [edge])
+        self.assertEqual(paths("darwin", env, {edge, own}.__contains__), [own, edge])
+        self.assertEqual(paths("darwin", env, lambda path: False), [])
+        brave = "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
+        vivaldi = "/Users/test/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"
+        self.assertEqual(paths("darwin", env, {vivaldi, brave}.__contains__), [brave, vivaldi])
 
     def test_linux_looks_on_the_path(self):
         installed = {"chromium": "/usr/bin/chromium", "microsoft-edge": "/usr/bin/microsoft-edge"}
-        self.assertEqual(find_browser("linux", which=installed.get), "/usr/bin/microsoft-edge")
-        self.assertIsNone(find_browser("linux", which={"firefox": "/usr/bin/firefox"}.get))
+        self.assertEqual(paths("linux", which=installed.get), ["/usr/bin/microsoft-edge", "/usr/bin/chromium"])
+        self.assertEqual(paths("linux", which={"firefox": "/usr/bin/firefox"}.get), [])
+        installed = {"vivaldi-stable": "/usr/bin/vivaldi-stable", "brave-browser": "/usr/bin/brave-browser"}
+        self.assertEqual(paths("linux", which=installed.get), ["/usr/bin/brave-browser", "/usr/bin/vivaldi-stable"])
+
+
+class ChooseBrowser(unittest.TestCase):
+    FOUND = [Browser(id, id, f"/bin/{id}") for id in ("chrome", "brave")]
+
+    def chosen(self, choice, usual=None, found=FOUND):
+        browser = choose(found, choice, lambda: usual)
+        return browser and browser.id
+
+    def test_the_choice_then_the_usual_one_then_the_first(self):
+        self.assertEqual(self.chosen("brave", usual="chrome"), "brave")
+        self.assertEqual(self.chosen(None, usual="brave"), "brave")
+        self.assertEqual(self.chosen(None), "chrome")
+
+    def test_a_removed_browser_is_replaced_by_another(self):
+        self.assertEqual(self.chosen("vivaldi"), "chrome")
+        self.assertEqual(self.chosen("vivaldi", usual="brave"), "brave")
+        self.assertEqual(self.chosen(None, usual="edge"), "chrome")
+        self.assertIsNone(self.chosen("vivaldi", found=[]))
+
+    def test_a_tab_when_chosen(self):
+        self.assertIsNone(self.chosen(TAB, usual="chrome"))
+
+    def test_the_usual_browser_is_known_by_the_name_the_system_gives_it(self):
+        for name, id in {
+            "ChromeHTML": "chrome", "MSEdgeHTM": "edge", "ChromiumHTM.ABC": "chromium", "BraveHTML": "brave",
+            "VivaldiHTM.ABC": "vivaldi", "FirefoxURL-308046B0AF4A39CB": None,
+            "com.google.chrome": "chrome", "com.microsoft.edgemac": "edge", "org.chromium.chromium": "chromium",
+            "com.brave.browser": "brave", "com.vivaldi.vivaldi": "vivaldi", "com.apple.safari": None,
+            "google-chrome.desktop\n": "chrome", "microsoft-edge.desktop\n": "edge", "chromium_chromium.desktop\n": "chromium",
+            "brave-browser.desktop\n": "brave", "vivaldi-stable.desktop\n": "vivaldi", "firefox.desktop\n": None, "": None,
+        }.items():
+            with self.subTest(name), patch.object(app_window, "_usual_browser_name", lambda: name):
+                self.assertEqual(usual_browser(), id)
+        with patch.object(app_window, "_usual_browser_name", side_effect=OSError):
+            self.assertIsNone(usual_browser())
 
 
 class FakeProcess:
@@ -209,6 +260,7 @@ url = next(a for a in sys.argv if a.startswith('--app='))[6:]
 urllib.request.urlopen(urllib.request.Request(url + '/api/app/page', method='POST',
     data=json.dumps({{'id': str(os.getpid()), 'open': True}}).encode(),
     headers={{'Content-Type': 'application/json'}})).read()
+open({calls!r} + '.by', 'a').write(os.path.basename(sys.argv[0]) + ' ' + next(a for a in sys.argv if a.startswith('--user-data-dir=')) + '\\n')
 open({calls!r}, 'a').write(f'{{os.getpid()}}\\n')
 time.sleep(600)
 """
@@ -222,12 +274,28 @@ class Launcher(unittest.TestCase):
         self.app_dir, self.bin, self.calls = self.folder / "app", self.folder / "bin", self.folder / "calls"
         self.app_dir.mkdir()
         self.bin.mkdir()
-        self.browser = self.bin / "google-chrome"
-        self.browser.write_text(BROWSER.format(python=sys.executable, calls=str(self.calls)))
-        self.browser.chmod(0o755)
-        self.env = {**os.environ, "MNEMOSYNE_APP_DIR": str(self.app_dir),
-                    "PATH": f"{self.bin}:{os.environ['PATH']}"}
+        self.browser = self.install("google-chrome")
+        # Nothing else on the path: a browser of this computer would open a real window.
+        self.env = {**os.environ, "MNEMOSYNE_APP_DIR": str(self.app_dir), "PATH": str(self.bin)}
         self.env.pop("MNEMOSYNE_BROWSER", None)
+
+    def install(self, command):
+        browser = self.bin / command
+        browser.write_text(BROWSER.format(python=sys.executable, calls=str(self.calls)))
+        browser.chmod(0o755)
+        return browser
+
+    def opened_by(self):
+        """Command and profile folder of every window."""
+        lines = Path(f"{self.calls}.by").read_text().splitlines()
+        return [tuple(line.split(f" --user-data-dir={self.app_dir}/.mnemosyne-window/")) for line in lines]
+
+    def setting(self, choice=None):
+        body = None if choice is None else json.dumps({"choice": choice}).encode()
+        with urllib.request.urlopen(urllib.request.Request(
+                f"http://127.0.0.1:{self.port()}/api/app/browser", data=body,
+                headers={"Content-Type": "application/json"})) as answer:
+            return json.loads(answer.read())
 
     def launch(self):
         process = subprocess.Popen([sys.executable, "launcher.py"], cwd=ROOT, env=self.env,
@@ -263,12 +331,64 @@ class Launcher(unittest.TestCase):
         self.assertEqual(app.wait(30), 0)
         self.assertFalse((self.app_dir / ".mnemosyne-instance.json").exists())
 
-    def test_a_tab_on_request(self):
+    def test_every_browser_opens_the_window_and_closing_it_quits(self):
+        commands = {"edge": "microsoft-edge", "chromium": "chromium", "brave": "brave-browser", "vivaldi": "vivaldi"}
+        for command in commands.values():
+            self.install(command)
+        # Each start opens what the one before it chose; the first has nothing chosen.
+        expected = [("google-chrome", "chrome")]
+        choices = [*commands, None]
+        for count, choice in enumerate(choices, 1):
+            app = self.launch()
+            window = self.windows(count)[-1]
+            self.assertEqual(self.opened_by(), expected)
+            if choice:
+                self.assertEqual(self.setting(choice)["choice"], choice)
+                expected.append((commands[choice], choice))
+            os.kill(window, signal.SIGKILL)
+            self.assertEqual(app.wait(30), 0)
+
+    def test_a_removed_browser_falls_back_to_another(self):
+        self.install("vivaldi")
+        app = self.launch()
+        first = self.windows(1)[0]
+        self.assertEqual([b["id"] for b in self.setting("vivaldi")["browsers"]], ["chrome", "vivaldi"])
+        with self.assertRaises(urllib.error.HTTPError):
+            self.setting("edge")
+        os.kill(first, signal.SIGKILL)
+        self.assertEqual(app.wait(30), 0)
+        (self.bin / "vivaldi").unlink()
+        self.launch()
+        self.windows(2)
+        self.assertEqual(self.opened_by()[1], ("google-chrome", "chrome"))
+        self.assertEqual(self.setting(), {"choice": "chrome", "browsers": [{"id": "chrome", "name": "Google Chrome"}]})
+
+    def test_a_tab_when_chosen(self):
         opened = self.folder / "opened"
+        self.install_tab(opened)
+        app = self.launch()
+        first = self.windows(1)[0]
+        self.assertEqual(self.setting("tab")["choice"], "tab")
+        os.kill(first, signal.SIGKILL)
+        self.assertEqual(app.wait(30), 0)
+        app = self.launch()
+        deadline = time.monotonic() + 60
+        while not opened.exists() or not opened.read_text().strip():
+            self.assertLess(time.monotonic(), deadline, "no tab")
+            time.sleep(0.1)
+        self.assertEqual(len(self.windows(1)), 1, "a window was opened as well")
+        self.assertIsNone(app.poll())
+
+    def install_tab(self, opened):
         tab = self.bin / "tab"
         tab.write_text(f'#!/bin/sh\necho "$1" >> {opened}\n')
         tab.chmod(0o755)
-        self.env.update(MNEMOSYNE_BROWSER="tab", BROWSER=str(tab))
+        self.env["BROWSER"] = str(tab)
+
+    def test_a_tab_on_request(self):
+        opened = self.folder / "opened"
+        self.install_tab(opened)
+        self.env["MNEMOSYNE_BROWSER"] = "tab"
         app = self.launch()
         deadline = time.monotonic() + 60
         while not opened.exists() or not opened.read_text().strip():
@@ -321,6 +441,12 @@ ended.assert_called_once_with(0)
         self.assertEqual(app.wait(30), 0)
         with self.assertRaises(ProcessLookupError):
             os.kill(window, 0)
+
+    def test_the_power_button_closes_a_browser_behind_a_script(self):
+        self.browser.rename(self.bin / "real")
+        self.browser.write_text(f'#!/bin/sh\n"{self.bin}/real" "$@" || true\n')
+        self.browser.chmod(0o755)
+        self.test_the_power_button_closes_the_window()
 
 
 if __name__ == "__main__":

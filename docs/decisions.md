@@ -552,6 +552,15 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 - **Undo:** 1 and 5 are `frontend/src/look.ts` and the head script in `frontend/index.html`; 2 is the token block in `index.css`; 3 is `.on-photo` in `looks.css`.
 - **Affects:** `frontend/src/`, `DESIGN.md`.
 
+## 2026-12-26 · Which browser opens the window (unattended decision, awaiting the user's approval)
+- **Decision:** points the wish left open:
+  1. **Until something is chosen, the usual browser of the system opens the window**, if it can. This replaces point 1 of 2026-12-24 below: whoever uses Brave gets Brave from the next start.
+  2. **Every browser has a profile folder of its own**, `.mnemosyne-window/<browser>`. What an earlier version left directly in `.mnemosyne-window` is not used any more and may be deleted by hand.
+  3. **The setting has no "automatic".** It shows what opens the window now; a chosen browser that was removed gives way to the usual one.
+- **Why:** a profile written by a newer browser may not open in another one.
+- **Undo:** 1 is `choose()` in `backend/app_window.py`; 2 is one line in `launcher.py`.
+- **Affects:** `launcher.py`, `backend/app_window.py`, `AppMenus.tsx`, `config.json` (`window_browser`).
+
 ## 2026-12-24 · How the app window behaves (unattended decision, awaiting the user's approval)
 - **Decision:** points the spec left open:
   1. **Chrome is tried first, then Edge, then Chromium**, whatever the default browser is. On Linux Edge also comes before Chromium, which is often a snap that may not write its profile everywhere.
