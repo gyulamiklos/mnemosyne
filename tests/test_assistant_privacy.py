@@ -68,6 +68,38 @@ class AssistantPrivacy(unittest.TestCase):
             seen.add(name)
         self.assertEqual(seen, {t["name"] for t in REGISTRY.definitions()})
 
+    def test_what_was_written_on_a_document_only_they_have(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        project = sample.build(root)
+        with closing(sqlite3.connect(project / "photo_organizer.db")) as db, db:
+            for number, words in ((3, f"wellspring {MARKER}"), (4, "wellspring of the contract")):
+                db.execute("INSERT INTO document_notes (document_id, title, content, sort_order) VALUES (?, 'Margin', ?, 0)", (number, words))
+        engine = create_engine(f"sqlite:///{project / 'photo_organizer.db'}")
+        d.configure_readonly_engine(engine)
+        self.addCleanup(engine.dispose)
+        with Session(engine) as db:
+            ctx = ToolContext(db=db, allow_private=False, docs_dir=project / "documents")
+            for args in ({"query": "wellspring"}, {"query": "", "limit": 120}):
+                said = json.dumps(REGISTRY.execute("search_text", args, ctx), default=str)
+                self.assertIn("of the contract", said)
+                self.assertNotIn(MARKER, said, args)
+
+    def test_the_category_of_a_private_document(self):
+        self.addCleanup(shutil.rmtree, root := Path(tempfile.mkdtemp()), True)
+        project = sample.build(root)
+        with closing(sqlite3.connect(project / "photo_organizer.db")) as db, db:
+            db.execute("UPDATE documents SET doc_type = ? WHERE id = 2", (f"{MARKER}-type",))
+            db.execute("UPDATE documents SET doc_type = 'contract' WHERE id = 4")
+        engine = create_engine(f"sqlite:///{project / 'photo_organizer.db'}")
+        d.configure_readonly_engine(engine)
+        self.addCleanup(engine.dispose)
+        with Session(engine) as db:
+            said = primer.build_inventory(db)
+            self.assertIn("contract", said)
+            self.assertNotIn(MARKER, said)
+            self.assertIn(MARKER, primer.build_inventory(db, allow_private=True))
+
     def test_searching_for_them_finds_nobody(self):
         self.assertEqual(self.run_tool("search_persons", query=MARKER)["persons"], [])
 

@@ -287,13 +287,12 @@ def build_inventory(db: Session, allow_private: bool = False) -> str:
     So the counts are stated up front: a project with documents in it can no
     longer be described as having none.
     """
-    event_types = sorted({e.event_type for e in db.query(DBEvent).all() if e.event_type})
-    doc_types = sorted({d.doc_type for d in db.query(DBDocument).all() if d.doc_type})
-
     notes = _visible(db.query(DBPersonNote).all(), allow_private)
     docs = _visible(db.query(DBDocument).all(), allow_private)
     events = _visible(db.query(DBEvent).all(), allow_private)
     images = _visible(db.query(DBImage).all(), allow_private)
+    event_types = sorted({e.event_type for e in events if e.event_type})
+    doc_types = sorted({d.doc_type for d in docs if d.doc_type})
     sources = db.query(DBSource).all()
 
     # This is the model's only statement about what it can open, so a kind of
