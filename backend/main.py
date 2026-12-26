@@ -27,6 +27,7 @@ from starlette.responses import Response, FileResponse, JSONResponse, StreamingR
 
 from . import open_project
 from .project_files import ProjectFiles
+from .own_page import OwnPage
 from .project_manager import project_manager, PROJECTS_DIR, _read_project_json
 from .database import Image as DBImage, Face as DBFace, Cluster as DBCluster, Person as DBPerson, Relation as DBRelation, Document as DBDocument, DocumentPerson as DBDocumentPerson, DocumentType as DBDocumentType, DocumentCitation as DBDocumentCitation, DocumentDescriptionCitation as DBDocumentDescriptionCitation, DocumentImage as DBDocumentImage, DocumentFile as DBDocumentFile, Source as DBSource, Citation as DBCitation, PersonNote as DBPersonNote, NoteCitation as DBNoteCitation, DocumentNote as DBDocumentNote, DocumentNoteCitation as DBDocumentNoteCitation, Event as DBEvent, EventPerson as DBEventPerson, EventImage as DBEventImage, EventDescriptionCitation as DBEventDescriptionCitation, ChatThread as DBChatThread, ChatMessage as DBChatMessage, ChatToolCall as DBChatToolCall, TranscriptBatch as DBTranscriptBatch, TranscriptPage as DBTranscriptPage, TranscriptQuestion as DBTranscriptQuestion, ShareProfile as DBShareProfile, ShareDecision as DBShareDecision, HubPull as DBHubPull, HubSubmission as DBHubSubmission, HubPublication as DBHubPublication, LibraryRoot as DBLibraryRoot
 from . import scanner as scanner_mod
@@ -77,6 +78,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(ProjectFiles, active_id=lambda: project_manager.active_id)
+app.add_middleware(OwnPage)     # the last one added is the first one asked
 
 
 @app.on_event("startup")

@@ -1536,6 +1536,7 @@ mnemosyne/
 │   ├── positions.py         # Several occupations and schools of a person
 │   ├── photo_date.py        # Which of a photo's two dates counts
 │   ├── project_files.py     # A file's address holds for one project only
+│   ├── own_page.py          # Answers the app's own page and no other site's
 │   ├── open_project.py      # Which project a call is about, when the hub makes it
 │   ├── project_manager.py   # Multi-project management
 │   ├── app_window.py        # The app's own window: finds a browser, decides when it is closed
@@ -2514,6 +2515,7 @@ Produces a ZIP with `family.ged` (GEDCOM 5.5.1, UTF-8, CRLF) and a `media/` fold
 
 - The server binds exclusively to `127.0.0.1` — not reachable from the network
 - CORS restricted to `http://localhost` and `http://127.0.0.1`
+- **Only the app's own page is answered.** Any page in the browser can send requests to this computer, and CORS alone keeps it from reading the answer, not from asking. `OwnPage` (`backend/own_page.py`, the outermost middleware) refuses with 403 a `Host` that is not a name of this computer, and a request to `/api` that the browser says comes from another site. A page from another port of this computer counts as the app's, which development needs (`tests/test_other_sites.py`)
 - ZIP imports are path-validated (Zip Slip protection)
 - **Outbound connections — none sends family data by default:**
 

@@ -1,0 +1,83 @@
+"""The desktop app's server and whatever else the browser on this computer has open.
+
+It asks nobody who they are, so what tells its own page from another one is all there is."""
+
+import http.client
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import sample_family as sample
+from test_backend import Server
+
+ELSEWHERE = "https://elsewhere.example"
+
+
+class AppCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(shutil.rmtree, cls.app, True)
+        sample.build(cls.app)
+        server = Server(cls.app)
+        cls.call = staticmethod(server.__enter__())
+        cls.addClassCleanup(server.__exit__)
+        cls.port = server.port
+
+    def ask(self, method, path, body=None, **headers):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        try:
+            conn.request(method, path, body, {k.replace("_", "-"): v for k, v in headers.items()})
+            answer = conn.getresponse()
+            return answer.status, answer.headers, answer.read()
+        finally:
+            conn.close()
+
+    def upload(self, path, field, name, kind, content, **headers):
+        body = (f'--x\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\n'
+                f"Content-Type: {kind}\r\n\r\n").encode() + content + b"\r\n--x--\r\n"
+        return self.ask("POST", path, body, Content_Type="multipart/form-data; boundary=x", **headers)
+
+
+class OtherSites(AppCase):
+    def test_a_name_that_leads_here_is_not_the_app(self):
+        """Whoever owns a name can point it at this computer."""
+        for host in ("elsewhere.example", f"elsewhere.example:{self.port}", f"localhost.elsewhere.example:{self.port}",
+                     f"127.0.0.1.elsewhere.example:{self.port}", "", "localhost@elsewhere.example"):
+            for path in ("/api/persons", "/"):
+                with self.subTest(host=host, path=path):
+                    self.assertEqual(self.ask("GET", path, Host=host)[0], 403)
+        for host in (f"localhost:{self.port}", f"127.0.0.1:{self.port}", "LOCALHOST", f"[::1]:{self.port}"):
+            with self.subTest(host=host):
+                self.assertEqual(self.ask("GET", "/api/persons", Host=host)[0], 200)
+
+    def test_another_site_changes_and_reads_nothing(self):
+        before = self.call("/api/documents")
+        for headers in ({"Origin": ELSEWHERE}, {"Origin": "null"}, {"Origin": f"http://localhost.elsewhere.example:{self.port}"},
+                        {"Origin": f"https://127.0.0.1.elsewhere.example"}, {"Sec_Fetch_Site": "cross-site"},
+                        {"Origin": ELSEWHERE, "Sec_Fetch_Site": "cross-site"}):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.upload("/api/documents/upload", "files", "a.txt", "text/plain", b"x", **headers)[0], 403)
+                self.assertEqual(self.ask("POST", "/api/maintenance/start", **headers)[0], 403)
+                self.assertEqual(self.ask("GET", "/api/persons", **headers)[0], 403)
+        self.assertEqual(self.call("/api/documents"), before)
+
+    def test_its_own_page_is_not_held_up(self):
+        """Also in development, where the page comes from another port."""
+        for headers in ({"Origin": f"http://localhost:{self.port}", "Sec_Fetch_Site": "same-origin"},
+                        {"Origin": "http://localhost:5173"}, {"Origin": "http://127.0.0.1:5173"}, {}):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.ask("GET", "/api/persons", **headers)[0], 200)
+                status, _, made = self.upload("/api/documents/upload", "files", "a.txt", "text/plain", b"x", **headers)
+                self.assertEqual(status, 201)
+                self.call(f"/api/documents/{json.loads(made)['id']}", method="DELETE", raw=True)
+        self.assertEqual(self.ask("GET", "/", Sec_Fetch_Site="cross-site")[0], self.ask("GET", "/")[0], "a link to the app")
+
+
+if __name__ == "__main__":
+    unittest.main()
