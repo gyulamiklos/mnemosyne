@@ -43,6 +43,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 
 ## The unattended run
 - `01-access` (2026-12-26): every route of the hub checked against its role, `tests/test_hub_every_route.py`; one high finding waits for the user's decision, in `unattended/notes/01-access.md`.
+- `02-what-comes-in` (2026-12-26): bad files, texts, archives and answers tried against the hub and the app; three findings fixed on this branch, the rest in `unattended/notes/02-what-comes-in.md`. **Update the installed app before more is brought in from others.**
 
 ## Testing a branch locally
 - Build into the scratchpad with `~/.venvs/mnemosyne/bin/python -m PyInstaller mnemosyne.spec --clean --noconfirm --distpath <scratch>/dist --workpath <scratch>/work`, about 2 minutes.

@@ -2,6 +2,11 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · Documents that are pages open without scripts (unattended decision, awaiting the user's approval)
+- **Decision:** the desktop app shows an HTML, SVG or XML document, and one of an unknown type, without scripts and without anything it loads from elsewhere. Photos, PDFs, sound, video and plain text open as before.
+- **Why:** a document can come from anybody, and says itself what it is.
+- **To undo:** `may_act` in `backend/own_page.py`.
+
 ## 2026-12-26 · Several occupations and schools (unattended decision, awaiting the user's approval)
 - **Decision:** one table, `person_positions`, for both: what, where, from, to. The first entry is the main one, and `persons.occupation` and `persons.education` follow it. See *Several occupations and schools* in `README.md`.
 - **Mine:**

@@ -366,6 +366,51 @@ class Packages(Attacker, UploadCase):
         self.assertEqual(list((self.data / "packages" / "incoming").iterdir()), [])
         self.nothing_has_crashed()
 
+    def test_ids_links_and_numbers_that_are_not_so(self):
+        """`craft` writes the rows into tables made here, so the ones without keys are made first."""
+        def loose(table, *statements):
+            columns = ", ".join(fmt.TABLES[table])
+            return [(f"CREATE TABLE loose ({columns})",), (f"INSERT INTO loose SELECT {columns} FROM {table}",),
+                    (f"DROP TABLE {table}",), (f"ALTER TABLE loose RENAME TO {table}",), *statements]
+        for what, statements in (
+                ("the same number twice", loose("persons", ("UPDATE persons SET id = (SELECT MIN(id) FROM persons)",))),
+                ("the same id twice", loose("persons", ("UPDATE persons SET stable_id = 'same'",))),
+                ("no id", loose("persons", ("UPDATE persons SET stable_id = NULL",))),
+                ("a number that is none", loose("persons", ("UPDATE persons SET id = 'one'",))),
+                ("a row about nobody", loose("relations", ("UPDATE relations SET person_a_id = 12345",))),
+                ("a view", [("CREATE VIEW v AS SELECT 1",)])):
+            with self.subTest(what):
+                status, answer = self.put(self.craft(*statements))
+                self.assertEqual(status, 422, answer)
+        # An entry that says it is a link is a file with an address in it, and so no picture.
+        with zipfile.ZipFile(io.BytesIO(self.craft())) as zf:
+            entries = {name: zf.read(name) for name in zf.namelist()}
+        picture_name = next(n for n in entries if n.startswith("images/"))
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as zf:
+            for name, content in entries.items():
+                link = zipfile.ZipInfo(name)
+                link.external_attr = (0o120777 if name == picture_name else 0o100644) << 16
+                zf.writestr(link, b"/etc/passwd" if name == picture_name else content)
+        self.assertEqual(self.put(out.getvalue())[0], 422)
+        self.assertIsNone(self.upload())
+        self.assertEqual(list((self.data / "packages" / "incoming").iterdir()), [])
+        self.nothing_has_crashed()
+
+    def test_two_at_once(self):
+        """From the same app. One of them is what waits, whole, and nothing of the other is left."""
+        content = self.craft()
+        with ThreadPoolExecutor(4) as pool:
+            answers = [status for status, _ in pool.map(self.put, [content] * 4)]
+        self.assertLessEqual(set(answers), {201, 409}, answers)
+        self.assertIn(201, answers)
+        self.assertIsNotNone(self.upload())
+        self.assertEqual(self.db("SELECT COUNT(*) FROM uploads WHERE tree_id IS NOT NULL"), [(1,)])
+        self.assertEqual(list((self.data / "packages" / "incoming").iterdir()), [])
+        known = {i for (i,) in self.db("SELECT tree_id FROM uploads UNION SELECT tree_id FROM live_tree")}
+        self.assertEqual({p.name for p in (self.data / "trees").iterdir()} - known, set())
+        self.nothing_has_crashed()
+
     def test_a_package_that_is_none(self):
         with zipfile.ZipFile(self.package()) as zf:
             entries = {name: zf.read(name) for name in zf.namelist()}
