@@ -1792,11 +1792,10 @@ def _refuse_paths_outside(db_path: Path, project_dir: Path) -> None:
                 for c in conn.execute("SELECT * FROM pragma_table_xinfo(?)", (t,))):
             raise ValueError("The database of the archive is not one of ours")
         for table, column in (("documents", "stored_name"), ("document_files", "stored_name"), ("images", "path")):
-            try:
-                names = [str(r[0]) for r in conn.execute(f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL")]
-            except sqlite3.OperationalError:
+            if not conn.execute("SELECT 1 FROM pragma_table_info(?) WHERE name = ? COLLATE NOCASE", (table, column)).fetchone():
                 continue                        # an archive from before the table
-            for name in names:
+            # Any error from here on refuses the archive, a name that is no text included.
+            for name in [str(r[0]) for r in conn.execute(f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL")]:
                 if column == "path":
                     inside = (project_dir / name).resolve().is_relative_to(project_dir.resolve())
                 else:       # a plain name, on every system

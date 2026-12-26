@@ -151,6 +151,17 @@ class Archives(AppCase):
                     self.assertIn(b"Unsafe path", answer)
                     self.assertEqual(self.projects(), before, "nothing of it is left")
 
+    def test_a_name_nobody_can_read_does_not_hide_the_others(self):
+        before = self.projects()
+        for table, columns, first in (("document_files", "document_id, stored_name, filename, sort_order", "(SELECT MIN(id) FROM documents)"),
+                                      ("documents", "title, stored_name, filename, is_private", "'a'")):
+            with self.subTest(table):
+                crafted = self.crafted(*((f"INSERT INTO {table} ({columns}) VALUES ({owner}, {name}, 'a', 0)",) for owner, name in
+                                         ((first, "'../../../outside.txt'"), ("999999", "CAST(X'ff' AS TEXT)"))))
+                status, _, answer = self.upload("/api/projects/import", "file", "a.zip", "application/zip", crafted)
+                self.assertEqual(status, 400, answer)
+                self.assertEqual(self.projects(), before, "nothing of it is left")
+
     def test_nothing_changes_after_the_check(self):
         name = "'../../outside.txt'"
         for what in (f"CREATE TRIGGER t AFTER UPDATE ON images BEGIN UPDATE documents SET stored_name = {name}; END",
