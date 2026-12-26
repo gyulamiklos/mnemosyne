@@ -928,6 +928,27 @@ export interface ShareRules {
    *  against the older shape still resolves. */
   strip?: ShareRule[]
   closure?: { spouses?: boolean; parents_of_included?: boolean }
+  /** What stays at home for things to come as well, see `share_decide.py`. */
+  stay?: Record<string, unknown>[]
+  /** What to do when a signal speaks against a photo. Absent on a profile that asks nothing. */
+  ask?: Record<string, 'ask' | 'send' | 'stay'>
+  /** Set by the server: the rules that name records are all the decisions made by hand, so one
+   *  that is missing when they come back is taken back. Never drop it. */
+  records?: 'all'
+}
+
+/** Which single records a decision can be about. */
+export type ShareKind = 'persons' | 'images' | 'documents' | 'events' | 'notes'
+
+/** What `decide` found, for `restore`. Handed back as it came. */
+export type ShareBefore = { kind: ShareKind; decisions: unknown[]; standing: unknown }
+
+/** Why things stay, in numbers: part of every answer about a profile. */
+export interface ShareSummary {
+  waiting: { images: number; documents: number }
+  stay_reasons: Record<ShareKind, Record<string, number>>
+  /** Photos that went until events began to take theirs along. Only for a profile the user was not told about yet. */
+  newly_home: number[]
 }
 
 export type LivingPolicy = 'include' | 'redact' | 'exclude'
@@ -954,6 +975,10 @@ export interface ShareOptions {
   hub_everybody?: boolean
   /** Records from somebody else's branch that may be passed on, by table. */
   pulled?: Partial<Record<PullKind, number[]>>
+  /** On an old profile that leaves out events, until the user has seen that their photos now stay too. */
+  events_take_photos?: 'new'
+  /** The highest number of each kind at the last sending. Written by the server alone. */
+  last_sent?: { images: number; documents: number; events: number }
 }
 
 export interface ShareCounts {
@@ -980,7 +1005,7 @@ export interface ShareProfile {
   updated_at: string | null
 }
 
-export interface SharePreview {
+export interface SharePreview extends ShareSummary {
   person_ids: number[]
   redact_ids: number[]
   /** kind -> the people whose material of that kind is held back. */
@@ -1001,7 +1026,7 @@ export interface ShareNameInText {
 }
 
 /** What an archive really holds, read out of the filtered database itself. */
-export interface ShareContents {
+export interface ShareContents extends ShareSummary {
   counts: ShareCounts
   people: (Pick<PersonFull, 'id' | 'name' | 'nickname' | 'is_placeholder'> & { redacted: boolean })[]
   photos: { id: number; exif_date: string | null; filename: string }[]
@@ -1120,6 +1145,8 @@ export interface PullRecord {
   blocked?: boolean
   changed_here?: boolean
   names_private?: boolean
+  /** The profile of the last publication does not send it. */
+  kept_home?: boolean
 }
 
 /** A downloaded branch compared with the project (`hub_pull.py`). People are named by id. */
@@ -1130,6 +1157,9 @@ export interface PullPreview {
   published_at: string
   first: boolean
   last_pulled_at: string | null
+  /** Only with the hub's live tree: whose choice `kept_home` is, and whether that profile is gone. */
+  kept_by?: string | null
+  kept_lost?: boolean
   names: Record<string, Pick<PersonFull, 'name' | 'title' | 'last_name' | 'first_name' | 'middle_name'
     | 'birth_date' | 'birth_place' | 'death_date' | 'occupation' | 'is_placeholder'>>
   family: [Relation['type'], string, string][]
@@ -1211,7 +1241,6 @@ export interface ShareManifest {
   redacted_persons: number
   /** kind -> how many people had that material held back. */
   stripped?: Record<string, number>
-  photo_kinship?: PhotoKinship | null
-  rules: ShareRules | null
+  photo_kinship?: Omit<PhotoKinship, 'person_id'> | null
   counts: Record<string, number>
 }

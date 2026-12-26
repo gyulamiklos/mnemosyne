@@ -1,9 +1,11 @@
+import json
 import re
 import uuid
+from datetime import datetime
 
 from sqlalchemy import (
     Column, Integer, String, Float, LargeBinary, Boolean,
-    ForeignKey, DateTime, UniqueConstraint, event, text,
+    ForeignKey, DateTime, Index, UniqueConstraint, event, text,
 )
 from sqlalchemy.orm import DeclarativeBase, relationship
 
@@ -633,6 +635,31 @@ class ShareProfile(Base):
     last_export_counts_json = Column(String, nullable=True)
     created_at = Column(String, nullable=True)
     updated_at = Column(String, nullable=True)
+
+
+class ShareDecision(Base):
+    """A word on one record: it goes with a profile always, or never. No row means by the rules.
+
+    By `stable_id` and not by row number, which SQLite gives out again after a delete. Without a
+    `profile_id` it is a "never" that counts for every profile, also those made later. What it
+    does is decided in `share_decide.py`. Deleted from every export like the profiles.
+    """
+    __tablename__ = "share_decisions"
+    id = Column(Integer, primary_key=True, index=True)
+    profile_id = Column(Integer, ForeignKey("share_profiles.id", ondelete="CASCADE"), nullable=True, index=True)
+    kind = Column(String, nullable=False)                         # persons / images / documents / events / notes
+    stable_id = Column(String, nullable=False)
+    content_hash = Column(String, nullable=True)                  # of a photo, so that "never" finds its copies
+    answer = Column(String, nullable=False)                       # always / never
+    source = Column(String, nullable=False, default="hand")       # hand / group
+    batch = Column(String, nullable=True)                         # which answer it came from
+    batch_label = Column(String, nullable=True)
+    decided_at = Column(String, nullable=True)
+    __table_args__ = (
+        UniqueConstraint("profile_id", "kind", "stable_id", name="uq_share_decision"),
+        # Two empty profile ids do not count as equal in the one above.
+        Index("uq_share_decision_any", "kind", "stable_id", unique=True, sqlite_where=text("profile_id IS NULL")),
+    )
 
 
 class HubPublication(Base):
@@ -1442,6 +1469,52 @@ def init_db_schema(engine):
             conn.execute(text("UPDATE schema_version SET version = 24"))
             conn.commit()
 
+        # v24 -> v25: `share_decisions`, a whole table. What a profile's rules said about
+        # single records moves into it, guarded on the data: rules that name none are left alone.
+        _share_records_to_decisions(conn)
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 25:
+            conn.execute(text("UPDATE schema_version SET version = 25"))
+            conn.commit()
+
+
+
+# The table of each kind a share decision can be about.
+SHARE_DECISION_TABLES = {"persons": "persons", "images": "images", "documents": "documents",
+                         "events": "events", "notes": "person_notes"}
+
+
+def _share_records_to_decisions(conn) -> None:
+    """Turn the record numbers in the rules of share profiles into `share_decisions`. Idempotent.
+
+    A number that names nothing any more is dropped: the next record to get it would be decided
+    about by accident. Rules and rows change in one transaction.
+    """
+    from .share_decide import split_records     # plain rows only, imports nothing from here
+    for profile, rules_json, options_json in conn.execute(
+            text("SELECT id, rules_json, options_json FROM share_profiles")).fetchall():
+        try:
+            rules, options = json.loads(rules_json or "{}"), json.loads(options_json or "{}")
+            rest, always, never = split_records(rules)
+        except (ValueError, TypeError, AttributeError):
+            continue                            # not readable: the export refuses it, nothing to convert
+        if rest == rules:
+            continue
+        for answer, decided in (("never", never), ("always", always)):      # "never" first, and it stays
+            for kind, ids in decided.items():
+                content_hash = "content_hash" if kind == "images" else "NULL"
+                for number in ids:
+                    conn.execute(text(
+                        "INSERT OR IGNORE INTO share_decisions (profile_id, kind, stable_id, content_hash, answer, source, decided_at) "
+                        f"SELECT :profile, :kind, stable_id, {content_hash}, :answer, 'hand', :now "
+                        f"FROM {SHARE_DECISION_TABLES[kind]} WHERE id = :id AND stable_id IS NOT NULL"),
+                        {"profile": profile, "kind": kind, "answer": answer, "now": datetime.now().isoformat(), "id": number})
+        if never.get("events") and isinstance(options, dict):
+            # Its photos stay from now on, and the user is told once.
+            options["events_take_photos"] = "new"
+        conn.execute(text("UPDATE share_profiles SET rules_json = :rules, options_json = :options WHERE id = :id"), {
+            "rules": json.dumps(rest, ensure_ascii=False), "options": json.dumps(options, ensure_ascii=False), "id": profile})
+    conn.commit()
 
 
 def _backfill_stable_ids(conn) -> int:

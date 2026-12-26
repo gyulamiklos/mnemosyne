@@ -193,7 +193,7 @@ LEFT_OUT: dict[str, str | dict[str, str]] = {
     "library_roots": _HERE,
     "chat_threads": _WORKING, "chat_messages": _WORKING, "chat_tool_calls": _WORKING,
     "transcript_batches": _WORKING, "transcript_pages": _WORKING, "transcript_questions": _WORKING,
-    "share_profiles": _WORKING, "hub_publications": _WORKING, "hub_submissions": _WORKING,
+    "share_profiles": _WORKING, "share_decisions": _WORKING,"share_profiles": _WORKING, "hub_publications": _WORKING, "hub_submissions": _WORKING,
     "hub_pulls": _WORKING, "hub_links": _WORKING,
     "schema_version": "both databases are brought to this version before",
 }

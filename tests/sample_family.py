@@ -217,10 +217,12 @@ def build(app_dir: Path) -> Path:
             d.NoteCitation(note_id=3, source_id=3, marker=1, detail=f"{MARKER}"))
 
         # ── working state that never travels ──────────────────────────────────
-        add(d.ShareProfile(name=f"{MARKER} profile"), d.ChatThread(id=1, title=f"{MARKER} chat"),
+        add(d.ShareProfile(id=1, name=f"{MARKER} profile"), d.ChatThread(id=1, title=f"{MARKER} chat"),
             d.TranscriptBatch(id=1, name="Scans"),
             d.TranscriptPage(id=1, batch_id=1, document_id=2, filename=f"{MARKER}.jpg", text=f"{MARKER} text"),
             d.TranscriptPage(id=2, batch_id=1, filename="page.jpg", text=f"Seen by {mention}"))
+        add(d.ShareDecision(profile_id=1, kind="images", stable_id=f"{MARKER} photo", answer="never",
+                            batch_label=f"{MARKER} group"))
         s.commit()
     # Startup derives dates from years; a second pass leaves nothing for it to do.
     d.init_db_schema(engine)

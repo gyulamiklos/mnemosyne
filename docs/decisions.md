@@ -3,7 +3,7 @@
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
 ## 2026-12-26 · Share profiles: rules, questions, and a word on the object (unattended decision, awaiting the user's approval)
-- **Decision:** the rules decide the clear cases, doubtful photos wait and are answered in groups, and any object can be *always* or *never* in a profile. The whole of it, with the table of which rule wins and the questions, is in `docs/specs/2026-12-26-share-profiles.md`. Not built yet: tasks 03 to 05.
+- **Decision:** the rules decide the clear cases, doubtful photos wait and are answered in groups, and any object can be *always* or *never* in a profile. The whole of it, with the table of which rule wins and the questions, is in `docs/specs/2026-12-26-share-profiles.md`. The rules and the storage are built (task 03); the screens are tasks 04 and 05.
 - **Mine:**
   1. **An event left out takes its photos, documents and sources with it**, also in profiles made before. A photo in two events stays if one of them does. Only a photo chosen by hand goes in spite of it.
   2. **Doubt stays at home:** what waits does not go. Old profiles ask nothing until the user switches it on.
@@ -11,7 +11,13 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   4. ***Never, in any profile*** exists beside *private*, which also shuts out the user's own exports and the assistant.
   5. **Decisions are kept by `stable_id`** in a table that never leaves. An older version of the app does not know the table and would send what was decided there.
   6. **No help from the assistant**: the faces of living people would go to a provider.
-- **Undo:** nothing is built; change the spec before task 03.
+- **Added while building the rules:**
+  7. **An event that is *always* is not left out** by its place or period, so its photos go too. The spec could also be read the other way.
+  8. **A copy holds in both directions**: keeping a near-duplicate at home also keeps the original.
+  9. **Somebody private on a photo is somebody who is not in the profile**, so such a photo waits once a profile asks.
+  10. **A folder with no photo left in it, or a place without an event, refuses the export**, like one that is gone.
+  11. **On the Sync page, if the last profile was deleted, no photo rides along** with an event or a document.
+- **Undo:** the order of the rows is in `judge_image`, `judge_document` and `judge_event` in `backend/share_decide.py`. The conversion of old profiles is not undone by an older app; a copy of the project from before is.
 
 ## 2026-12-26 · An administrator's code makes the first branch (unattended decision, awaiting the user's approval)
 - **Decision:** on a hub with no branch in use, the connection code of an administrator makes one, so nobody needs the terminal. A branch that was made there is used as it is.

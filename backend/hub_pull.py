@@ -144,9 +144,11 @@ def _links(conn: sqlite3.Connection, branch_id: str) -> dict[str, dict[str, str]
 
 # ── pull ──────────────────────────────────────────────────────────────────────
 
-def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: str, progress) -> dict:
+def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: str, progress,
+         kept: "hub_home.KeptHome | None" = None) -> dict:
     """Download and compare. Changes nothing but missing content hashes; returns what the
-    screen shows. The live tree is compared in both directions, and with nothing private."""
+    screen shows. The live tree is compared in both directions, and with nothing private;
+    `kept` is what the user keeps at home besides."""
     global waiting
     waiting = None
     folder, manifest = _download(project_dir, branch, branch_id, progress)
@@ -167,6 +169,7 @@ def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: s
 
     if isinstance(branch, Live):
         here.side = hub_home.read_side(project_dir)
+        here.side.kept = kept or here.side.kept
         rows, local = here.side.rows, here.side.local
     else:
         local = pull_compare.describe(rows, body_reader(project_dir / "documents"))
@@ -214,7 +217,9 @@ def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: s
     here.rows = {k: {r["id"]: r for r in found[k]} for k in KINDS}
     waiting = here
     shown = _shown(here, incoming, local, found, last)
-    return shown | {"home": True, "private": private} if here.side else shown
+    if not here.side:
+        return shown
+    return shown | {"home": True, "private": private, "kept_by": here.side.kept.profile, "kept_lost": here.side.kept.lost}
 
 
 def _previews(data: dict, rows: dict, persons: dict[str, str]) -> dict[str, dict]:

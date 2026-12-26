@@ -39,7 +39,7 @@ PHOTOS = "photos"                                   # of an event: what was adde
 PEOPLE_HERE, PHOTOS_HERE = "people_here", "photos_here"     # what was added here
 ADDED = (SET_FIELD, PHOTOS, PEOPLE_HERE, PHOTOS_HERE)
 # What a row has besides the fields of a branch's.
-SHOWN = ("here_id", "along", "photos_along", "blocked", "changed_here", "names_private")
+SHOWN = ("here_id", "along", "photos_along", "blocked", "changed_here", "names_private", "kept_home")
 # An empty text where a project takes no NULL.
 _NEVER_NULL = {"documents": ("stored_name", "filename"), "person_notes": ("content",), "events": ("event_type",),
                "sources": ("title",)}
@@ -54,6 +54,18 @@ class Tools:
 
 
 @dataclass
+class KeptHome:
+    """What the profile of the last publication keeps at home, and "never, in any profile": stable
+    ids by kind. It is offered for sending all the same, but apart, and rides along with nothing."""
+    ids: dict[str, set[str]]
+    profile: str | None = None      # its name
+    lost: bool = False              # the profile is gone or cannot be followed: no photo rides along
+
+    def has(self, kind: str, sid: str) -> bool:
+        return sid in self.ids.get(kind, ()) or self.lost and kind == "images"
+
+
+@dataclass
 class Side:
     rows: dict[str, list[dict]]             # after the filter
     local: Version
@@ -62,6 +74,7 @@ class Side:
     hidden_ids: dict[str, set[str]]
     blocked: dict[str, set[str]]            # something private hangs on them
     private_names: list[re.Pattern]
+    kept: KeptHome = field(default_factory=lambda: KeptHome({}))
 
 
 def key_of(branch_id: str) -> str:
@@ -95,10 +108,12 @@ def read_side(project_dir: Path) -> Side:
     read = hub_pull.body_reader(project_dir / "documents")
     people = {r["id"] for r in rows["persons"] if not r["is_placeholder"]}
     documents = {r["id"] for r in rows["documents"]}
+    images = {r["id"] for r in rows["images"]}
 
     def body(document: dict) -> str | None:
         text = read(document)
-        return text and privacy.neutralise_mentions(text, lambda i: i not in people, lambda i: i not in documents)
+        return text and privacy.neutralise_mentions(text, lambda i: i not in people, lambda i: i not in documents,
+                                                    lambda i: i not in images)
     return Side(rows, pull_compare.describe(rows, body), pull_compare.describe(every, read), hidden,
                 {k: {number[k][i] for i in hidden[k]} for k in KINDS},
                 {k: {number[k][i] for i in blocked[k]} for k in KINDS}, names)
@@ -231,8 +246,10 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
                 if coming:
                     add(PHOTOS, None, None, coming, False)
                 if own := sorted(ours - there - copies):
-                    add(PHOTOS_HERE, None, own, None, None)
-                    changes[-1]["here_ids"] = [number["images"][p] for p in own]
+                    # One that is kept at home goes only when it is ticked itself.
+                    if riding := [p for p in own if not side.kept.has("images", p)]:
+                        add(PHOTOS_HERE, None, riding, None, None)
+                        changes[-1]["here_ids"] = [number["images"][p] for p in riding]
             if SET_FIELD in mine:
                 if own := sorted(p for p in set(mine[SET_FIELD]) - set(theirs[SET_FIELD]) if real(p)):
                     add(PEOPLE_HERE, None, own, None, None)
@@ -263,7 +280,7 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
             if person in (r["person_a"], r["person_b"]) and all(real(p) for p in (r["person_a"], r["person_b"])):
                 out.append({"kind": "relations", "label": "", "type": r["type"], "people": [r["person_a"], r["person_b"]]})
         return out + [{"kind": "person_notes", "label": r["title"] or (r["content"] or "")[:80], "type": None, "people": []}
-                      for r in local["person_notes"].values() if r["person"] == person]
+                      for sid, r in local["person_notes"].items() if r["person"] == person and not side.kept.has("person_notes", sid)]
 
     def whole(kind: str, sid: str) -> list[Any]:
         said = [v for f, v in local[kind][sid].items() if f in pull_compare.FIELDS[kind]]
@@ -275,7 +292,8 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
     for table, column, kind in (("event_images", "event_id", "events"), ("document_images", "document_id", "documents")):
         for r in side.rows[table]:
             owner, image = names[kind].get(r[column]), names["images"].get(r["image_id"])
-            if owner and image and image not in here_of["images"] and image not in copies:
+            if owner and image and image not in here_of["images"] and image not in copies \
+                    and not side.kept.has("images", image):
                 photos_of.setdefault((kind, owner), []).append(image)
 
     for kind in KINDS:
@@ -296,6 +314,8 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
                 here = row["local_id"]
                 row |= {"here_id": number[kind][here], "blocked": row["status"] == "gone" and here in side.blocked[kind],
                         "names_private": any(_names(side, v) for v in whole(kind, here))}
+                if row["status"] == "only_here" and here in side.kept.ids.get(kind, ()):
+                    row["kept_home"] = True
                 if kind == "persons":
                     row["along"] = along(here)
                 if own := photos_of.get((kind, here)):
@@ -318,7 +338,9 @@ class Parcel:
     field for "nothing said"."""
 
     def __init__(self, documents: Path, same: dict[str, dict[str, str]], new: dict[str, set[str]],
-                 fields: dict[str, dict[str, set[str]]], added: dict[tuple[str, str], set[str]]):
+                 fields: dict[str, dict[str, set[str]]], added: dict[tuple[str, str], set[str]],
+                 kept: KeptHome | None = None):
+        self.kept = kept or KeptHome({})
         self.documents, self.same = documents, same     # same: {kind: {id here: id there}}
         self.new, self.fields, self.added = new, fields, added
         self.sent = 0
@@ -359,7 +381,7 @@ class Parcel:
         keep["relations"] = {n: f for n, f in keep["relations"].items()
                              if all(may("persons", rows["relations"][n][c]) for c in ("person_a_id", "person_b_id"))}
         for r in tables["person_notes"]:
-            if is_new("persons", r["person_id"]):
+            if is_new("persons", r["person_id"]) and not self.kept.has("person_notes", r["stable_id"]):
                 keep["person_notes"][r["id"]] = None
         keep["person_notes"] = {n: f for n, f in keep["person_notes"].items() if may("persons", rows["person_notes"][n]["person_id"])}
         self.sent = sum(map(len, keep.values()))
@@ -491,7 +513,7 @@ def send(here, project_dir: Path, chosen: dict, tools: Tools, progress) -> dict:
         raise HubError("Another hub is set up now. Compare again")
     if info.get("waiting"):
         raise HubError("An upload of yours still waits on the hub. Settle it there first, or throw it away")
-    choose = Parcel(project_dir / "documents", same, new, fields, added)
+    choose = Parcel(project_dir / "documents", same, new, fields, added, here.side.kept)
     cache = project_dir / "hub-cache"
     cache.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as tmp:

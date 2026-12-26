@@ -1,4 +1,4 @@
-import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareOptions, SharePreview, ShareContents, LivingPolicy, PhotoKinship, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance } from './types'
+import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareKind, ShareBefore, ShareSummary, ShareCounts, ShareOptions, SharePreview, ShareContents, LivingPolicy, PhotoKinship, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance } from './types'
 
 const BASE = '/api'
 
@@ -342,18 +342,25 @@ export const api = {
      *  while it is being typed. */
     preview: (
       rules: ShareRules, livingPolicy: LivingPolicy, lifespanYears = 100,
-      photoKinship: PhotoKinship | null = null, options?: ShareOptions,
+      photoKinship: PhotoKinship | null = null, options?: ShareOptions, profileId?: number,
     ) =>
       post<SharePreview>(`${BASE}/share-profiles/preview`, {
-        rules, living_policy: livingPolicy, lifespan_years: lifespanYears,
+        rules, profile_id: profileId, living_policy: livingPolicy, lifespan_years: lifespanYears,
         photo_kinship: photoKinship,
         options: options && {
           ...options, living_policy: livingPolicy, lifespan_years: lifespanYears, photo_kinship: photoKinship,
         },
       }),
     /** Every item an archive of these rules would hold. Builds it, so it takes a moment. */
-    contents: (rules: ShareRules, options: ShareOptions) =>
-      post<ShareContents>(`${BASE}/share-profiles/contents`, { rules, options }),
+    contents: (rules: ShareRules, options: ShareOptions, profileId?: number) =>
+      post<ShareContents>(`${BASE}/share-profiles/contents`, { rules, options, profile_id: profileId }),
+    /** A word on single records: always, never, or by the rules again. */
+    decide: (id: number, body: { kind: ShareKind; ids: number[]; answer: 'always' | 'never' | 'rules' }) =>
+      post<ShareSummary & { counts: ShareCounts; still_home: Record<string, number>; before: ShareBefore; profile: ShareProfile }>(
+        `${BASE}/share-profiles/${id}/decide`, body),
+    /** Back to what `decide` found. */
+    restore: (id: number, before: ShareBefore) =>
+      post<ShareProfile>(`${BASE}/share-profiles/${id}/restore`, { before }),
     /** Native browser download — an archive can be several GB, see `exportUrl`. */
     exportUrl: (id: number) => `${BASE}/share-profiles/${id}/export`,
   },
@@ -363,7 +370,8 @@ export const api = {
     saveSettings: (body: { url?: string; key?: string }) => put<HubSettings>(`${BASE}/hub/settings`, body),
     /** The code of the hub's page, or an address and a key. `open_network` is the yes to a connection without encryption. */
     connect: (body: { code?: string; url?: string; key?: string; open_network?: boolean }) => post<HubSettings>(`${BASE}/hub/connect`, body),
-    review: (rules: ShareRules, options: ShareOptions) => post<{ job: string }>(`${BASE}/hub/review`, { rules, options }),
+    review: (rules: ShareRules, options: ShareOptions, profileId?: number) =>
+      post<{ job: string }>(`${BASE}/hub/review`, { rules, options, profile_id: profileId }),
     publish: (profileId: number, digest: string, first: boolean) =>
       post<{ job: string }>(`${BASE}/hub/publish`, { profile_id: profileId, digest, first }),
     publishStatus: <T>() => fetchJson<HubJob<T>>(`${BASE}/hub/publish/status`),

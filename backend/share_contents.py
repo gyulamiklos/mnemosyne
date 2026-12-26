@@ -101,7 +101,7 @@ def describe(source_db: Path, export_db: Path) -> dict[str, Any]:
             "events": events, "notes": notes, "sources": sources,
             "photos_with_held_back_people": [
                 {"image_id": i, "person_ids": sorted(p)} for i, p in sorted(shown.items())],
-            "texts_with_held_back_names": _names_in_texts(out, held, _bodies(src, source_db, documents, named)),
+            "texts_with_held_back_names": _names_in_texts(out, held, _bodies(src, source_db, documents, named, travelling)),
         }
     finally:
         src.close()
@@ -159,7 +159,7 @@ def tree_splits(
     return splits
 
 
-def _bodies(src: sqlite3.Connection, source_db: Path, documents: list[dict], named: set[int]) -> dict[int, str]:
+def _bodies(src: sqlite3.Connection, source_db: Path, documents: list[dict], named: set[int], photos: set[int]) -> dict[int, str]:
     """{id: text} of the travelling documents that were written in the app. The text is a file, so
     no column holds it. Mentions are taken as the export writes them, without the name."""
     travelling, bodies = {d["id"] for d in documents}, {}
@@ -167,7 +167,8 @@ def _bodies(src: sqlite3.Connection, source_db: Path, documents: list[dict], nam
         path = source_db.parent / "documents" / (stored or "")
         if number in travelling and path.is_file():
             bodies[number] = neutralise_mentions(path.read_text(encoding="utf-8", errors="replace"),
-                                                 lambda i: i not in named, lambda i: i not in travelling)
+                                                 lambda i: i not in named, lambda i: i not in travelling,
+                                                 lambda i: i not in photos)
     return bodies
 
 

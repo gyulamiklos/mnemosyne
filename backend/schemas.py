@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Literal, Optional
 
 
 class ScanStartRequest(BaseModel):
@@ -322,12 +322,51 @@ class ShareRulesPreview(BaseModel):
     # The whole option set of the profile, content switches included. Wins over
     # the three fields above, which older callers send on their own.
     options: Optional[dict] = None
+    # The saved profile these rules belong to: what was decided about single records counts too.
+    profile_id: Optional[int] = None
 
 
 class ShareContentsRequest(BaseModel):
     """A profile, saved or not, whose archive should be listed item by item."""
     rules: dict = {}
     options: dict = {}
+    profile_id: Optional[int] = None
+
+
+class ShareDecide(BaseModel):
+    """A word on some records of one kind. `stay` and `ask` are the new standing answers as a whole."""
+    kind: Literal["persons", "images", "documents", "events", "notes"]
+    ids: list[int] = []
+    answer: Literal["always", "never", "rules"]
+    source: Literal["hand", "group"] = "hand"
+    batch_label: Optional[str] = None
+    stay: Optional[list[dict]] = None
+    ask: Optional[dict[str, Literal["ask", "send", "stay"]]] = None
+
+
+class ShareDecision(BaseModel):
+    answer: Literal["always", "never"]
+    source: Literal["hand", "group"] = "hand"
+    content_hash: Optional[str] = None
+    batch: Optional[str] = None
+    batch_label: Optional[str] = None
+    decided_at: Optional[str] = None
+
+
+class ShareDecisionBefore(BaseModel):
+    stable_id: str
+    was: Optional[ShareDecision] = None
+
+
+class ShareBefore(BaseModel):
+    kind: Literal["persons", "images", "documents", "events", "notes"]
+    decisions: list[ShareDecisionBefore] = []
+    standing: Optional[dict] = None
+
+
+class ShareRestore(BaseModel):
+    """What `decide` answered as `before`."""
+    before: ShareBefore
 
 
 class HubSettingsUpdate(BaseModel):

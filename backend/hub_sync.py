@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import hub_package, share_contents
-from .database import HubPublication, HubSubmission
+from .database import HubPublication, HubSubmission, ShareProfile
 from .hub_client import Hub, HubError, is_personal
 from .privacy import placeholder_stable_id
 
@@ -206,9 +206,11 @@ def _nothing_waits(session_factory, hub: Hub, branch_id: str) -> None:
 
 
 def publish(session_factory, source_db: Path, hub: Hub, selection: dict, profile_id: int,
-            reviewed: str, first: bool, progress, proband: int | None = None) -> dict:
+            reviewed: str, first: bool, progress, proband: int | None = None,
+            seen: dict[str, int] | None = None) -> dict:
     """Build the package again and send it, if it is the reviewed one to the last byte. `first`: the
     review said that it becomes the tree of an empty hub. The hub refuses if it has one by now.
+    `seen` is the highest number of each kind now, kept with the profile to tell later what is new.
     `proband` is whom the project has pinned: the hub's tree opens there."""
     progress("connecting", 0, 0)
     branch = hub.call("/branch")
@@ -243,6 +245,8 @@ def publish(session_factory, source_db: Path, hub: Hub, selection: dict, profile
         # Only the last one is ever compared with.
         db.query(HubPublication).filter(
             HubPublication.branch_id == branch["id"], HubPublication.id != row.id).delete()
+        if seen and (profile := db.get(ShareProfile, profile_id)):
+            profile.options_json = json.dumps({**json.loads(profile.options_json or "{}"), "last_sent": seen}, ensure_ascii=False)
         db.commit()
     finally:
         db.close()

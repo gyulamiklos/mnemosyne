@@ -21,14 +21,14 @@ import segno
 from fastapi import FastAPI, Depends, HTTPException, Query, Request, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import update as sql_update, bindparam, func, nullslast, text
+from sqlalchemy import update as sql_update, bindparam, func, nullslast, or_, text
 from sqlalchemy.orm import Session, object_session
 from starlette.responses import Response, FileResponse, JSONResponse, StreamingResponse
 
 from . import open_project
 from .project_files import ProjectFiles
 from .project_manager import project_manager, PROJECTS_DIR, _read_project_json
-from .database import Image as DBImage, Face as DBFace, Cluster as DBCluster, Person as DBPerson, Relation as DBRelation, Document as DBDocument, DocumentPerson as DBDocumentPerson, DocumentType as DBDocumentType, DocumentCitation as DBDocumentCitation, DocumentDescriptionCitation as DBDocumentDescriptionCitation, DocumentImage as DBDocumentImage, DocumentFile as DBDocumentFile, Source as DBSource, Citation as DBCitation, PersonNote as DBPersonNote, NoteCitation as DBNoteCitation, DocumentNote as DBDocumentNote, DocumentNoteCitation as DBDocumentNoteCitation, Event as DBEvent, EventPerson as DBEventPerson, EventImage as DBEventImage, EventDescriptionCitation as DBEventDescriptionCitation, ChatThread as DBChatThread, ChatMessage as DBChatMessage, ChatToolCall as DBChatToolCall, TranscriptBatch as DBTranscriptBatch, TranscriptPage as DBTranscriptPage, TranscriptQuestion as DBTranscriptQuestion, ShareProfile as DBShareProfile, HubPull as DBHubPull, HubSubmission as DBHubSubmission, HubPublication as DBHubPublication, LibraryRoot as DBLibraryRoot
+from .database import Image as DBImage, Face as DBFace, Cluster as DBCluster, Person as DBPerson, Relation as DBRelation, Document as DBDocument, DocumentPerson as DBDocumentPerson, DocumentType as DBDocumentType, DocumentCitation as DBDocumentCitation, DocumentDescriptionCitation as DBDocumentDescriptionCitation, DocumentImage as DBDocumentImage, DocumentFile as DBDocumentFile, Source as DBSource, Citation as DBCitation, PersonNote as DBPersonNote, NoteCitation as DBNoteCitation, DocumentNote as DBDocumentNote, DocumentNoteCitation as DBDocumentNoteCitation, Event as DBEvent, EventPerson as DBEventPerson, EventImage as DBEventImage, EventDescriptionCitation as DBEventDescriptionCitation, ChatThread as DBChatThread, ChatMessage as DBChatMessage, ChatToolCall as DBChatToolCall, TranscriptBatch as DBTranscriptBatch, TranscriptPage as DBTranscriptPage, TranscriptQuestion as DBTranscriptQuestion, ShareProfile as DBShareProfile, ShareDecision as DBShareDecision, HubPull as DBHubPull, HubSubmission as DBHubSubmission, HubPublication as DBHubPublication, LibraryRoot as DBLibraryRoot
 from . import scanner as scanner_mod
 from . import clusterer
 from .clusterer import recompute_person_subclusters
@@ -36,7 +36,7 @@ from . import app_window
 from . import maintenance
 from . import library_roots
 from . import export_utils
-from . import privacy, share_filter
+from . import privacy, share_decide, share_filter
 from . import share_contents as share_contents_reader
 from . import field_values as field_values_mod
 from . import places as places_mod
@@ -56,7 +56,7 @@ from .schemas import (
     AiSettingsUpdate, WebResearchSettingsUpdate, ChatThreadCreate, ChatThreadUpdate, ChatSendRequest,
     DocumentAiSettingsUpdate, TranscriptBatchCreate, TranscriptBatchStart,
     TranscriptPageUpdate, DocumentTranscribeRequest, TranscriptPageImport, TranscriptBatchAsk,
-    AppPageReport, ShareContentsRequest, ShareRulesPreview, ShareProfileCreate, ShareProfileUpdate,
+    AppPageReport, ShareContentsRequest, ShareDecide, ShareRestore, ShareRulesPreview, ShareProfileCreate, ShareProfileUpdate,
     HubSettingsUpdate, HubConnect, HubPublishRequest, HubBranchConnect, HubMemberCreate, HubPullApply, HubEventCreate, HubQrRequest, HubAccept,
 )
 from .image_utils import load_image_bgr, crop_thumbnail, IMAGE_EXTENSIONS
@@ -306,12 +306,12 @@ def export_gedcom(
 # `backend/share_filter.py` for why the selection is described by rules rather
 # than ticked person by person, and README → *Collaboration and share profiles*.
 
-def _share_profile_dict(p: "DBShareProfile") -> dict:
+def _share_profile_dict(db: Session, p: "DBShareProfile") -> dict:
     return {
         "id": p.id,
         "name": p.name,
         "notes": p.notes,
-        "rules": _json_or(p.rules_json, {}),
+        "rules": _share_rules(db, p),
         "options": _json_or(p.options_json, {}),
         "last_exported_at": p.last_exported_at,
         "last_export_counts": _json_or(p.last_export_counts_json, None),
@@ -353,72 +353,137 @@ def _share_left_out(db: Session, rules: dict, resolved: dict) -> set[int]:
     return everyone_named - set(resolved["person_ids"])
 
 
-def _share_resolve(db: Session, rules: dict, options: dict) -> dict:
-    """Turn a rule set into the ids and counts an export would produce.
+# The model of each kind a decision can be about.
+_SHARE_KINDS = {"persons": DBPerson, "images": DBImage, "documents": DBDocument, "events": DBEvent, "notes": DBPersonNote}
 
-    Returns `person_ids` (who travels), `redact_ids` (who travels emptied),
-    `strips` (who travels whole but without one kind of material) and the counts
-    the editor shows. The counts describe the archive *after* all three, because
-    a preview that promised a hundred documents and shipped twenty would be
-    worse than no preview.
+
+def _by_hand(kind: str, answer: str) -> bool:
+    """Whether the rules a client gets show this decision, see `_share_rules`."""
+    return not (kind == "persons" and answer == "always")
+
+
+def _decision_dict(d: "DBShareDecision") -> dict:
+    return {"kind": d.kind, "stable_id": d.stable_id, "content_hash": d.content_hash, "answer": d.answer,
+            "source": d.source, "batch": d.batch, "batch_label": d.batch_label, "decided_at": d.decided_at}
+
+
+def _share_rules(db: Session, p: "DBShareProfile") -> dict:
+    """The rules of a profile, with what was decided by hand among them as rules that name records:
+    the present editor and the review read and write them so. The mark says they are all there."""
+    rows = db.query(DBShareDecision).filter(
+        DBShareDecision.profile_id == p.id, DBShareDecision.source == "hand").order_by(DBShareDecision.id).all()
+    decided: dict[str, dict[str, list[int]]] = {"always": {}, "never": {}}
+    for kind, model in _SHARE_KINDS.items():
+        mine = [r for r in rows if r.kind == kind and _by_hand(kind, r.answer)]
+        if mine:
+            number = {sid: i for i, sid in db.query(model.id, model.stable_id)}
+            for r in mine:
+                if r.stable_id in number:
+                    decided[r.answer].setdefault(kind, []).append(number[r.stable_id])
+    return share_decide.join_records(_json_or(p.rules_json, {}), decided["always"], decided["never"])
+
+
+def _share_decisions(db: Session, rules: dict, profile_id: int | None) -> list[dict]:
+    """The decisions that count beside these rules: the profile's, and those of any profile. Rules
+    with the mark of `_share_rules` hold the ones by hand themselves, as the client last left them."""
+    rows = db.query(DBShareDecision).filter(or_(
+        DBShareDecision.profile_id.is_(None), DBShareDecision.profile_id == profile_id)).all()
+    complete = share_decide.COMPLETE in (rules or {})
+    return [_decision_dict(r) for r in rows if not (
+        complete and r.profile_id is not None and r.source == "hand" and _by_hand(r.kind, r.answer))]
+
+
+def _decided_rows(db: Session, profile_id: int) -> dict[tuple[str, str], "DBShareDecision"]:
+    return {(r.kind, r.stable_id): r for r in db.query(DBShareDecision).filter_by(profile_id=profile_id)}
+
+
+def _set_decision(db: Session, rows: dict, profile_id: int, kind: str, record, answer: str, **more) -> None:
+    """`always` or `never` on one record; `rules` takes the decision back. `rows` are `_decided_rows`."""
+    if not record.stable_id:
+        record.stable_id = str(uuid.uuid4())
+    row = rows.get((kind, record.stable_id))
+    if answer == "rules":
+        if row:
+            db.delete(row)
+        return
+    if row is None:
+        row = rows[kind, record.stable_id] = DBShareDecision(profile_id=profile_id, kind=kind, stable_id=record.stable_id)
+        db.add(row)
+    row.content_hash = record.content_hash if kind == "images" else None
+    row.answer, row.source = answer, more.get("source", "hand")
+    row.batch, row.batch_label = more.get("batch"), more.get("batch_label")
+    row.decided_at = datetime.now().isoformat()
+
+
+def _records(db: Session, kind: str, ids) -> list:
+    """The records with these numbers, in this order. A number that names nothing is left out."""
+    model, ids = _SHARE_KINDS[kind], list(dict.fromkeys(int(i) for i in ids))
+    found = {r.id: r for start in range(0, len(ids), 500)
+             for r in db.query(model).filter(model.id.in_(ids[start:start + 500]))}
+    return [found[i] for i in ids if i in found]
+
+
+def _store_share_rules(db: Session, p: "DBShareProfile", rules: dict) -> None:
+    """Keep the rules, and turn the records they name one by one into decisions."""
+    rest, always, never = share_decide.split_records(rules)
+    named = [(kind, record, answer) for answer, decided in (("always", always), ("never", never))
+             for kind, ids in decided.items() for record in _records(db, kind, ids)]
+    rows = _decided_rows(db, p.id)
+    if share_decide.COMPLETE in rules:
+        there = {(kind, r.stable_id) for kind, r, _ in named}
+        for (kind, stable_id), row in rows.items():
+            # One whose record is gone was not shown to the client, so it did not take it back.
+            if row.source == "hand" and _by_hand(kind, row.answer) and (kind, stable_id) not in there and db.query(
+                    _SHARE_KINDS[kind].id).filter(_SHARE_KINDS[kind].stable_id == stable_id).first():
+                db.delete(row)
+    for kind, record, answer in named:          # "never" comes last, so it wins
+        _set_decision(db, rows, p.id, kind, record, answer)
+    p.rules_json = json.dumps(rest, ensure_ascii=False)
+
+
+def _share_resolve(db: Session, rules: dict, options: dict, profile_id: int | None = None) -> dict:
+    """What an export of these rules would send. `share_decide.decide` answers it, and the counts,
+    the reasons and the lists for `build_export_db` are all read from that one answer.
+
+    `person_ids` go, `redact_ids` go emptied, `strips` go whole but without one kind of material.
+    `only` is every photo, document and event that goes. With `profile_id` the decisions about
+    single records count too; the rules may still be unsaved.
     """
-    persons, relations = _share_tree_rows(db)
-    options = options or {}
+    rules, options = rules or {}, options or {}
+    conn = db.connection()
+    data = share_decide.load(lambda sql: conn.exec_driver_sql(sql).fetchall())
+    decisions = _share_decisions(db, rules, profile_id)
+    pulled, proband = _pulled_left_out(db, options), project_manager.get_default_proband()
+    try:
+        decided = share_decide.decide(data, rules, options, decisions, pulled, proband)
+    except share_decide.LostStay as lost:
+        raise HTTPException(422, {"message": str(lost), "stay": lost.index, "entry": lost.entry}) from lost
+    people = decided.people
 
-    selected = share_filter.resolve_person_set(
-        persons, relations, rules or {}, project_manager.get_default_proband()
-    )
+    newly_home = []
+    if options.get("events_take_photos") == "new":
+        before = share_decide.decide(data, rules, options, decisions, pulled, proband, as_before=True)
+        newly_home = sorted(before.ids("images") - decided.ids("images"))
 
-    policy = (options or {}).get("living_policy", "redact")
-    if policy not in share_filter.LIVING_POLICIES:
-        policy = "redact"
-    lifespan = int((options or {}).get("lifespan_years") or share_filter.DEFAULT_LIFESPAN_YEARS)
-
-    living = share_filter.living_ids(persons, lifespan) if policy != "include" else set()
-    redact_ids: set[int] = set()
-    if policy == "exclude":
-        selected -= living
-    elif policy == "redact":
-        redact_ids = selected & living
-
-    # Everyone whose own material travels. A redacted person keeps their place
-    # in the tree and nothing else, so they count for neither.
-    effective = selected - redact_ids
-
-    # Per-kind strips, narrowed to people who are actually in the archive. A
-    # rule may well name somebody the selection never included; counting them
-    # would report a reduction that is not happening.
-    raw_strips = share_filter.resolve_content_strips(
-        persons, relations, rules or {}, project_manager.get_default_proband()
-    )
-    strips = {kind: sorted(ids & effective) for kind, ids in raw_strips.items()}
-
-    # Whose pictures decide which images travel. None when the profile does not
-    # narrow them, which is not the same as "everybody" — see
-    # `resolve_photo_people`.
-    photo_people = share_filter.resolve_photo_people(
-        persons, relations, options or {}, effective - set(strips.get("images") or []),
-    )
-
-    # Documents and events named outright, rather than reached through a person.
-    records = {
-        side: {k: sorted(v) for k, v in
-               share_filter.resolve_record_ids(rules or {}, side).items()}
-        for side in ("include", "exclude")
-    }
-
-    pulled = _pulled_left_out(db, options)
-    counts = _share_counts(db, selected, effective, strips, photo_people, records, options, pulled)
-
+    records = ("documents", "events", "images", "notes")
     return {
-        "person_ids": sorted(selected),
-        "redact_ids": sorted(redact_ids),
-        "strips": strips,
-        "photo_person_ids": None if photo_people is None else sorted(photo_people),
-        "records": records,
-        "living_policy": policy,
-        "counts": counts,
+        "person_ids": sorted(people.selected),
+        "redact_ids": sorted(people.redacted),
+        "strips": {kind: sorted(ids) for kind, ids in people.strips.items()},
+        "photo_person_ids": None if people.photo_people is None else sorted(people.photo_people),
+        "records": {"include": {k: sorted(decided.always[k]) for k in records},
+                    "exclude": {k: sorted(decided.never[k]) for k in records}},
+        "living_policy": people.policy,
+        "counts": decided.counts,
         "pulled_left_out": pulled,
+        "decided": decided,
+        "only": {k: sorted(decided.ids(k)) for k in ("images", "documents", "events")},
+        "summary": {
+            "waiting": {k: len(decided.ids(k, share_decide.WAIT)) for k in ("images", "documents")},
+            "stay_reasons": {k: decided.reasons(k) for k in share_decide.KINDS},
+            # Photos that went until events began to take theirs along.
+            "newly_home": newly_home,
+        },
     }
 
 
@@ -462,94 +527,6 @@ def _pulled_items(db: Session, options: dict) -> dict:
     return {k: v for k, v in out.items() if v}
 
 
-def _share_counts(
-    db: Session, selected: set[int], effective: set[int],
-    strips: dict[str, list[int]] | None = None,
-    photo_people: set[int] | None = None,
-    records: dict[str, dict[str, list[int]]] | None = None,
-    options: dict | None = None,
-    pulled: dict[str, list[int]] | None = None,
-) -> dict:
-    """What an export of this selection would contain, estimated.
-
-    Quick enough to run while the rules are being typed, which building the
-    archive is not: that copies the whole database, face embeddings included.
-    Privacy comes from the same `privacy.held_back` the export uses, and the
-    content switches are applied, so it does not promise what will not travel.
-    The exact list is `POST /api/share-profiles/contents`.
-
-    Each kind is counted over the people who still carry it: everyone whose own
-    material travels, minus anyone an exclusion row holds that kind back from.
-    Photographs are counted from `photo_people` when the profile narrows them,
-    because that is the set the export derives the kept images from.
-    """
-    conn = db.connection()
-    held = privacy.held_back(lambda sql: conn.exec_driver_sql(sql).fetchall())
-    pulled = {k: set(v) for k, v in (pulled or {}).items()}
-    selected = selected - pulled.get("persons", set())
-    effective = effective - pulled.get("persons", set())
-    held.relations |= pulled.get("relations", set())
-    held.documents |= pulled.get("documents", set())
-    held.events |= pulled.get("events", set())
-    held.notes |= pulled.get("person_notes", set())
-    held.images |= pulled.get("images", set())
-    open_people = selected - held.persons
-    pairs = [
-        (r.person_a_id, r.person_b_id)
-        for r in db.query(DBRelation.id, DBRelation.person_a_id, DBRelation.person_b_id)
-        if r.id not in held.relations
-    ]
-    placeholders = privacy.placeholder_ids(selected & held.persons, open_people, pairs)
-    travelling = open_people | placeholders
-    effective = effective - held.persons
-    include = (records or {}).get("include") or {}
-    exclude = (records or {}).get("exclude") or {}
-
-    def bearers(kind: str) -> set[int]:
-        return effective - set((strips or {}).get(kind) or [])
-
-    def on(switch: str) -> bool:
-        return bool((options or {}).get(switch, True))
-
-    def travels(kind: str, ids: set[int], held_ids: set[int]) -> int:
-        named = set(include.get(kind) or [])
-        return len((ids | named) - set(exclude.get(kind) or []) - held_ids)
-
-    documents = events = notes = images = 0
-    if on("include_documents"):
-        who = bearers("documents")
-        ids = {i for i, pid in db.query(DBDocument.id, DBDocument.person_id) if pid in who}
-        ids |= {i for i, pid in db.query(DBDocumentPerson.document_id, DBDocumentPerson.person_id)
-                if pid in who}
-        documents = travels("documents", ids, held.documents)
-    if on("include_events"):
-        who = bearers("events")
-        ids = {i for i, pid in db.query(DBEventPerson.event_id, DBEventPerson.person_id) if pid in who}
-        events = travels("events", ids, held.events)
-    if on("include_notes"):
-        who = bearers("notes")
-        left_out = held.notes | set(exclude.get("notes") or [])
-        notes = sum(1 for i, pid in db.query(DBPersonNote.id, DBPersonNote.person_id)
-                    if pid in who and i not in left_out)
-    if on("include_images"):
-        who = photo_people if photo_people is not None else bearers("images")
-        clusters = {i for i, pid in db.query(DBCluster.id, DBCluster.person_id).filter(
-            DBCluster.label != -1) if pid in who} - held.clusters
-        ids = {i for i, c in db.query(DBFace.image_id, DBFace.cluster_id) if c in clusters}
-        images = travels("images", ids, held.images)
-
-    return {
-        "persons": len(travelling),
-        "placeholders": len(placeholders),
-        "redacted": len(open_people - effective),
-        "relations": sum(1 for a, b in pairs if a in travelling and b in travelling),
-        "documents": documents,
-        "events": events,
-        "notes": notes,
-        "images": images,
-    }
-
-
 def _share_export_options(resolved: dict, options: dict) -> dict:
     """What `build_export_db` is told for a resolved profile.
 
@@ -570,13 +547,14 @@ def _share_export_options(resolved: dict, options: dict) -> dict:
         "photo_person_ids": resolved["photo_person_ids"],
         "records": resolved["records"],
         "left_out": resolved["pulled_left_out"],
+        "only": resolved["only"],
     }
 
 
 @app.get("/api/share-profiles")
 def list_share_profiles(db: Session = Depends(get_db)):
     rows = db.query(DBShareProfile).order_by(DBShareProfile.name).all()
-    return [_share_profile_dict(p) for p in rows]
+    return [_share_profile_dict(db, p) for p in rows]
 
 
 @app.post("/api/share-profiles", status_code=201)
@@ -585,14 +563,15 @@ def create_share_profile(body: ShareProfileCreate, db: Session = Depends(get_db)
     p = DBShareProfile(
         name=body.name.strip() or "Untitled",
         notes=body.notes,
-        rules_json=json.dumps(body.rules or {}, ensure_ascii=False),
         options_json=json.dumps(body.options or {}, ensure_ascii=False),
         created_at=now, updated_at=now,
     )
     db.add(p)
+    db.flush()
+    _store_share_rules(db, p, body.rules or {})
     db.commit()
     db.refresh(p)
-    return _share_profile_dict(p)
+    return _share_profile_dict(db, p)
 
 
 @app.patch("/api/share-profiles/{profile_id}")
@@ -606,13 +585,16 @@ def update_share_profile(profile_id: int, body: ShareProfileUpdate, db: Session 
     if "notes" in data:
         p.notes = data["notes"]
     if data.get("rules") is not None:
-        p.rules_json = json.dumps(data["rules"], ensure_ascii=False)
+        _store_share_rules(db, p, data["rules"])
     if data.get("options") is not None:
-        p.options_json = json.dumps(data["options"], ensure_ascii=False)
+        # What was there at the last sending is noted by the sending, and not by a client.
+        sent = _json_or(p.options_json, {}).get("last_sent")
+        options = {k: v for k, v in data["options"].items() if k != "last_sent"} | ({"last_sent": sent} if sent else {})
+        p.options_json = json.dumps(options, ensure_ascii=False)
     p.updated_at = datetime.now().isoformat()
     db.commit()
     db.refresh(p)
-    return _share_profile_dict(p)
+    return _share_profile_dict(db, p)
 
 
 @app.delete("/api/share-profiles/{profile_id}", status_code=204)
@@ -620,20 +602,77 @@ def delete_share_profile(profile_id: int, db: Session = Depends(get_db)):
     p = db.query(DBShareProfile).filter(DBShareProfile.id == profile_id).first()
     if not p:
         raise HTTPException(404, "Profile not found")
+    db.query(DBShareDecision).filter(DBShareDecision.profile_id == p.id).delete()
     db.delete(p)
     db.commit()
     return Response(status_code=204)
 
 
+@app.post("/api/share-profiles/{profile_id}/decide")
+def decide_share(profile_id: int, body: ShareDecide, db: Session = Depends(get_db)):
+    """Say of some records that they go always, never or by the rules. `stay` and `ask` replace the
+    standing answers in the same step. `before` is what `restore` takes back."""
+    p = db.get(DBShareProfile, profile_id)
+    if not p:
+        raise HTTPException(404, "Profile not found")
+    if body.kind == "notes" and body.answer == "always":
+        raise HTTPException(400, "A note goes with its person")
+    rules = _json_or(p.rules_json, {})
+    before = {"kind": body.kind, "decisions": [], "standing": None}
+    records = _records(db, body.kind, body.ids)
+    batch, rows = str(uuid.uuid4()), _decided_rows(db, p.id)
+    for record in records:
+        old = rows.get((body.kind, record.stable_id))
+        was = _decision_dict(old) if old else None
+        _set_decision(db, rows, p.id, body.kind, record, body.answer, source=body.source, batch=batch, batch_label=body.batch_label)
+        before["decisions"].append({"stable_id": record.stable_id, "was": was})
+    if body.stay is not None or body.ask is not None:
+        before["standing"] = {k: rules.get(k) for k in ("stay", "ask")}
+        rules |= {k: v for k, v in (("stay", body.stay), ("ask", body.ask)) if v is not None}
+        p.rules_json = json.dumps(rules, ensure_ascii=False)
+    p.updated_at = datetime.now().isoformat()
+    db.flush()
+    resolved = _share_resolve(db, rules, _json_or(p.options_json, {}), p.id)     # refuses a standing answer that means nothing
+    db.commit()
+    now = [resolved["decided"].verdicts[body.kind][r.id] for r in records]
+    still_home: dict[str, int] = {}
+    for verdict in now:
+        if verdict.answer != share_decide.GO:
+            still_home[verdict.reason] = still_home.get(verdict.reason, 0) + 1
+    return {"counts": resolved["counts"], **resolved["summary"], "still_home": still_home, "before": before, "profile": _share_profile_dict(db, p)}
+
+
+@app.post("/api/share-profiles/{profile_id}/restore")
+def restore_share(profile_id: int, body: ShareRestore, db: Session = Depends(get_db)):
+    """Put back what `decide` found, a former "never" and the standing answers included."""
+    p = db.get(DBShareProfile, profile_id)
+    if not p:
+        raise HTTPException(404, "Profile not found")
+    for entry in body.before.decisions:
+        db.query(DBShareDecision).filter_by(
+            profile_id=p.id, kind=body.before.kind, stable_id=entry.stable_id).delete()
+        if entry.was:
+            db.add(DBShareDecision(profile_id=p.id, **{
+                **entry.was.model_dump(), "kind": body.before.kind, "stable_id": entry.stable_id}))
+    if body.before.standing is not None:
+        rules = _json_or(p.rules_json, {}) | body.before.standing
+        p.rules_json = json.dumps({k: v for k, v in rules.items() if k not in ("stay", "ask") or v is not None}, ensure_ascii=False)
+    p.updated_at = datetime.now().isoformat()
+    db.commit()
+    return _share_profile_dict(db, p)
+
+
 @app.post("/api/share-profiles/preview")
 def preview_share_rules(body: ShareRulesPreview, db: Session = Depends(get_db)):
     """Resolve a rule set without saving it, so the editor can answer as it is typed."""
-    return _share_resolve(
+    resolved = _share_resolve(
         db, body.rules,
         body.options if body.options is not None else
         {"living_policy": body.living_policy, "lifespan_years": body.lifespan_years,
          "photo_kinship": body.photo_kinship},
+        body.profile_id,
     )
+    return {k: v for k, v in resolved.items() if k not in ("decided", "only", "summary")} | resolved["summary"]
 
 
 @app.post("/api/share-profiles/contents")
@@ -647,7 +686,7 @@ def share_contents(body: ShareContentsRequest, db: Session = Depends(get_db)):
     project_id = project_manager.active_id
     if not project_id:
         raise HTTPException(404, "No active project")
-    resolved = _share_resolve(db, body.rules, body.options)
+    resolved = _share_resolve(db, body.rules, body.options, body.profile_id)
     source_db = PROJECTS_DIR / project_id / "photo_organizer.db"
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
         filtered = Path(tmpdir) / "contents.db"
@@ -658,7 +697,7 @@ def share_contents(body: ShareContentsRequest, db: Session = Depends(get_db)):
         contents["splits_tree"] = share_contents_reader.tree_splits(
             source_db, filtered, set(resolved["person_ids"]), _share_left_out(db, body.rules, resolved))
     contents["pulled"] = _pulled_items(db, body.options)
-    return _mark_redacted(contents, resolved)
+    return _mark_redacted(contents, resolved) | resolved["summary"]
 
 
 def _mark_redacted(contents: dict, resolved: dict) -> dict:
@@ -667,6 +706,12 @@ def _mark_redacted(contents: dict, resolved: dict) -> dict:
     for person in contents["people"]:
         person["redacted"] = person["id"] in redacted and not person["is_placeholder"]
     return contents
+
+
+def _highest_numbers(db: Session) -> dict[str, int]:
+    """What is there now, to tell later what came after a sending. A number needs no clock, and
+    does not change when a photo is scanned again."""
+    return {kind: db.query(func.max(_SHARE_KINDS[kind].id)).scalar() or 0 for kind in ("images", "documents", "events")}
 
 
 @app.get("/api/share-profiles/{profile_id}/export")
@@ -687,7 +732,7 @@ def export_share_profile(profile_id: int, db: Session = Depends(get_db)):
 
     rules = _json_or(p.rules_json, {})
     options = _json_or(p.options_json, {})
-    resolved = _share_resolve(db, rules, options)
+    resolved = _share_resolve(db, rules, options, p.id)
     if not resolved["person_ids"]:
         raise HTTPException(400, "This profile selects nobody")
 
@@ -696,6 +741,7 @@ def export_share_profile(profile_id: int, db: Session = Depends(get_db)):
     # cancelled still tells them what they last sent.
     p.last_exported_at = datetime.now().isoformat()
     p.last_export_counts_json = json.dumps(resolved["counts"], ensure_ascii=False)
+    p.options_json = json.dumps({**options, "last_sent": _highest_numbers(db)}, ensure_ascii=False)
     db.commit()
 
     project_dir = PROJECTS_DIR / project_id
@@ -709,8 +755,7 @@ def export_share_profile(profile_id: int, db: Session = Depends(get_db)):
         "living_policy": resolved["living_policy"],
         "redacted_persons": len(resolved["redact_ids"]),
         "stripped": {k: len(v) for k, v in resolved["strips"].items() if v},
-        "photo_kinship": (options or {}).get("photo_kinship") or None,
-        "rules": rules,
+        "photo_kinship": {k: v for k, v in (options.get("photo_kinship") or {}).items() if k != "person_id"} or None,
     }
 
     ascii_name = unicodedata.normalize("NFD", p.name).encode("ascii", "ignore").decode("ascii")
@@ -2843,12 +2888,24 @@ def merge_persons(source_id: int, target_id: int, db: Session = Depends(get_db))
     # The session does not flush by itself, and the moved ones would still stand under the source.
     db.flush()
     db.execute(text("DELETE FROM event_persons WHERE person_id = :sid"), {"sid": source_id})
+    old_id, new_id = src.stable_id, tgt.stable_id
     db.delete(src)
+    for row in db.query(DBShareDecision).filter_by(kind="persons", stable_id=old_id).all():
+        there = db.query(DBShareDecision).filter_by(kind="persons", stable_id=new_id, profile_id=row.profile_id).first()
+        if there is None:
+            row.stable_id = new_id
+        elif row.answer == "never" and there.answer != "never":
+            db.delete(there)
+            db.flush()
+            row.stable_id = new_id
+        else:
+            db.delete(row)
     for profile in db.query(DBShareProfile).all():
         # Whoever was left out of an archive stays out of it under the other number.
         for column in ("rules_json", "options_json"):
             stored = _json_or(getattr(profile, column), {})
-            if (renamed := share_filter.replace_person(stored, source_id, target_id)) != stored:
+            if (renamed := share_decide.replace_person(
+                    share_filter.replace_person(stored, source_id, target_id), old_id, new_id)) != stored:
                 setattr(profile, column, json.dumps(renamed, ensure_ascii=False))
     db.commit()
     if open_project.current() is None and project_manager.get_default_proband() == source_id:
@@ -4675,8 +4732,8 @@ def hub_test():
 
 # ── Family hub: publishing
 
-def _hub_selection(db: Session, rules: dict, options: dict) -> tuple[dict, dict]:
-    resolved = _share_resolve(db, rules, options)
+def _hub_selection(db: Session, rules: dict, options: dict, profile_id: int | None) -> tuple[dict, dict]:
+    resolved = _share_resolve(db, rules, options, profile_id)
     if not resolved["person_ids"]:
         raise HTTPException(400, "This profile selects nobody")
     return resolved, _share_export_options(resolved, options)
@@ -4689,7 +4746,7 @@ def hub_review(body: ShareContentsRequest, db: Session = Depends(get_db)):
     what changed since the last publication."""
     project_id, project_dir = _hub_project()
     hub = _hub()
-    resolved, selection = _hub_selection(db, body.rules, body.options)
+    resolved, selection = _hub_selection(db, body.rules, body.options, body.profile_id)
     left_out, pulled = _share_left_out(db, body.rules, resolved), _pulled_items(db, body.options)
     source_db, sessions = project_dir / "photo_organizer.db", project_manager.session_factory
 
@@ -4698,7 +4755,7 @@ def hub_review(body: ShareContentsRequest, db: Session = Depends(get_db)):
             sessions, source_db, hub, selection,
             lambda package_db: share_contents_reader.tree_splits(
                 source_db, package_db, set(resolved["person_ids"]), left_out),
-            progress), resolved)
+            progress), resolved) | resolved["summary"]
 
     job = hub_sync.publishing.start("review", work, replaces=("review",))
     if job is None:
@@ -4716,11 +4773,11 @@ def hub_publish(body: HubPublishRequest, db: Session = Depends(get_db)):
         raise HTTPException(404, "Profile not found")
     if not body.digest:
         raise HTTPException(400, "The package has to be reviewed first")
-    _, selection = _hub_selection(db, _json_or(p.rules_json, {}), _json_or(p.options_json, {}))
+    _, selection = _hub_selection(db, _json_or(p.rules_json, {}), _json_or(p.options_json, {}), p.id)
     source_db, sessions, profile_id = project_dir / "photo_organizer.db", project_manager.session_factory, p.id
-    proband = project_manager.get_default_proband(project_id)
+    proband, seen = project_manager.get_default_proband(project_id), _highest_numbers(db)
     job = hub_sync.publishing.start("publish", lambda progress: hub_sync.publish(
-        sessions, source_db, hub, selection, profile_id, body.digest, body.first, progress, proband), replaces=("review",))
+        sessions, source_db, hub, selection, profile_id, body.digest, body.first, progress, proband, seen), replaces=("review",))
     if job is None:
         raise HTTPException(409, "A publication is being sent")
     return {"job": job}
@@ -4867,13 +4924,47 @@ def hub_home_state(db: Session = Depends(get_db)):
     return {"pulled_at": last and last.pulled_at, "undoable": undo.startswith(hub_home.key_of(""))}
 
 
+def _kept_at_home(db: Session, branch_id: str) -> hub_home.KeptHome:
+    """What the profile of the last publication to this hub does not send. That page compares the
+    whole project, and would otherwise offer what the user decided to keep."""
+    last = hub_sync.last_publication(db, branch_id)
+    p = db.get(DBShareProfile, last.profile_id) if last and last.profile_id else None
+    rules, options = (_json_or(p.rules_json, {}), _json_or(p.options_json, {})) if p else ({"include": [{"rule": "everyone"}]}, {"living_policy": "include"})
+    lost = bool(last and last.profile_id and not p)
+    try:
+        resolved = _share_resolve(db, rules, options, p and p.id)
+    except HTTPException:       # a standing answer that cannot be followed
+        lost, resolved = True, _share_resolve(db, {**rules, "stay": None}, options, p and p.id)
+    decided = resolved["decided"]
+    if p is None:               # without a profile only a "never, in any" says something
+        ids = {kind: decided.never[kind] | {i for i, v in decided.verdicts[kind].items() if v.reason in ("never", "event", "document")}
+               for kind in share_decide.KINDS}
+    else:
+        ids = {kind: {i for i, v in verdicts.items() if v.answer != share_decide.GO} for kind, verdicts in decided.verdicts.items()}
+    out = {}
+    for kind, model in _SHARE_KINDS.items():
+        out[{"notes": "person_notes"}.get(kind, kind)] = {sid for i, sid in db.query(model.id, model.stable_id) if i in ids[kind]}
+    # A source repeats the title of what it was made from.
+    out["sources"] = {sid for sid, document, event in db.query(DBSource.stable_id, DBSource.document_id, DBSource.event_id)
+                      if document in ids["documents"] or event in ids["events"]}
+    return hub_home.KeptHome(out, p and p.name, lost)
+
+
 @app.post("/api/hub/home/compare", status_code=202)
 def hub_compare_home():
     """Download the live tree and compare it with this project. Nothing is taken or sent yet."""
     project_id, project_dir = _hub_project()
-    live = hub_client.Live(_hub())
-    return _start_pulling("pull", lambda progress: hub_pull.pull(
-        project_id, project_dir, live, live.info()["id"], progress))
+    live, sessions = hub_client.Live(_hub()), project_manager.session_factory
+
+    def work(progress):
+        branch_id = live.info()["id"]
+        db = sessions()
+        try:
+            kept = _kept_at_home(db, branch_id)
+        finally:
+            db.close()
+        return hub_pull.pull(project_id, project_dir, live, branch_id, progress, kept)
+    return _start_pulling("pull", work)
 
 
 def _delete_at_home(db: Session, kind: str, record_id: int) -> None:

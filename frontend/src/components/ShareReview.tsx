@@ -6,8 +6,10 @@
  * the same filtered database the export ships. Nothing here works out what
  * travels, so nothing here can disagree with it.
  *
- * A choice is saved to the profile at once. The action (download, publish) uses
- * the saved profile, and stays off while a save or a new listing is under way.
+ * A choice is saved to the profile at once, as a decision about that record
+ * (`api.share.decide`), and the rules shown here are what the server answers. The
+ * action (download, publish) uses the saved profile, and stays off while a save
+ * or a new listing is under way.
  *
  * The family hub passes its own `load`, which lists the package that would be sent.
  */
@@ -19,7 +21,7 @@ import { FamilyContextLines, personLifeSummary, type useFamilyContext } from '..
 import { plainMentions } from '../markdown'
 import { useRecordOptions } from '../shareRecords'
 import { keepAtHome, keptAtHome, sendAfterAll, type ReviewKind } from '../shareRules'
-import type { PersonFull, PullKind, ShareContents, ShareNameInText, ShareOptions, ShareProfile, ShareRules } from '../types'
+import type { PersonFull, PullKind, ShareBefore, ShareContents, ShareNameInText, ShareOptions, ShareProfile, ShareRules } from '../types'
 
 const TABS: { kind: ReviewKind; label: string }[] = [
   { kind: 'persons', label: 'share.countPersons' },
@@ -43,6 +45,7 @@ const NAMED_TABLES = ['persons', 'relations', 'document_notes', 'document_files'
 
 const PAGE = 100
 const WARNING_ROWS = 5
+const NOTICE_PHOTOS = 12
 /** Building the list copies the database, so a run of clicks asks for it once. */
 const RELIST_DELAY = 600
 
@@ -114,7 +117,7 @@ export default function ShareReview({
   actionLabel: string
   onAction: (profile: ShareProfile, contents: ShareContents) => void
   onBack: () => void
-  load?: (rules: ShareRules, options: ShareOptions) => Promise<ShareContents>
+  load?: (rules: ShareRules, options: ShareOptions, profileId: number) => Promise<ShareContents>
   intro?: string
   /** Shown while the contents are being listed. */
   listing?: string
@@ -135,45 +138,76 @@ export default function ShareReview({
   const [limit, setLimit] = useState(PAGE)
   const [saving, setSaving] = useState(0)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const latest = useRef(rules)
-  const latestOptions = useRef(options)
+  const [allNew, setAllNew] = useState(false)
+  const saved = useRef(profile)
+  const waiting = useRef<(() => Promise<ShareProfile>)[]>([])
   const queue = useRef<Promise<void>>(Promise.resolve())
+  // What a choice made here replaced, so that taking it back also brings back an earlier one.
+  const before = useRef(new Map<string, ShareBefore>())
 
-  // Saves go out one after the other: two at once could land in the wrong order
-  // and leave the older rules, with one item fewer held back, on the profile.
-  function save(next: ShareRules, nextOptions = latestOptions.current) {
-    latest.current = next
-    latestOptions.current = nextOptions
-    setRules(next)
-    setOptions(nextOptions)
-    setSaving(n => n + 1)
-    queue.current = queue.current
-      .then(() => api.share.update(profile.id, { rules: next, options: nextOptions }))
-      .then(() => {
-        setSaveError(null)
-        qc.invalidateQueries({ queryKey: ['share-profiles'] })
-      })
-      .catch(e => setSaveError(String((e as Error).message ?? e)))
-      .finally(() => setSaving(n => n - 1))
+  // Saves go out one after the other, and one that failed holds back those after it: in the
+  // wrong order an older choice, with one item fewer held back, could end up on the profile.
+  async function flush() {
+    try {
+      while (waiting.current.length > 0) {
+        saved.current = await waiting.current[0]()
+        waiting.current.shift()
+        setSaving(waiting.current.length)
+      }
+      setSaveError(null)
+      setRules(saved.current.rules)
+      setOptions(saved.current.options)
+      qc.invalidateQueries({ queryKey: ['share-profiles'] })
+    } catch (e) {
+      setSaveError(String((e as Error).message ?? e))
+    }
   }
-  const keep = (kind: ReviewKind, id: number) => save(keepAtHome(latest.current, kind, id))
-  const undo = (kind: ReviewKind, id: number) => save(sendAfterAll(latest.current, kind, id))
+  function save(step?: () => Promise<ShareProfile>) {
+    if (step) waiting.current.push(step)
+    setSaving(waiting.current.length)
+    queue.current = queue.current.then(flush)
+  }
+  async function decide(kind: ReviewKind, id: number, answer: 'always' | 'never') {
+    const done = await api.share.decide(profile.id, { kind, ids: [id], answer })
+    before.current.set(`${kind}-${id}`, done.before)
+    return done.profile
+  }
+  function keep(kind: ReviewKind, id: number) {
+    setRules(r => keepAtHome(r, kind, id))
+    save(() => decide(kind, id, 'never'))
+  }
+  function undo(kind: ReviewKind, id: number) {
+    const key = `${kind}-${id}`
+    setRules(r => sendAfterAll(r, kind, id))
+    save(async () => {
+      const was = before.current.get(key)
+      const done = was ? await api.share.restore(profile.id, was)
+        : await api.share.update(profile.id, { rules: sendAfterAll(saved.current.rules, kind, id) })
+      before.current.delete(key)
+      return done
+    })
+  }
+  function saveOptions(change: (o: ShareOptions) => ShareOptions) {
+    setOptions(change)
+    save(() => api.share.update(profile.id, { options: change(saved.current.options) }))
+  }
 
   function passOn(kind: PullKind, id: number, on: boolean) {
-    const pulled = latestOptions.current.pulled ?? {}
-    const ids = (pulled[kind] ?? []).filter(x => x !== id)
-    save(latest.current, { ...latestOptions.current, pulled: { ...pulled, [kind]: on ? [...ids, id] : ids } })
+    saveOptions(o => {
+      const ids = (o.pulled?.[kind] ?? []).filter(x => x !== id)
+      return { ...o, pulled: { ...o.pulled, [kind]: on ? [...ids, id] : ids } }
+    })
   }
 
   useEffect(() => {
-    if (asked === rules && askedOptions === options) return
+    if (saving > 0 || asked === rules && askedOptions === options) return
     const id = window.setTimeout(() => { setAsked(rules); setAskedOptions(options) }, RELIST_DELAY)
     return () => window.clearTimeout(id)
-  }, [rules, asked, options, askedOptions])
+  }, [saving, rules, asked, options, askedOptions])
 
   const { data, error, isFetching, isPlaceholderData } = useQuery({
     queryKey: ['share-contents', profile.id, asked, askedOptions],
-    queryFn: () => load(asked, askedOptions),
+    queryFn: () => load(asked, askedOptions, profile.id),
     placeholderData: keepPreviousData,
     staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: false,
   })
@@ -296,6 +330,10 @@ export default function ShareReview({
       kind && <KeepButton onClick={() => keep(kind, w.id)} />)
   })
 
+  // ── an old profile, whose events now keep their photos at home ───────────────
+
+  const newlyHome = options.events_take_photos === 'new' ? data?.newly_home ?? [] : []
+
   // ── from somebody else's branch ─────────────────────────────────────────────
 
   const pulledItems = PULLED_KINDS.flatMap(([kind, label]) => (data?.pulled?.[kind] ?? []).map(item => ({ kind, label, item })))
@@ -361,6 +399,30 @@ export default function ShareReview({
       {data && (
         <>
           {extra?.(data)}
+          {newlyHome.length > 0 && (
+            <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 flex flex-col gap-3" data-notice="events-take-photos">
+              <p className="text-sm text-zinc-200">{t('review.newlyHome', { n: newlyHome.length })}</p>
+              <div className="grid grid-cols-4 gap-2">
+                {(allNew ? newlyHome : newlyHome.slice(0, NOTICE_PHOTOS)).map(id => (
+                  <div key={id} className="flex flex-col gap-1 min-w-0">
+                    <Thumb id={id} className="w-full aspect-square rounded-lg" />
+                    <KeepButton label={t('review.sendAnyway')} onClick={() => save(() => decide('images', id, 'always'))} />
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                {!allNew && newlyHome.length > NOTICE_PHOTOS ? (
+                  <button onClick={() => setAllNew(true)} className="text-xs text-brand-300 hover:text-brand-200">
+                    {t('review.showAll', { n: newlyHome.length })}
+                  </button>
+                ) : <span />}
+                <button onClick={() => saveOptions(({ events_take_photos: _, ...rest }) => rest)}
+                  className="px-4 py-2 text-xs font-medium rounded-lg border border-zinc-700 text-zinc-200 hover:border-brand-400 transition-colors">
+                  {t('review.allRight')}
+                </button>
+              </div>
+            </section>
+          )}
           {splitRows.length > 0 && (
             <Warning title={t('review.splits')} desc={t('review.splitsDesc')} rows={splitRows} />
           )}
@@ -487,7 +549,7 @@ export default function ShareReview({
         {saveError ? (
           <span className="mr-auto text-[11px] text-rose-400">
             {t('review.notSaved')} {saveError}{' '}
-            <button onClick={() => save(latest.current)} className="underline">{t('review.retry')}</button>
+            <button onClick={() => save()} className="underline">{t('review.retry')}</button>
           </span>
         ) : data && !error && !upToDate && (
           <span className="mr-auto text-[11px] text-zinc-500">{listing ?? t('review.listing')}</span>

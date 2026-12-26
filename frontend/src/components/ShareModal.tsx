@@ -427,7 +427,7 @@ export function ProfileEditor({ profile, persons, familyMap, newOptions, autoNam
     let cancelled = false
     setPreviewing(true)
     const id = window.setTimeout(() => {
-      api.share.preview(rules, policy, options.lifespan_years ?? 100, kinship, options)
+      api.share.preview(rules, policy, options.lifespan_years ?? 100, kinship, options, profile?.id)
         .then(r => { if (!cancelled) { setPreview(r); setError(null) } })
         .catch(e => { if (!cancelled) setError(String(e.message ?? e)) })
         .finally(() => { if (!cancelled) setPreviewing(false) })

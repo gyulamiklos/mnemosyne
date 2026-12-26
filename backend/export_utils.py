@@ -639,18 +639,20 @@ def _linking_texts(conn: sqlite3.Connection) -> Iterable[tuple[str, str, int, st
 
 
 def _absence_tests(conn: sqlite3.Connection):
-    """Two predicates: is this person, is this document, absent from the copy?"""
+    """Three predicates: is this person, this document, this photo absent from the copy?"""
     where = " WHERE is_placeholder = 0" if "is_placeholder" in _columns(conn, "persons") else ""
     people = {r[0] for r in conn.execute("SELECT id FROM persons" + where)}
     documents = {r[0] for r in conn.execute("SELECT id FROM documents")}
-    return (lambda i: i not in people), (lambda i: i not in documents)
+    images = {r[0] for r in conn.execute("SELECT id FROM images")}
+    return (lambda i: i not in people), (lambda i: i not in documents), (lambda i: i not in images)
 
 
 def neutralise_absent_mentions(conn: sqlite3.Connection) -> None:
-    """Take the name out of every mention of somebody who is not in the copy."""
-    person_gone, document_gone = _absence_tests(conn)
+    """Take the name out of every mention of somebody who is not in the copy, and the words of
+    every link to a document or a photo that is not."""
+    absent = _absence_tests(conn)
     for table, col, rowid, text in list(_linking_texts(conn)):
-        clean = privacy.neutralise_mentions(text, person_gone, document_gone)
+        clean = privacy.neutralise_mentions(text, *absent)
         if clean != text:
             conn.execute(f'UPDATE "{table}" SET "{col}" = ? WHERE rowid = ?', (clean, rowid))
 
@@ -684,7 +686,7 @@ def _forget_absent_in_scans(conn: sqlite3.Connection, everyone: set[int]) -> Non
     A match keeps names as plain JSON, and a report or an answer repeats them in its own words, so
     there is no link to neutralise. The matches of the others stay; the reports can be made again.
     """
-    person_gone, _ = _absence_tests(conn)
+    person_gone, *_ = _absence_tests(conn)
     if not any(person_gone(i) for i in everyone):
         return
     for table, columns in (("transcript_pages", ("corroboration", "relevance_note")),
@@ -754,11 +756,11 @@ def verify_private_gone(
               f"SELECT COUNT(*) FROM relations WHERE (person_a_id IN ({ids}) OR person_b_id IN ({ids})) "
               "AND (" + " OR ".join(f'"{c}" IS NOT NULL' for c in blank) + ")")
 
-    person_gone, document_gone = _absence_tests(conn)
+    absent = _absence_tests(conn)
     linking = {f"{table}.{col}" for table, col, _r, text in _linking_texts(conn)
-               if privacy.mentions_absent(text, person_gone, document_gone)}
+               if privacy.mentions_absent(text, *absent)}
     if linking:
-        problems.append("mentions of absent people in " + ", ".join(sorted(linking)))
+        problems.append("mentions of absent people or records in " + ", ".join(sorted(linking)))
 
     broken = {tuple(r) for r in conn.execute("PRAGMA foreign_key_check")} - set(broken_before)
     if broken:
@@ -767,6 +769,47 @@ def verify_private_gone(
     if problems:
         raise privacy.PrivacyError("The export was stopped, private data was left in it: "
                                    + "; ".join(problems))
+
+
+def _made_from(conn: sqlite3.Connection) -> list[tuple[int, int | None, int | None]]:
+    """(source, document, event) of every source made from one. The two columns become empty when
+    their target goes, so this is read before anything is deleted."""
+    columns = _columns(conn, "sources")
+    if not {"document_id", "event_id"} <= set(columns):
+        return []
+    return conn.execute("SELECT id, document_id, event_id FROM sources "
+                        "WHERE document_id IS NOT NULL OR event_id IS NOT NULL").fetchall()
+
+
+def _keep_only(conn: sqlite3.Connection, only: dict[str, Iterable[int]],
+               made_from: list[tuple[int, int | None, int | None]]) -> None:
+    """Delete every photo, document and event that is not on the list, and the sources made from
+    them: their title usually repeats that of what stays at home.
+
+    A kind the list does not name keeps nothing. The list only takes away: what a filter before
+    it removed does not come back.
+    """
+    kept = {kind: {int(i) for i in only.get(kind) or ()} for kind in ("images", "documents", "events")}
+    gone = [(source,) for source, document, event in made_from
+            if document is not None and document not in kept["documents"]
+            or event is not None and event not in kept["events"]]
+    # Tables rather than numbers in the statement, which has a largest length.
+    conn.execute("CREATE TEMP TABLE going (kind TEXT, id INTEGER, PRIMARY KEY (kind, id))")
+    conn.executemany("INSERT INTO going VALUES (?, ?)", ((k, i) for k, ids in kept.items() for i in ids))
+    for table in _CITING_TABLES:
+        if _columns(conn, table):
+            conn.executemany(f"DELETE FROM {table} WHERE source_id = ?", gone)
+    conn.executemany("DELETE FROM sources WHERE id = ?", gone)
+    _delete_events(conn, "id NOT IN (SELECT id FROM going WHERE kind = 'events')")
+    _delete_documents(conn, "id NOT IN (SELECT id FROM going WHERE kind = 'documents')")
+    _delete_images_where(conn, "id NOT IN (SELECT id FROM going WHERE kind = 'images')")
+    conn.execute("DROP TABLE going")
+
+
+def _drop_empty_roots(conn: sqlite3.Connection) -> None:
+    """A photo folder none of whose photos goes: its name and path are nobody else's business."""
+    if "root_id" in _columns(conn, "images"):
+        _delete_from(conn, "library_roots", "id NOT IN (SELECT root_id FROM images WHERE root_id IS NOT NULL)")
 
 
 def private_copy(source_db_path: Path, dest_db_path: Path) -> None:
@@ -812,6 +855,7 @@ def build_export_db(
     hash_missing: bool = True,
     left_out: dict[str, Iterable[int]] | None = None,
     keep_origins: bool = False,
+    only: dict[str, Iterable[int]] | None = None,
 ) -> dict[int, tuple[str, str]]:
     """
     Copy source DB to dest, optionally filter to specific cluster IDs, rewrite image
@@ -847,6 +891,10 @@ def build_export_db(
     "?" behind. `keep_origins` keeps the marks that say which those are, for a full copy of
     the project: without them the copy would publish them.
 
+    `only` is `{"images": ids, "documents": ids, "events": ids}`, what may go by the decision of
+    `share_decide.py`. Whatever is not on it is deleted after all other filters, see `_keep_only`.
+    None means no list; an empty one means nothing goes.
+
     Raises `privacy.PrivacyError` when the result still holds something private.
     """
     # Identity is settled in the source, before the copy is taken, so that the
@@ -874,6 +922,7 @@ def build_export_db(
         # archive is shared with, and on what terms. The recipient of this ZIP
         # has no business knowing that. Unconditional, like the chat tables —
         # an export toggle would be a way to get it wrong.
+        _delete_from(conn, "share_decisions", "1=1")
         _delete_from(conn, "share_profiles", "1=1")
 
         # The family hub's inbox and publication record: what relatives wrote, by
@@ -903,6 +952,7 @@ def build_export_db(
         # private, a record named outright included.
         broken_before = {tuple(r) for r in conn.execute("PRAGMA foreign_key_check")}
         held = held_back(conn)
+        made_from = _made_from(conn)
         strip_private(conn, held)
         if left_out:
             _strip_pulled(conn, left_out)
@@ -1115,7 +1165,15 @@ def build_export_db(
             _delete_notes(conn, "id IN (%s)" % _id_csv(_drop["notes"]))
             conn.commit()
 
+        # ── What the profile lets go ──────────────────────────────────────────
+        # Before the second half of privacy, so that its sweep of sources, the
+        # mentions and the final check see what is really left.
+        if only is not None:
+            _keep_only(conn, only, made_from)
+            conn.commit()
+
         # ── Privacy, second half (always applied) ─────────────────────────────
+        _drop_empty_roots(conn)
         settle_private_people(conn, held)
         if person_ids is not None or cluster_ids:
             # A source that only those left out were cited from is about them.
@@ -1253,9 +1311,9 @@ def _share_manifest(share_info: dict, export_db: Path) -> dict:
         # withheld" from "this build did not record it".
         "stripped":          share_info.get("stripped") or {},
         # {person_id, max_degree, ...} when the sender scoped the photographs to
-        # one person's near relatives, else null.
+        # one person's near relatives, else null. Neither the rules nor whose relatives:
+        # they would name somebody or something that was left out.
         "photo_kinship":     share_info.get("photo_kinship"),
-        "rules":       share_info.get("rules"),
         "counts":      counts,
     }
 
@@ -1280,6 +1338,7 @@ def create_project_zip(
     share_info: dict | None = None,
     left_out: dict[str, Iterable[int]] | None = None,
     keep_origins: bool = False,
+    only: dict[str, Iterable[int]] | None = None,
 ) -> io.BytesIO:
     """Build a self-contained project ZIP (DB + images + documents) and return it as a BytesIO."""
     import tempfile
@@ -1298,7 +1357,7 @@ def create_project_zip(
             include_notes, include_sources, include_events,
             include_documents, include_images, include_scans,
             redact_person_ids, strip_content, photo_person_ids, records,
-            left_out=left_out, keep_origins=keep_origins,
+            left_out=left_out, keep_origins=keep_origins, only=only,
         )
         # Before the DB is written into the archive: the rewrite happens inside it.
         scan_map = _stage_scan_files(tmp_db) if include_scans else {}
@@ -1398,6 +1457,7 @@ def stream_project_zip(
     share_info: dict | None = None,
     left_out: dict[str, Iterable[int]] | None = None,
     keep_origins: bool = False,
+    only: dict[str, Iterable[int]] | None = None,
 ):
     """Generator that yields ZIP bytes progressively via OS pipe.
 
@@ -1432,7 +1492,7 @@ def stream_project_zip(
                             include_notes, include_sources, include_events,
                             include_documents, include_images, include_scans,
                             redact_person_ids, strip_content, photo_person_ids, records,
-                            left_out=left_out, keep_origins=keep_origins,
+                            left_out=left_out, keep_origins=keep_origins, only=only,
                         )
                         # This must happen **before** `project.db` is written
                         # into the stream — the streaming builder writes the

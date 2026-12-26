@@ -395,7 +395,7 @@ def read_zip_db(zip_data: bytes | Path) -> dict:
         'share_manifest':   share_manifest,
         # The manifest of a package made for a hub, else None.
         'package':          package,
-        # Deliberately absent: `share_profiles`. It is the sender's own record
+        # Deliberately absent: `share_profiles` and `share_decisions`. That is the sender's own record
         # of who they share with, the export strips it, and merging one into
         # the recipient's project would be meaningless — its rules name person
         # ids from a database that is not theirs.

@@ -245,10 +245,10 @@ function Send({ status }: { status: HubStatus }) {
     return <>{life && <span className="block text-zinc-500">{life}</span>}<FamilyContextLines fam={familyMap.get(id)} dim /></>
   }
 
-  async function load(rules: ShareRules, options: ShareOptions): Promise<ShareContents> {
+  async function load(rules: ShareRules, options: ShareOptions, profileId: number): Promise<ShareContents> {
     setJob(null)
     try {
-      const done = await follow<ShareContents>(api.hub.publishStatus, (await api.hub.review(rules, options)).job, setJob)
+      const done = await follow<ShareContents>(api.hub.publishStatus, (await api.hub.review(rules, options, profileId)).job, setJob)
       told(done.id!)
       if (done.error || !done.result) throw failed(done.error)
       return done.result

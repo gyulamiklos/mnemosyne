@@ -473,6 +473,59 @@ class Sending(HomeCase):
         self.assertEqual(len(self.ok(f"/api/timeline/{there['id']}")["photos"]), 1)
 
 
+class KeptHome(HomeCase):
+    """`test_sync_marks_what_stays_home` of the share profiles spec."""
+
+    def test_sync_marks_what_stays_home(self):
+        self.start_from_what_was_sent()
+        folder = self.project / "imported"
+        folder.mkdir(exist_ok=True)
+        for number, name in ((1, "kept.jpg"), (2, "goes.jpg")):
+            (folder / name).write_bytes(picture(80 + number))
+            self.addCleanup((folder / name).unlink)
+            self.here("INSERT INTO images (stable_id, path, mtime, scan_status) VALUES (?, ?, 1, 'done')",
+                      f"33333333-0000-4000-8000-00000000000{number}", str(folder / name))
+        kept, goes = (self.here("SELECT id FROM images WHERE path = ?", str(folder / n))[0][0] for n in ("kept.jpg", "goes.jpg"))
+        fair = self.here("SELECT id FROM events WHERE title = 'Village fair'")[0][0]
+        skating = self.app_call("/api/events", {"title": "Skating", "date": "1932-01", "person_id": CLARA})["id"]
+        secret = self.app_call("/api/events", {"title": "KEPTHOME", "date": "1932-02", "person_id": CLARA})["id"]
+        for event in (skating, fair):
+            for photo in (kept, goes):
+                self.app_call(f"/api/events/{event}/images", {"image_id": photo})
+        profile = self.app_call("/api/share-profiles", {"name": "Hub", "rules": {"include": [{"rule": "everyone"}]},
+                                                        "options": {"living_policy": "include"}})["id"]
+        self.app_call(f"/api/share-profiles/{profile}/decide", {"kind": "images", "ids": [kept], "answer": "never"})
+        self.app_call(f"/api/share-profiles/{profile}/decide", {"kind": "images", "ids": [goes], "answer": "always"})
+        self.app_call(f"/api/share-profiles/{profile}/decide", {"kind": "events", "ids": [secret], "answer": "never"})
+        branch = self.look()["branch_id"]
+        self.here("INSERT INTO hub_publications (branch_id, profile_id, digest, published_at, counts_json, items_json) "
+                  "VALUES (?, ?, 'x', '2026-01-01', '{}', '{}')", branch, profile)
+
+        seen = self.look()
+        self.assertEqual((seen["kept_by"], seen["kept_lost"]), ("Hub", False))
+        marked = {(k, r["here_id"]) for k in KINDS for r in seen["records"][k] if r.get("kept_home")}
+        self.assertLessEqual({("images", kept), ("events", secret)}, marked)
+        self.assertFalse({("images", goes), ("events", skating)} & marked)
+        [new] = [r for r in self.find(seen, "events", "only_here") if r["here_id"] == skating]
+        self.assertEqual(new["photos_along"], [goes])
+        [known] = [r for r in self.find(seen, "events", "mine") if r["here_id"] == fair]
+        self.assertEqual([c["here_ids"] for c in known["changes"]], [[goes]])
+        Between.said.clear()
+        self.assertEqual(self.settle(seen, send={"events": [new["id"]]}, send_fields={"events": {known["id"]: ["photos_here"]}})["open"], 0)
+        said = b"".join(map(opened, Between.said))
+        self.assertIn(b"33333333-0000-4000-8000-000000000002", said)
+        self.assertNotIn(b"33333333-0000-4000-8000-000000000001", said)
+        self.assertNotIn(b"KEPTHOME", said)
+
+        with self.subTest("the profile is gone"):
+            self.app_call(f"/api/share-profiles/{profile}", None, "DELETE", raw=True)
+            self.call("/api/upload", "DELETE", cookie=self.edda)
+            seen = self.look()
+            self.assertTrue(seen["kept_lost"])
+            [new] = [r for r in self.find(seen, "events", "only_here") if r["here_id"] == skating]
+            self.assertNotIn("photos_along", new)
+
+
 class Deleting(HomeCase):
     def test_only_with_a_tick_and_never_with_something_private(self):
         self.start_from_what_was_sent()
