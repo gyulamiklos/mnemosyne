@@ -7,6 +7,7 @@ here=$(dirname "$(readlink -f "$0")")
 source_folder=$(dirname "$here")
 
 need_root
+need_open
 load_env
 umask 022
 [ -f "$source_folder/hub/dist/hub.html" ] || die "hub/dist is missing; make the archive with deploy/pack.sh"

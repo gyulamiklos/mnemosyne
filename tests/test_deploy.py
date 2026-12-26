@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_family as sample
 from test_hub import ROOT, Hub, admin, stand_in_page
 from test_hub_package import PackageCase
-from hub import backup
+from hub import backup, sealed
 
 SYSTEMCTL = """#!/bin/bash
 exec 9>&-
@@ -121,8 +121,22 @@ class DeployCase(PackageCase):
 
     def new_server(self, name) -> Server:
         server = Server(self.box / name, self.target)
+        shutil.copy(self.keys() / "public.asc", server.root / "etc" / "backup-public.asc")
         self.addCleanup(server.stop)
         return server
+
+    def keys(self) -> Path:
+        folder = self.box / "keys"
+        if not folder.exists():
+            self.done(subprocess.run(["bash", str(ROOT / "deploy" / "backup-key.sh"), str(folder)],
+                                     capture_output=True, text=True, timeout=60))
+        return folder
+
+    def restore(self, server, name="latest", secret=None, **env):
+        """As `ssh server restore.sh latest < secret.asc` does it."""
+        with open(secret or self.keys() / "secret.asc") as key:
+            return subprocess.run(["bash", str(server.current() / "deploy" / "restore.sh"), name], stdin=key,
+                                  env={**server.env, **env}, text=True, capture_output=True, timeout=120)
 
     def install(self, server, name, change=None, **env):
         return self.done(server.run(new_version(self.box / f"{server.root.name}-{name}", change) / "update.sh", **env))
@@ -157,7 +171,10 @@ class DeployCase(PackageCase):
         return self.get(f"/people/{found[0]['id']}").json()
 
     def backups(self) -> list[str]:
-        return sorted(p.name for p in self.target.iterdir())
+        return sorted(p.name for p in self.target.iterdir() if p.name != "objects")
+
+    def objects(self) -> set[str]:
+        return {p.name for p in (self.target / "objects").iterdir()}
 
 
 class Backup(DeployCase):
@@ -175,7 +192,7 @@ class Backup(DeployCase):
         other = self.new_server("two")      # a new machine, with an empty hub
         self.install(other, "v1")
         self.assertEqual(other.hub("/api/member/branches", cookie=self.cookie).status, 401)
-        restored = self.done(other.run(other.current() / "deploy" / "restore.sh", "latest"))
+        restored = self.done(self.restore(other))
         self.assertIn("BACK", restored.stdout)
         self.server.stop()
 
@@ -198,20 +215,27 @@ class Backup(DeployCase):
             (self.target / day(ago)).mkdir(parents=True)
             (self.target / day(ago) / "hub.db").write_text("old")
             if complete:
-                (self.target / day(ago) / "COMPLETE").touch()
+                (self.target / day(ago) / "COMPLETE").write_text(f"{'a' * 64 if ago > 13 else 'b' * 64}\n")
         (self.target / "something-else").mkdir()
+        (self.target / "objects").mkdir()
+        old_only, still = "a" * 64 + ".gpg", "b" * 64 + ".gpg"
+        for name in (old_only, still):
+            (self.target / "objects" / name).write_text("old")
         self.done(self.server.run(self.script("backup.sh")))
         first = self.backups()[-2]
         self.assertEqual(self.backups(), [day(13), day(2), first, "something-else"])
+        sent = {p.name: p.stat().st_mtime_ns for p in (self.target / "objects").iterdir()}
+        self.assertNotIn(old_only, sent, "only a backup that is gone needed it")
+        self.assertIn(still, sent)
 
         time.sleep(1.1)     # the name is the time in seconds
         self.done(self.server.run(self.script("backup.sh")))
         second = self.backups()[-2]
         self.assertNotEqual(first, second)
-        files = [p.relative_to(self.target / first) for p in (self.target / first).glob("packages/**/*.jpg")]
-        self.assertTrue(files)
-        for path in files:
-            self.assertTrue(os.path.samefile(self.target / first / path, self.target / second / path))
+        named = [set((self.target / name / "COMPLETE").read_text().split()) for name in (first, second)]
+        self.assertGreater(len(named[0] & named[1]), 3)
+        for name in named[0]:
+            self.assertEqual((self.target / "objects" / f"{name}.gpg").stat().st_mtime_ns, sent[f"{name}.gpg"], "sent once")
 
         listed = self.done(self.server.run(self.script("restore.sh"))).stdout.splitlines()
         self.assertEqual(listed[:-1], [day(13), first, second], "the unfinished one is not offered")
@@ -224,22 +248,63 @@ class Backup(DeployCase):
         self.assertNotEqual(self.server.run(self.script("backup.sh")).returncode, 0)
         self.assertEqual(self.backups(), [old.name])
 
+    def test_what_leaves_the_server_cannot_be_read_there(self):
+        self.done(self.server.run(self.script("backup.sh")))
+        for path in (p for p in self.target.rglob("*") if p.is_file() and p.name != "COMPLETE"):
+            content = path.read_bytes()
+            for known in (b"Clara", b"SQLite format", self.photo[:64], b"hub.db"):
+                self.assertNotIn(known, content, path)
+        hashes = {backup._sha256(p) for p in self.server.data.rglob("*") if p.is_file()}
+        self.assertFalse(hashes & {name[:64] for name in self.objects()}, "a name would tell who has a photo that it is here")
+        self.assertEqual(list(self.server.root.rglob("*secret*")), [])
+
+    def test_no_backup_without_the_key_and_no_restore_with_another(self):
+        self.done(self.server.run(self.script("backup.sh")))
+        other = self.box / "other-keys"
+        self.done(subprocess.run(["bash", str(ROOT / "deploy" / "backup-key.sh"), str(other)], capture_output=True, text=True))
+        calls, left = self.server.calls(), set(Path("/dev/shm").iterdir())
+        for secret in (other / "secret.asc", other / "public.asc", self.box / "one" / "etc" / "hub.env"):
+            result = self.restore(self.server, secret=secret)
+            self.assertNotEqual(result.returncode, 0, secret)
+            self.assertIn("nothing was changed", result.stderr)
+        self.done(self.restore(self.server))
+        self.assertEqual(self.server.calls()[:len(calls)], calls)
+        self.assertEqual(set(Path("/dev/shm").iterdir()) - left, set(), "the secret key is gone from the memory")
+        public, before = self.server.root / "etc" / "backup-public.asc", self.backups()
+        shutil.copy(self.keys() / "secret.asc", public)
+        result = self.server.run(self.script("backup.sh"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("never be on the server", result.stderr)
+        public.unlink()
+        result = self.server.run(self.script("backup.sh"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backup-key.sh", result.stderr)
+        self.assertEqual(self.backups(), before)
+
     def test_a_damaged_backup_is_not_restored(self):
         self.done(self.server.run(self.script("backup.sh")))
-        folder = self.target / self.backups()[0]
+        folder = self.box / "snapshot"
+        backup.snapshot(self.server.data, folder)
         self.assertEqual(backup.problems(folder), [])
         for pattern in ("packages/*/*/images/*.jpg", "submissions/*/*.jpg"):
             path = next(folder.glob(pattern))
             whole = path.read_bytes()
+            path.unlink()               # a hard link to the hub's own file
             path.write_bytes(whole[:-1] + b"x")
             self.assertEqual(len(backup.problems(folder)), 1, pattern)
             path.write_bytes(whole)
-        path.unlink()
-        before = self.server.calls()
-        result = self.server.run(self.script("restore.sh"), "latest")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("damaged", result.stderr)
-        self.assertEqual(self.server.calls(), before, "the hub was not stopped")
+        before, sealed = self.server.calls(), max((self.target / "objects").iterdir(), key=lambda p: p.stat().st_size)
+        whole = sealed.read_bytes()
+        mark = self.target / self.backups()[0] / "COMPLETE"
+        listed = mark.read_text()
+        for damage in (lambda: mark.write_text("../../outside\n"), lambda: (mark.write_text(listed), sealed.write_bytes(whole[:-1] + b"x")),
+                       sealed.unlink):
+            damage()
+            result = self.restore(self.server)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("damaged", result.stderr)
+            self.assertEqual(self.server.calls(), before, "the hub was not stopped")
+            self.assertEqual(list((self.server.state / "staging").iterdir()), [])
 
     def test_the_data_comes_back_if_the_restored_hub_does_not_answer(self):
         self.done(self.server.run(self.script("backup.sh")))
@@ -252,7 +317,7 @@ class Backup(DeployCase):
     uvicorn.run(""")
             file.seek(0)
             file.write(text)
-        result = self.server.run(self.script("restore.sh"), "latest", HEALTH_SECONDS="8")
+        result = self.restore(self.server, HEALTH_SECONDS="8")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("answers again", result.stdout)
         self.assertEqual(self.hub("/api/member/branches", cookie=later).status, 200)
@@ -301,10 +366,18 @@ class Update(DeployCase):
         self.assertEqual(self.clara(), clara)
 
 
+class Sealed(unittest.TestCase):
+    def test_a_manifest_names_no_place_outside(self):
+        for name in ("../x", "/etc/x", "a/../../x", "", "."):
+            with self.assertRaises(sealed.Unreadable):
+                sealed._place(Path("/data"), name)
+        self.assertEqual(sealed._place(Path("/data"), "a/b.jpg"), Path("/data/a/b.jpg"))
+
+
 class Scripts(unittest.TestCase):
     def test_syntax(self):
         scripts = sorted((ROOT / "deploy").glob("*.sh"))
-        self.assertEqual(len(scripts), 6)
+        self.assertEqual(len(scripts), 8)
         for script in scripts:
             result = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
             self.assertEqual((result.returncode, result.stderr), (0, ""), script.name)

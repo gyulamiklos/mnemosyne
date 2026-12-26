@@ -316,7 +316,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | A tree sent from somebody's own app, matching, what is asked | [Uploads and matching](#uploads-and-matching) | `hub/uploads.py`, `hub/matching.py`, `hub/outgoing.py`, `frontend/src/hub/Settle.tsx`, `backend/hub_sync.py`, `HubTab.tsx`, `tests/test_hub_upload.py`, `tests/other_family.py`, `scripts/hub_upload.mjs` |
 | Reviewing on the hub, history, going back | [The review](#the-review) | `hub/review.py`, `hub/contributed.py`, `hub/history.py`, `hub/app.py`, `tests/test_hub_review.py`, `frontend/src/hub/` (`Review.tsx`, `change.tsx`, `Sent.tsx`, `SentPhotos.tsx`, `History.tsx`, `DraftPage.tsx`), `scripts/hub_review.mjs` |
 | What relatives and guests send in | [Contributions](#contributions) | `hub/submissions.py`, `hub/app.py`, `frontend/event.html`, `frontend/src/hub/` (`event.tsx`, `SendPhotos.tsx`, `sending.ts`, `Send.tsx`, `Who.tsx`, `Give.tsx`), `frontend/src/fileCopy.ts`, `scripts/hub_photos.mjs`, `scripts/hub_unreadable.mjs`, `tests/test_hub_contributions.py` |
-| The hub's server: setup, update, backup | [The server](#the-server) | `deploy/`, `hub/backup.py`, `docs/hub-server.md`, `tests/test_deploy.py` |
+| The hub's server: setup, update, backup | [The server](#the-server) | `deploy/`, `hub/backup.py`, `hub/sealed.py`, `docs/hub-server.md`, `tests/test_deploy.py` |
 | A hub on the user's own computer, on the home network | [At home](#at-home) | `scripts/hub-local.sh`, `hub/settings.py`, `hub/__main__.py`, `docs/hub-local.md`, `scripts/hub_guide.mjs`, `tests/test_hub_local.py` |
 | The link of a gathering, photos that look alike | [The review](#the-review) | `hub/alike.py`, `hub/contributed.py`, `hub/app.py`, `frontend/src/hub/` (`Gatherings.tsx`, `SentPhotos.tsx`), `tests/test_hub_gathering.py`, `scripts/hub_gathering.mjs` |
 | Who may call what on the hub, and a gathering from start to end | [Contributions](#contributions) | `docs/hub-access.md`, `docs/hub-gathering-checklist.md`, `tests/test_rehearsal.py`, `tests/load_gathering.py` |
@@ -1598,7 +1598,7 @@ mnemosyne/
 │   ├── dist/                # ← gitignored: the page for relatives, built from frontend/src/hub
 │   ├── backup.py            # Consistent copy of the data, and the check of a copy
 │   └── admin.py             # python3 -m hub.admin create | list | revoke | administrator | password | accounts
-├── deploy/                  # The hub's server: setup, update, backup, restore, systemd units, Caddyfile
+├── deploy/                  # The hub's server: setup, encrypted disk, update, backup, restore, systemd units, Caddyfile
 ├── tests/                   # unittest, against an invented family (sample_family.py); no real data
 ├── scripts/
 │   ├── check.sh             # One command for "green": frontend build, Python byte-compile, tests
@@ -2272,12 +2272,18 @@ With a personal app key, `POST /api/hub/home/compare` runs the pull above agains
 
 - **Every version has its own folder and virtual environment** under `/opt/mnemosyne-hub/releases`, and `current` points to one. Going back is therefore a changed link. `update.sh` copies `hub.db` before the switch and puts it back only if the new version raised the schema, which the old one would refuse to open.
 - **`GET /healthz` answers `ok`** when the database can be read. It is public and says nothing else, not even a version.
-- **A backup takes `hub.db` first and then the files it names** (`hub/backup.py`), as hard links, so it needs no space. The hub deletes a file only after its row; if one is missing, the copy starts again.
-- **The transport is only rsync**, so the storage box needs no shell and the tests use a folder. A `COMPLETE` file is sent last; without it a backup is never offered or used as a base. Old ones are deleted only after a new one is complete.
-- **`restore.sh` checks every file before it stops the hub**, against the package's digest and each contribution's SHA-256, and keeps the replaced data. A restore also brings back revoked links; the script says so.
+- **A backup takes `hub.db` first and then the files it names** (`hub/backup.py`), as hard links, so the copy needs no space; it is encrypted and sent in portions of 512 MB. The hub deletes a file only after its row; if one is missing, the copy starts again.
+- **Everything the hub stores is on an encrypted disk** (`deploy/disk.sh`): a LUKS2 file, `/var/lib/mnemosyne-hub.luks`, mounted at `/var/lib/mnemosyne-hub`. The passphrase is nowhere on the server, so after a restart somebody runs `hub-unlock`. The file takes its whole room at once, or the server's disk could fill up under a file system that believes it has space.
+- **Locked means closed, never "a new, empty hub".** The units start only if the folder is a mount point (`ConditionPathIsMountPoint`), the empty folder below is immutable, and every script asks `need_open` first. Caddy answers with a page that says so, and 503.
+- **What would slip past the encrypted disk is switched off:** swap, crash reports, and `/tmp` for larger uploads (`TMPDIR` in the unit). The access log goes to the system's journal, so it names no link and no search.
+- **No restart by itself**, because the hub would stay closed. `GET /api/home` gives an administrator `restart_due` when Ubuntu's `/run/reboot-required` is there.
+- **Backups are encrypted with a public key** (`hub/sealed.py`); the secret half is only at home. Each file is an object of its own, sent once, and a backup is an encrypted manifest that names them. The server cannot read an old manifest, so `COMPLETE` lists the needed objects in the open, as ids that are an HMAC: a plain hash would tell the storage's provider who has a photo that is here. An object goes when no list names it, and nothing is deleted unless every list could be read.
+- **The disk protects a copied or discarded disk, not a running server.** Whoever is root while it is open can read everything.
+- **The transport is only rsync**, so the storage box needs no shell and the tests use a folder. `COMPLETE` is sent last; without it a backup is never offered. Old ones are deleted only after a new one is complete.
+- **`restore.sh` checks every file before it stops the hub**, against the package's digest and each contribution's SHA-256, and keeps the replaced data. The secret key comes on standard input and stays in `/dev/shm` until the script ends. A restore also brings back revoked links; the script says so.
 - **Python runs as the hub's user, never as root**, or a `-wal` file owned by root could lock the hub out of its database.
 - **Caddy writes no access log**, and the request's address is removed from its error log, because the address of a link is its password.
-- `tests/test_deploy.py` runs the scripts with stand-ins for `systemctl` and `pip`. `setup.sh` is only checked for syntax.
+- `tests/test_deploy.py` runs the scripts with stand-ins for `systemctl` and `pip`. `setup.sh` and `disk.sh` need root and are only checked for syntax, so a change to them has to be tried on a server.
 
 ### At home
 
@@ -2534,6 +2540,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **New reason why the app cannot reach or use its hub** → a `code` on the `HubError` in `hub_client.py`, `hubTab.wrong.<code>` in both dictionaries, `tests/test_hub_connect.py`
 - **A browser function on the hub's page that needs a secure context** → a way without it, and a step in `scripts/hub_guide.mjs`: at home there is no HTTPS
 - **A step or a text of `scripts/hub-local.sh`** → `docs/hub-local.md`, which quotes it, and `tests/test_hub_local.py`
+- **Something the hub writes outside its data folder** (a log, a temporary file) → below `/var/lib/mnemosyne-hub`, or it lies unencrypted on the server's disk
 - **New setting, port or folder of the hub's server** → `hub/settings.py`, `hub.env` in `deploy/setup.sh`, `ReadWritePaths` in `deploy/mnemosyne-hub.service`, `docs/hub-server.md`
 - **New `is_private` on a table** → (1) add `ALTER TABLE … ADD COLUMN is_private BOOLEAN NOT NULL DEFAULT 0` in a new version block in `database.py`; (2) include `is_private` in the relevant `_xxx_dict` serialiser in `main.py`; (3) add its rows to `held_back()` in `backend/privacy.py` and delete them in `strip_private` in `export_utils.py`, children first (`verify_private_gone` finds the new column by itself and stops the export until you do); (4) hide them in `_criteria` in `ai/private_view.py`, and add a marked row to `tests/sample_family.py`; (5) add `togglePrivacy` call to `api.ts`; (6) update the TypeScript interface in `types.ts`; (7) add the padlock button to the relevant component
 

@@ -2,6 +2,36 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · The server's disk and the backups are encrypted
+- **Decision (the user, in the hub's spec):** an encrypted disk unlocked by hand, no restart by itself, backups encrypted with a key whose secret half is only at home. Built before any real data went on the server.
+- **Mine:**
+  1. **The disk is a file**, not a partition or a paid volume, because the server has one disk that is in use. It takes all free room but 8 GB.
+  2. **Every file is encrypted on its own and sent once**, instead of one archive each night, which would need the room twice on the server.
+  3. **The secret backup key has no passphrase**, because a restore reads it from standard input. Its place is a password manager.
+  4. **A backup is not signed.** Whoever has the public key and can write to the storage box could put a forged one there. A restore checks that it is whole, not who made it.
+- **No backup for now (the user, 2026-12-26):** neither a storage box nor the provider's own copies; the tree is in the app at home as well. What only the hub has (photos and texts of relatives, accounts, links, history) would be lost with the server.
+- **The cost:** after every restart the hub is closed until somebody unlocks it. A lost passphrase or a lost secret key cannot be replaced.
+- **Affects:** `deploy/`, `hub/sealed.py`, `docs/hub-server.md`.
+
+## 2026-12-26 · One domain of the user's own, `gyulamiklos.com`
+- **Decision (the user):** no separate domain for Mnemosyne for now. `gyulamiklos.com` is bought, for the user's own page and projects; the hub gets a subdomain of it.
+- **The hub's name (the user, 2026-12-26):** chosen, and kept out of this public repository. It must not change once links are given out, because links, QR codes and connected apps hold the address.
+- **Proposed, awaiting the user's approval:** `mnemosyne.` for a public page about the project.
+- **Mine:** the DNS is at Cloudflare. The hub's A record is to be "DNS only", not proxied, so that family photos do not pass through Cloudflare and its upload limit does not apply.
+- **Why:** the hub is for the family, not a product. Should it be sold later, the product can have a domain of its own and the family hub can stay where it is.
+- **Affects:** step 4 of `docs/hub-server.md`; question 4 of `docs/specs/2026-12-25-several-hubs.md`.
+
+## 2026-12-25 · The hub is for the user's own family first; selling it stays possible
+- **Decision (the user):** no paywall, no billing and no sign-up for strangers now. The architecture must allow hosting it for other families later, if some ask.
+- **What keeps it possible:** one process, data folder and host name for each family; no face recognition in `hub/`; no new dependency or model whose licence forbids commercial use.
+- **To settle before anything is sold:** the InsightFace models are licensed for non-commercial research only, and the ready-made `pillow-heif` package contains GPLv2 code.
+- **Affects:** `hub/`, `requirements*.txt`, `docs/specs/2026-12-25-several-hubs.md`.
+
+## 2026-12-25 · The face models stay as they are (proposed, awaiting the user's approval)
+- **Decision (the agent's proposal, after a trial the user asked for):** keep InsightFace `buffalo_l`. YuNet with AuraFace or SFace, whose licences allow commercial use, recognised clearly fewer faces.
+- **If it comes up again:** YuNet finds upright faces only, so look in four directions; every face has to be embedded again and every threshold tuned again; of the AuraFace package only `glintr100.onnx` is free of the non-commercial InsightFace files.
+- **Affects:** `scanner.py` and `clusterer.py` in the desktop app.
+
 ## 2026-12-25 · One language on paper, "Sync" and a shorter sign-in
 - **Decision (the user's, after the third trial):** a printed QR code speaks one language, that of whoever prints it, on the hub and in the app. The place where the app connects is called *Sync* (*Szinkronizálás*), because it sends and brings home. The sign-in page has one line of help.
 - **Mine:** the thing that is sent is still called an upload. Nothing syncs by itself: sending and bringing home stay two buttons in the app.
@@ -540,7 +570,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   1. **The hub reaches the server as an archive** made by `deploy/pack.sh`, not with `git clone`: the page is built on the user's computer, and the server needs neither Node nor access to the repository.
   2. **Caddy comes from its own package source**, not Ubuntu's, and updates itself with the system.
   3. **The server restarts itself at 04:30** when a security update needs it.
-  4. **Backups are not encrypted** and are whole folders with hard links. The key on the server can also delete them.
+  4. **Backups are whole folders with hard links and are not encrypted.** Replaced on 2026-12-26, see above. The key on the server can still delete them.
   5. **Restoring keeps the replaced data** next to the new, until the user deletes it.
   6. **No photo is taken below 2 GB of free disk** (the hub's own default is 256 MB), because the system shares the disk.
   7. **Ubuntu 24.04 or newer only.**
