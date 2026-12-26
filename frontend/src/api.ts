@@ -78,6 +78,7 @@ export const api = {
     status: () => fetchJson<ScanStatus>(`${BASE}/scan/status`),
     /** Photos in the library whose faces have not been looked for. */
     pending: () => fetchJson<{ pending: number }>(`${BASE}/scan/pending`),
+    startPending: () => post(`${BASE}/scan/pending`),
     maintenanceStatus: () => fetchJson<MaintenanceStatus>(`${BASE}/maintenance/status`),
     runMaintenance: () => post<{ started: boolean }>(`${BASE}/maintenance/run`),
     missingImages: () => fetchJson<{ id: number; path: string; missing_since: string }[]>(`${BASE}/images/missing`),

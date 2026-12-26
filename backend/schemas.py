@@ -13,6 +13,7 @@ class ScanStatusResponse(BaseModel):
     total: int
     errors: int
     dupes_skipped: int = 0
+    not_found: int = 0
     current_path: Optional[str] = None
 
 

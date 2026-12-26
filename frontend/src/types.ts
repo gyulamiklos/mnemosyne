@@ -4,6 +4,8 @@ export interface ScanStatus {
   total: number
   errors: number
   dupes_skipped: number
+  /** Waiting photos whose file was not there, in a scan of the waiting ones. */
+  not_found: number
   current_path: string | null
 }
 

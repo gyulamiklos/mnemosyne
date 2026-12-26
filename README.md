@@ -103,6 +103,7 @@ From here you can also attach documents, write notes with citations, and find th
 - Browse and search all your scanned photos
 - See which people appear in each photo
 - Filter photos by person — useful for "show me all photos with Grandma"
+- See which photos the app has **not scanned yet** for faces, and scan them with one button
 
 ### Family tree
 - An interactive tree you can zoom and pan
@@ -363,6 +364,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 - DBSCAN clustering with centroid-based person recognition across re-runs
 - HEIC/HEIF support (iPhone photos)
 - Resumable scanning — picks up where it left off after interruption
+- `scan_status = 'pending'` is shown as *Not scanned yet*. A photo waits like that after a scan that was stopped, after its file has changed, or when a duplicate is kept as a photo of its own. The button in that filter (`POST /api/scan/pending`) scans what waits without walking a folder. Files that are not there are left waiting and counted (`not_found`), because an *Error* would stay on them
 - EXIF metadata extraction (date, camera, resolution)
 
 ### Gallery maintenance

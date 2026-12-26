@@ -191,6 +191,37 @@ export default function ImagesTab({
     }
   }
 
+  // Photos the face scan has not looked at. The scan may also have been started on the Scan page.
+  const [scanning, setScanning] = useState(false)
+  const [scanError, setScanError] = useState<string | null>(null)
+  const { data: scanStatus } = useQuery({
+    queryKey: ['scan-status'],
+    queryFn: api.scan.status,
+    enabled: can.files && filter === 'pending',
+    refetchInterval: 1_000,
+  })
+  useEffect(() => {
+    if (!scanStatus) return
+    if (scanStatus.running) setScanning(true)
+    else if (scanning) {
+      setScanning(false)
+      invalidate()
+      qc.invalidateQueries({ queryKey: ['stats'] })
+      qc.invalidateQueries({ queryKey: ['scan-pending'] })
+    }
+  }, [scanning, scanStatus]) // eslint-disable-line
+
+  async function scanPending() {
+    setScanError(null)
+    try {
+      await api.scan.startPending()
+      await qc.invalidateQueries({ queryKey: ['scan-status'] })
+      setScanning(true)
+    } catch (e) {
+      setScanError(String((e as Error).message))
+    }
+  }
+
   const [removingMissing, setRemovingMissing] = useState(false)
   async function removeAllMissing() {
     if (removingMissing) return
@@ -561,10 +592,23 @@ export default function ImagesTab({
         </div>
       )}
 
+      {filter === 'pending' && (scanning || !!counts?.pending) && (
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3 rounded-xl bg-sheet border border-line text-sm text-ink">
+          <div className="flex-1 min-w-52">
+            <p>{t('images.pendingHint')}</p>
+            {!scanning && !!scanStatus?.not_found && <p className="mt-1 text-soft">{t('images.pendingNotFound', { n: scanStatus.not_found.toLocaleString() })}</p>}
+            {scanError && <p role="alert" className="mt-1 text-red-400">{scanError}</p>}
+          </div>
+          <Button size="md" variant="primary" icon="faces" onClick={scanPending} busy={scanning}>
+            {scanning ? t('images.pendingScanning', { n: scanStatus?.processed ?? 0, total: scanStatus?.total ?? 0 }) : t('images.pendingScan')}
+          </Button>
+        </div>
+      )}
+
       {/* Content */}
       {isLoading ? <SkeletonList label={t('images.loading')} shape={viewMode === 'grid' ? 'photos' : 'rows'} count={12} />
       : pageItems.length === 0 ? (
-        <EmptyState icon="photo" title={search.trim() ? t('images.noMatchSearch', { q: search }) : t('images.noMatchFilter')} />
+        <EmptyState icon="photo" title={search.trim() ? t('images.noMatchSearch', { q: search }) : t(filter === 'pending' && counts?.pending === 0 && !activePersonFilters ? 'images.pendingNone' : 'images.noMatchFilter')} />
       ) : viewMode === 'list' ? (
         <div className="bg-sheet border border-line rounded-xl overflow-hidden">
           {/* List header */}

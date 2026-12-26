@@ -54,6 +54,7 @@ class _State:
         self.total = 0
         self.errors = 0
         self.dupes_skipped = 0
+        self.not_found = 0
         self.current_path: str | None = None
 
 
@@ -124,92 +125,100 @@ def new_image(path: Path, content_hash: str | None, root_id: int | None, root_lo
     )
 
 
-def _run(root_path: str, session_factory, det_size: int, skip_duplicates: bool = False):
+def _register(db, root: Path, skip_duplicates: bool) -> None:
+    """Phase 1: walk the folder, and register new and changed images as pending."""
+    from .database import Image as DBImage, Face as DBFace
+
+    all_paths = sorted(
+        p for p in root.rglob("*")
+        if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+    )
+
+    # The library root new images attach to: the reachable root that holds
+    # this folder, or a new root at the folder itself.
+    from . import library_roots
+    _pid, _pdir, _roots_cfg = library_roots.active_context()
+    scan_root_id, scan_root_loc = library_roots.root_for_folder(db, str(root), _pdir, _roots_cfg)
+    db.commit()
+
+    # Build a map of content_hash → id for already-completed images (exact dup detection)
+    done_hashes: dict[str, int] = {
+        row.content_hash: row.id
+        for row in db.query(DBImage).filter(
+            DBImage.content_hash.isnot(None),
+            DBImage.scan_status.in_(["done", "no_face"]),
+        ).all()
+        if row.content_hash
+    }
+
+    for p in all_paths:
+        mtime = p.stat().st_mtime
+        existing = db.query(DBImage).filter(DBImage.path == str(p)).first()
+        if existing is None:
+            chash = _sha256_file(p)
+            orig_id = done_hashes.get(chash) if chash else None
+            if orig_id and skip_duplicates:
+                with _state.lock:
+                    _state.dupes_skipped += 1
+                continue  # don't even record it
+            db.add(new_image(p, chash, scan_root_id, scan_root_loc, orig_id))
+            if orig_id:
+                with _state.lock:
+                    _state.dupes_skipped += 1
+        elif existing.mtime != mtime and existing.content_hash \
+                and _sha256_file(p) == existing.content_hash:
+            # Same bytes, new timestamp: the file was copied or moved to
+            # another drive or machine, which rarely preserves mtime. The
+            # faces found on it are still right — keep them.
+            existing.mtime = mtime
+        elif existing.mtime != mtime:
+            db.query(DBFace).filter(DBFace.image_id == existing.id).delete()
+            existing.mtime = mtime
+            existing.scan_status = "pending"
+            existing.scanned_at = None
+            existing.error_msg = None
+            existing.phash = None
+            existing.duplicate_of = None
+            existing.content_hash = _sha256_file(p)
+        elif existing.stable_id is None:
+            existing.stable_id = str(uuid.uuid4())
+            existing.content_hash = _sha256_file(p)
+            existing.source_path = existing.source_path or str(p)
+
+    # Mark images under this root whose file is gone (and clear the mark on
+    # those that are back). Never delete: see maintenance.py. The separator
+    # check keeps a sibling folder that merely shares the prefix
+    # ("/photos/2020" vs "/photos/2020-old") out of it.
+    root_prefix = str(root).rstrip("/\\")
+    under_root = [
+        img for img in db.query(DBImage).all()
+        if img.path.startswith(root_prefix)
+        and img.path[len(root_prefix):len(root_prefix) + 1] in ("/", "\\")
+    ]
+    from .maintenance import mark_missing
+    mark_missing(db, under_root)
+
+
+def _run(root_path: str | None, session_factory, det_size: int, skip_duplicates: bool = False):
     from .database import Image as DBImage, Face as DBFace
 
     db = session_factory()
     try:
-        root = Path(root_path)
-
-        # Phase 1: walk directory, register new/changed images as pending
-        all_paths = sorted(
-            p for p in root.rglob("*")
-            if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
-        )
-
-        # The library root new images attach to: the reachable root that holds
-        # this folder, or a new root at the folder itself.
-        from . import library_roots
-        _pid, _pdir, _roots_cfg = library_roots.active_context()
-        scan_root_id, scan_root_loc = library_roots.root_for_folder(db, str(root), _pdir, _roots_cfg)
-        db.commit()
-
-        # Build a map of content_hash → id for already-completed images (exact dup detection)
-        done_hashes: dict[str, int] = {
-            row.content_hash: row.id
-            for row in db.query(DBImage).filter(
-                DBImage.content_hash.isnot(None),
-                DBImage.scan_status.in_(["done", "no_face"]),
-            ).all()
-            if row.content_hash
-        }
-
-        for p in all_paths:
-            mtime = p.stat().st_mtime
-            existing = db.query(DBImage).filter(DBImage.path == str(p)).first()
-            if existing is None:
-                chash = _sha256_file(p)
-                orig_id = done_hashes.get(chash) if chash else None
-                if orig_id and skip_duplicates:
-                    with _state.lock:
-                        _state.dupes_skipped += 1
-                    continue  # don't even record it
-                db.add(new_image(p, chash, scan_root_id, scan_root_loc, orig_id))
-                if orig_id:
-                    with _state.lock:
-                        _state.dupes_skipped += 1
-            elif existing.mtime != mtime and existing.content_hash \
-                    and _sha256_file(p) == existing.content_hash:
-                # Same bytes, new timestamp: the file was copied or moved to
-                # another drive or machine, which rarely preserves mtime. The
-                # faces found on it are still right — keep them.
-                existing.mtime = mtime
-            elif existing.mtime != mtime:
-                db.query(DBFace).filter(DBFace.image_id == existing.id).delete()
-                existing.mtime = mtime
-                existing.scan_status = "pending"
-                existing.scanned_at = None
-                existing.error_msg = None
-                existing.phash = None
-                existing.duplicate_of = None
-                existing.content_hash = _sha256_file(p)
-            elif existing.stable_id is None:
-                existing.stable_id = str(uuid.uuid4())
-                existing.content_hash = _sha256_file(p)
-                existing.source_path = existing.source_path or str(p)
-
-        # Mark images under this root whose file is gone (and clear the mark on
-        # those that are back). Never delete: see maintenance.py. The separator
-        # check keeps a sibling folder that merely shares the prefix
-        # ("/photos/2020" vs "/photos/2020-old") out of it.
-        root_prefix = str(root).rstrip("/\\")
-        under_root = [
-            img for img in db.query(DBImage).all()
-            if img.path.startswith(root_prefix)
-            and img.path[len(root_prefix):len(root_prefix) + 1] in ("/", "\\")
-        ]
-        from .maintenance import mark_missing
-        mark_missing(db, under_root)
+        if root_path is not None:
+            _register(db, Path(root_path), skip_duplicates)
 
         # Phase 2: process pending images one by one
-        pending_ids = [
-            row[0] for row in
-            db.query(DBImage.id).filter(DBImage.scan_status == "pending").all()
-        ]
+        pending = db.query(DBImage.id, DBImage.path).filter(DBImage.scan_status == "pending").all()
+        # Without a folder nobody has just seen these files. One on a drive that is not plugged
+        # in keeps waiting: an error would stay on it, because no later scan takes it up again.
+        pending_ids = [row.id for row in pending if root_path is not None or Path(row.path).is_file()]
         with _state.lock:
             _state.total = len(pending_ids)
             _state.processed = 0
             _state.errors = 0
+            _state.not_found = len(pending) - len(pending_ids)
+        if not pending_ids:
+            return
 
         app = _get_face_app(det_size)
 
@@ -323,7 +332,8 @@ def _run(root_path: str, session_factory, det_size: int, skip_duplicates: bool =
             _state.stop_requested = False
 
 
-def start_scan(root_path: str, session_factory, det_size: int = 640, skip_duplicates: bool = False) -> tuple[bool, str]:
+def start_scan(root_path: str | None, session_factory, det_size: int = 640, skip_duplicates: bool = False) -> tuple[bool, str]:
+    """Scan a folder, or with None only the photos of the library that still wait for it."""
     global _thread
     with _state.lock:
         if _state.running:
@@ -331,6 +341,7 @@ def start_scan(root_path: str, session_factory, det_size: int = 640, skip_duplic
         _state.running = True
         _state.stop_requested = False
         _state.dupes_skipped = 0
+        _state.not_found = 0
         _state.current_path = root_path
 
     _thread = threading.Thread(
@@ -359,5 +370,6 @@ def get_status() -> dict:
             "total": _state.total,
             "errors": _state.errors,
             "dupes_skipped": _state.dupes_skipped,
+            "not_found": _state.not_found,
             "current_path": _state.current_path,
         }

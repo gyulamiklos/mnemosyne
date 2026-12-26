@@ -1392,6 +1392,15 @@ def scan_pending(db: Session = Depends(get_db)):
     return {"pending": count}
 
 
+@app.post("/api/scan/pending")
+def scan_the_pending():
+    """Scan the photos already in the library that wait for it, without looking through a folder."""
+    ok, msg = scanner_mod.start_scan(None, project_manager.session_factory)
+    if not ok:
+        raise HTTPException(409, msg)
+    return {"status": "started"}
+
+
 @app.post("/api/scan/import-files")
 async def import_and_scan_files(files: List[UploadFile] = File(...)):
     active_id = project_manager.active_id
