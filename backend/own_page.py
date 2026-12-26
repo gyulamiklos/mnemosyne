@@ -23,10 +23,13 @@ INERT = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 # Everything else is INERT, also a type nobody knows: a browser may take it for a page.
 NO_PAGE = re.compile(r"(audio|video)/[\w.+-]+|image/(jpeg|png|gif|webp|bmp|tiff|heic|heif|avif)|text/(plain|event-stream)"
                      r"|application/(json|pdf|zip|octet-stream)")
+# All that may follow it. A browser also reads what stands behind a comma, and takes the last type.
+MORE = re.compile(r"( *; *(charset|codecs)=[\w.-]+)*")
 
 
 def may_act(content_type: str) -> bool:
-    return not NO_PAGE.fullmatch(content_type.partition(";")[0].strip().lower())
+    kind = NO_PAGE.match(content_type.lower())
+    return not (kind and MORE.fullmatch(content_type.lower(), kind.end()))
 
 
 class OwnPage:

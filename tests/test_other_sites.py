@@ -89,6 +89,9 @@ class FilesOfOthers(AppCase):
         page = b"<script>1</script>"
         for kind, name, held in (("text/html", "a.html", True), ("image/svg+xml", "a.svg", True), ("application/xhtml+xml", "a.xhtml", True),
                                  ("text/xml", "a.xml", True), ("TEXT/HTML; charset=utf-8", "a.txt", True), ("unknown/unknown", "a", True),
+                                 ("text/plain;x,text/html", "a.txt", True), ("application/json;a,text/html", "a.json", True),
+                                 ("text/plain, text/html", "a.txt", True), ("text/plain; charset=utf-8,text/html", "a.txt", True),
+                                 ("text/plain; charset=utf-8", "a.txt", False), ("audio/webm;codecs=opus", "a.webm", False),
                                  ("application/pdf", "a.pdf", False), ("image/jpeg", "a.jpg", False), ("audio/mpeg", "a.mp3", False),
                                  ("text/plain", "a.txt", False)):
             with self.subTest(kind):
