@@ -315,6 +315,23 @@ class DocumentPerson(Base):
     person      = relationship("Person")
 
 
+# What a new project starts with: key, label, order.
+DEFAULT_DOCUMENT_TYPES = (
+    ("birth_cert",    "Birth certificate",    0),
+    ("death_cert",    "Death certificate",    1),
+    ("marriage_cert", "Marriage certificate", 2),
+    ("baptism",       "Baptism record",       3),
+    ("burial_record", "Burial record",        4),
+    ("passport",      "Passport",             5),
+    ("military",      "Military record",      6),
+    ("land_record",   "Land record",          7),
+    ("will",          "Will / Testament",     8),
+    ("letter",        "Letter",               9),
+    ("photo",         "Photograph",           10),
+    ("other",         "Document",             11),
+)
+
+
 class DocumentType(Base):
     __tablename__ = "document_types"
     id         = Column(Integer, primary_key=True, index=True)
@@ -1086,21 +1103,7 @@ def init_db_schema(engine):
             """))
             conn.commit()
             # Pre-populate default document types
-            default_types = [
-                ("birth_cert",    "Birth certificate",    0),
-                ("death_cert",    "Death certificate",    1),
-                ("marriage_cert", "Marriage certificate", 2),
-                ("baptism",       "Baptism record",       3),
-                ("burial_record", "Burial record",        4),
-                ("passport",      "Passport",             5),
-                ("military",      "Military record",      6),
-                ("land_record",   "Land record",          7),
-                ("will",          "Will / Testament",     8),
-                ("letter",        "Letter",               9),
-                ("photo",         "Photograph",           10),
-                ("other",         "Document",             11),
-            ]
-            for key, label, order in default_types:
+            for key, label, order in DEFAULT_DOCUMENT_TYPES:
                 try:
                     conn.execute(text(
                         "INSERT OR IGNORE INTO document_types (key, label, sort_order) VALUES (:k, :l, :o)"

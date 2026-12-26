@@ -591,7 +591,7 @@ The event's own detail page in `EventsTab.tsx` is deliberately **not** capped �
 
 ### Documents and text documents
 - Types: birth/death/marriage certificates, passports, military records, land records, wills, letters, photographs, audio, video
-- Type labels live in the `document_types` table, seeded in English by the v2→v3 migration, so they cannot be localised at the source. `frontend/src/docTypes.ts` translates them by their stable `key` via `docType.<key>` translation keys — but only while the stored label still equals the original seed, otherwise a user rename in the type manager would be silently ignored. User-created types are never remapped
+- Type labels live in the `document_types` table, seeded in English by the v2→v3 migration, so they cannot be localised at the source. `frontend/src/docTypes.ts` translates them by their stable `key` via `docType.<key>` translation keys — but only while the stored label still equals the original seed, otherwise a user rename in the type manager would be silently ignored. User-created types are never remapped. An export drops a type of the user's whose documents all stay at home, and gives one of the app's own its seeded name back (`_forget_unused_types` in `export_utils.py`, `DEFAULT_DOCUMENT_TYPES` in `database.py`): the name alone would say what was left out. A type no document uses travels as before
 - Image, PDF, audio and video preview, and a full-screen zoomable carousel for a document's photos or its own multiple files, in the document viewer modal
 - Notes with citations and @ mentions attachable to documents
 - Bulk selection, matching the Images tab's floating selection toolbar, with bulk delete and ZIP download; see [Document bulk download](#document-bulk-download)

@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Iterable
 
-from .database import STABLE_ID_TABLES
+from .database import DEFAULT_DOCUMENT_TYPES, STABLE_ID_TABLES
 from . import library_roots, positions, privacy
 
 
@@ -814,6 +814,22 @@ def _keep_only(conn: sqlite3.Connection, only: dict[str, Iterable[int]],
     conn.execute("DROP TABLE going")
 
 
+def _used_types(conn: sqlite3.Connection) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT DISTINCT doc_type FROM documents WHERE doc_type IS NOT NULL")} \
+        if "doc_type" in _columns(conn, "documents") and _columns(conn, "document_types") else set()
+
+
+def _forget_unused_types(conn: sqlite3.Connection, used_before: set[str]) -> None:
+    """The name of a category all of whose documents stay at home says what they are. One of the app's
+    own stays, under the name the app gave it."""
+    own = {key: label for key, label, _ in DEFAULT_DOCUMENT_TYPES}
+    for key in used_before - _used_types(conn):
+        if key in own:
+            conn.execute("UPDATE document_types SET label = ? WHERE key = ?", (own[key], key))
+        else:
+            conn.execute("DELETE FROM document_types WHERE key = ?", (key,))
+
+
 def _drop_empty_roots(conn: sqlite3.Connection) -> None:
     """A photo folder none of whose photos goes: its name and path are nobody else's business."""
     if "root_id" in _columns(conn, "images"):
@@ -960,7 +976,7 @@ def build_export_db(
         # private, a record named outright included.
         broken_before = {tuple(r) for r in conn.execute("PRAGMA foreign_key_check")}
         held = held_back(conn)
-        made_from = _made_from(conn)
+        made_from, types_before = _made_from(conn), _used_types(conn)
         strip_private(conn, held)
         if left_out:
             _strip_pulled(conn, left_out)
@@ -1182,6 +1198,7 @@ def build_export_db(
 
         # ── Privacy, second half (always applied) ─────────────────────────────
         _drop_empty_roots(conn)
+        _forget_unused_types(conn, types_before)
         settle_private_people(conn, held)
         if person_ids is not None or cluster_ids:
             # A source that only those left out were cited from is about them.

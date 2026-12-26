@@ -2,6 +2,12 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · The name of a document category stays with its documents (unattended decision, awaiting the user's approval)
+- **Decision:** an archive no longer holds a category the user made when all documents of it stay at home. A category of the app itself stays, under the app's own name. One that no document uses travels as before.
+- **Why:** the name of a category says what kind of paper there is.
+- **The price:** a project that is exported and imported again has lost the empty category. It has lost the private documents too, so this is no new kind of loss.
+- **To undo:** `_forget_unused_types` in `backend/export_utils.py`.
+
 ## 2026-12-26 · Documents that are pages open without scripts (unattended decision, awaiting the user's approval)
 - **Decision:** the desktop app shows an HTML, SVG or XML document, and one of an unknown type, without scripts and without anything it loads from elsewhere. Photos, PDFs, sound, video and plain text open as before.
 - **Why:** a document can come from anybody, and says itself what it is.
