@@ -29,10 +29,10 @@ export function Home() {
   if (wide) return (
     <>
       <Head title={home.data?.title ?? (loading ? '\u00a0' : hello)} about={home.data && hello} />
-      {trouble ? <>{trouble}<div className="mx-auto w-full max-w-md px-6"><Waiting /></div></> : (
+      {trouble ? <>{trouble}<div className="mx-auto w-full max-w-md px-6"><Waiting restartDue={home.data?.restart_due} /></div></> : (
         <div className="grid flex-1 grid-cols-[minmax(0,1fr)_minmax(20rem,25rem)] pb-12 [--edge:1.5rem]" aria-busy={loading || undefined}>
           <div className="min-w-0">{opening}{home.data && <News home={home.data} />}</div>
-          <div className="min-w-0 px-6"><Waiting />{home.data ? <Days home={home.data} /> : <Lines />}</div>
+          <div className="min-w-0 px-6"><Waiting restartDue={home.data?.restart_due} />{home.data ? <Days home={home.data} /> : <Lines />}</div>
         </div>
       )}
     </>
@@ -54,7 +54,7 @@ export function Home() {
       <div className={`px-4 ${opening ? 'pt-5' : ''}`}>
         {!trouble && <a href={href('tree')} className={`${PRIMARY} mb-3 w-full`}><Icon name="tree" className="size-5" />{t('hub.start.tree')}</a>}
         {!trouble && <button type="button" onClick={() => search.open()} className="ui-search mb-3 flex h-12 w-full items-center gap-2.5 rounded-lg border border-edge bg-raised px-3 text-left text-soft"><Icon name="search" className="size-5" /><span className="sr-only">{t('hub.find')}: </span>{t(seesPhotos ? 'hub.find.hint' : 'hub.member.find')}</button>}
-        <Waiting />
+        <Waiting restartDue={home.data?.restart_due} />
         {loading && <Lines />}
       </div>
       {trouble}
@@ -83,8 +83,9 @@ function Lead({ home: { lead, tree } }: { home: Shown }) {
   )
 }
 
-/** What waits for whoever is signed in. */
-function Waiting() {
+/** What waits for whoever is signed in. It must not ask for the first page itself: on a hub without a tree that has no answer,
+ *  and asking anew each time this is drawn draws it again, without end. */
+function Waiting({ restartDue }: { restartDue?: boolean }) {
   const t = useT(), me = useMe(), { draft, toReview, newcomers, upload } = useWork(), { items, phase, sent } = useSending()
   const line = (icon: IconName, title: string, hint: string | null, to: string) => (
     <a key={title} href={to} className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3 transition-colors hover:bg-raised">
@@ -98,6 +99,7 @@ function Waiting() {
     <div className="flex flex-col gap-0.5 overflow-hidden rounded-xl empty:hidden">
       {me.role === 'newcomer' && <div data-newcomer className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3"><Icon name="info" className="size-5 text-link" /><p className="min-w-0 flex-1"><span className="block font-medium">{t('hub.start.newcomer')}</span><span className="block text-sm text-soft">{t('hub.start.newcomerHint')}</span></p></div>}
       {me.sight && me.person_id == null && <button type="button" onClick={() => openOver('myself')} className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3 text-left transition-colors hover:bg-raised"><Icon name="faces" className="size-5 text-link" /><span className="min-w-0 flex-1"><span className="block font-medium">{t(me.claims_id == null ? 'hub.myself.title' : 'hub.myself.said')}</span><span className="block text-sm text-soft">{t(me.claims_id == null ? 'hub.myself.hint' : 'hub.myself.saidHint')}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></button>}
+      {restartDue && <div className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3"><Icon name="refresh" className="size-5 text-link" /><p className="min-w-0 flex-1"><span className="block font-medium">{t('hub.start.restart')}</span><span className="block text-sm text-soft">{t('hub.start.restartHint')}</span></p></div>}
       {newcomers > 0 && line('faces', t(newcomers === 1 ? 'hub.start.newcomersOne' : 'hub.start.newcomers', { n: newcomers }), t('hub.start.newcomersHint'), href('members'))}
       {phase === 'sending' && line('photo', t('hub.send.behind', { i: sent, n: items.length }), t('hub.send.stay'), href('send'))}
       {phase === 'failed' && line('warning', t('hub.send.notAll'), t('hub.send.notAllHint'), href('send'))}

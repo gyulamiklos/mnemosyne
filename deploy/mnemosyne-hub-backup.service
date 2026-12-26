@@ -2,6 +2,7 @@
 Description=Backup of the Mnemosyne family hub
 Wants=network-online.target
 After=network-online.target
+ConditionPathIsMountPoint=/var/lib/mnemosyne-hub
 
 [Service]
 Type=oneshot

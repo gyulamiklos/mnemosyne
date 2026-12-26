@@ -1,6 +1,8 @@
 [Unit]
 Description=Mnemosyne family hub
 After=network.target
+# Everything the hub stores is on the encrypted disk. Until hub-unlock there is nothing to start.
+ConditionPathIsMountPoint=/var/lib/mnemosyne-hub
 
 [Service]
 User=mnemosyne-hub
@@ -13,10 +15,13 @@ Restart=always
 RestartSec=5
 TimeoutStopSec=30
 UMask=0077
+# What comes in larger than 1 MB is put down for a moment: on the encrypted disk, not in /tmp.
+Environment=TMPDIR=/var/lib/mnemosyne-hub/tmp
+LimitCORE=0
 
 # It may write its data and nothing else, and talk only to this machine (Caddy is in front).
 ProtectSystem=strict
-ReadWritePaths=/var/lib/mnemosyne-hub/data
+ReadWritePaths=/var/lib/mnemosyne-hub/data /var/lib/mnemosyne-hub/tmp
 IPAddressDeny=any
 IPAddressAllow=localhost
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

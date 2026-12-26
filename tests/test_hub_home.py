@@ -3,9 +3,11 @@ itself and the name on an invitation."""
 
 import json
 import sys
+import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -16,7 +18,7 @@ from test_hub_accounts import EDDA, WithAccounts
 from test_hub_drafts import EMIL, FAIR, HILDA, LEO, UNKNOWN, DraftCase
 from test_hub_live import CLARA, LETTER, OTTO, keys_of
 from test_hub_review import ReviewCase
-from hub import access, home
+from hub import access, app, home
 
 FIELDS = {"id", "name", "title", "last_name", "first_name", "middle_name", "nickname", "birth_year", "birth_date",
           "birth_place", "death_year", "death_date", "face", "family", "spouses", "parents", "children", "siblings",
@@ -97,6 +99,19 @@ class FirstPage(ReviewCase):
         self.assertEqual(self.home(today="2026-06-15")["days"][0]["in_days"], 0, "today is the reader's")
         self.assertEqual(self.home(today="2026-08-01")["days"], [])
         self.assertEqual(self.call("/api/home?today=soon")[0], 422)
+
+    def test_only_an_administrator_hears_that_a_restart_is_due(self):
+        """Asked without the running hub, which would look for the mark of this computer."""
+        def told(role: str) -> bool:
+            with mock.patch.object(app, "identity", return_value=("Somebody", role, None)), \
+                    mock.patch.object(home, "page", return_value={}):
+                return app.show_home(None, None, None).get("restart_due", False)
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(app, "RESTART_DUE", Path(folder) / "reboot-required"):
+            self.assertFalse(told("administrator"))
+            app.RESTART_DUE.touch()
+            self.assertEqual([told(r) for r in ("administrator", "editor", "viewer", "newcomer")], [True, False, False, False])
 
     def test_news_are_what_went_live_and_disappear_when_it_goes_back(self):
         self.ok(f"/api/persons/{CLARA}", "PATCH", {"occupation": "beekeeper"})
