@@ -38,7 +38,7 @@ finish() {
       # The old version cannot read a newer schema. Otherwise the database stays as it is.
       if [ -f "$before" ] && [ "$(schema "$before")" != "$(schema "$HUB_DATA_DIR/hub.db")" ]; then
         rm -f "$HUB_DATA_DIR/hub.db-wal" "$HUB_DATA_DIR/hub.db-shm"
-        as_hub cp "$before" "$HUB_DATA_DIR/hub.db"
+        as_hub mv -f "$before" "$HUB_DATA_DIR/hub.db"      # not cp: on a full disk that leaves half a file
       fi
       systemctl start "$SERVICE"
       healthy && say "The version before answers again" \
@@ -47,7 +47,7 @@ finish() {
       rm -f "$HUB_APP/current"
     fi
   fi
-  rm -rf "$release" "$before"
+  rm -rf "$release" "$before" "$before".part*
   exit $code
 }
 trap finish EXIT
@@ -63,11 +63,15 @@ hub_python "$release" -c 'import pathlib, tempfile, hub.app, hub.backup
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
     hub.app.desktop.load(pathlib.Path(folder))' || die "the new version does not load; the running one was not touched"
 
+rm -f "$before" "$before".part*      # left behind if the power failed
 switching=1
 if [ -n "$previous" ]; then
   systemctl stop "$SERVICE"
-  rm -f "$before"
-  if [ -f "$HUB_DATA_DIR/hub.db" ]; then hub_python "$previous" -m hub.backup database "$before"; fi
+  # The name says that the copy is whole: `finish` puts it in place of the data.
+  if [ -f "$HUB_DATA_DIR/hub.db" ]; then
+    hub_python "$previous" -m hub.backup database "$before.part"
+    as_hub mv "$before.part" "$before"
+  fi
 fi
 ln -sfn "$release" "$HUB_APP/current"
 systemctl start "$SERVICE"

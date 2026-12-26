@@ -365,6 +365,22 @@ class Update(DeployCase):
         self.assertEqual((self.server.current(), self.schema()), (old, schema))
         self.assertEqual(self.clara(), clara)
 
+    def test_a_copy_that_fails_never_takes_the_place_of_the_data(self):
+        clara, schema, old = self.clara(), self.schema(), self.server.current()
+        script = old / "hub" / "backup.py"
+        text = script.read_text()
+        script.write_text(text.replace("    live.copy_sqlite(source, dest)\n", """    with open(dest, "wb") as file:
+        file.write(source.read_bytes()[:50])
+    raise OSError("no space left")
+""", 1))
+        self.assertNotEqual(script.read_text(), text)
+        result = self.update("v2")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("The version before answers again", result.stdout)
+        self.assertEqual((self.server.current(), self.schema()), (old, schema))
+        self.assertEqual(self.clara(), clara)
+        self.assertEqual(list((self.server.state / "staging").iterdir()), [])
+
 
 class Sealed(unittest.TestCase):
     def test_a_manifest_names_no_place_outside(self):
