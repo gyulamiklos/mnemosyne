@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -17,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sample_family as sample
 from backend import hub_client, hub_package
 from backend.hub_client import HubError, OpenNetwork, check_address, on_open_network, open_request
-from hub.package_format import CODE, connection_code, read_connection_code
+from hub.package_format import CODE, ONLY_AN_ADMINISTRATOR, SEVERAL_BRANCHES, connection_code, read_connection_code
 from sample_family import MARKER
 from test_backend import Server
 from test_hub import HubCase
@@ -173,8 +174,14 @@ class EmptyHub(WithAccounts, HubCase):
         # The hub of the tests thinks there is HTTPS before it, so its page has another origin than the app can use.
         self.assertEqual((address, key), (self.hub.origin, made["key"]))
         self.assertNotIn(made["code"], self.hub.log_path.read_text())
-        # With two branches nobody can tell which is meant.
-        self.assertEqual(self.hub("/api/app/branch", key=key).status, 409)
+        # With two branches nobody can tell which is meant, and it says so.
+        several = self.hub("/api/app/branch", key=key)
+        self.assertEqual((several.status, several.json()["detail"]), (409, SEVERAL_BRANCHES))
+        self.assertEqual(self.hub("/api/app/package?first=true", {}, "PUT", key=key).status, 409)
+        with Server(self.app) as local, self.assertRaises(urllib.error.HTTPError) as refused:
+            local("/api/hub/connect", {"code": connection_code(self.address, key)})
+        with refused.exception as error:
+            self.assertEqual(json.loads(error.read())["code"], "several_branches")
         self.db("UPDATE branches SET revoked_at = 1 WHERE id = ?", self.other_branch)
         with Server(self.app) as local:
             def finished(job):
@@ -188,6 +195,9 @@ class EmptyHub(WithAccounts, HubCase):
             connected = local("/api/hub/connect", {"code": code})
             self.assertEqual((connected["configured"], connected["personal"], connected["open_network"]), (True, True, False))
             self.assertNotIn(key, json.dumps(connected))
+            self.assertEqual(connected["title"], "Oak branch", "the empty branch of the terminal is used as it is")
+            self.assertEqual(local("/api/hub/tree"), {"has_tree": False})
+            self.assertIs(self.hub("/api/session", cookie=self.ada).json()["tree"], False)
 
             # A wrong one says so, and what was there stays.
             for wrong, why in (({"code": code[:-2]}, "code_broken"), ({"url": self.address, "key": "app-wrong"}, "refused"),
@@ -200,7 +210,7 @@ class EmptyHub(WithAccounts, HubCase):
                     self.assertEqual(json.loads(error.read())["code"], why)
             self.assertEqual(local("/api/hub/status")["url"], self.address)
 
-            rules, options = {"include": [{"rule": "everyone"}]}, {"living_policy": "include"}
+            rules, options = {"include": [{"rule": "everyone"}], "ask": None}, {"living_policy": "include"}
             profile = local("/api/share-profiles", {"name": "Everybody", "rules": rules, "options": options})
             seen = finished(local("/api/hub/review", {"rules": rules, "options": options})["job"])["hub"]
             self.assertEqual((seen["first"], seen["personal"]), (True, True))
@@ -210,6 +220,9 @@ class EmptyHub(WithAccounts, HubCase):
             self.assertEqual(people.status, 200)
             self.assertTrue(people.json())
             self.assertNotIn(MARKER, people.text)
+
+            self.assertNotIn("tree", self.hub("/api/session", cookie=self.ada).json())
+            self.assertEqual(local("/api/hub/tree"), {"has_tree": True})
 
             # From now on it is there: a second one is not the first, and an editor's key opens it too.
             self.assertEqual(self.hub("/api/app/package?first=true", {}, "PUT", key=key).status, 409)
@@ -225,6 +238,45 @@ class EmptyHub(WithAccounts, HubCase):
             self.assertEqual((state["id"], state["error"]), (job, None))
             self.assertEqual([(kind, r["status"], r["label"]) for kind, rows in state["result"]["records"].items() for r in rows],
                              [("images", "only_here", ""), ("documents", "only_here", "House plan")])
+
+
+class NoBranch(WithAccounts, HubCase):
+    """A hub on which nobody has made a branch in the terminal."""
+
+    def setUp(self):
+        self.db("UPDATE branches SET revoked_at = 1")
+
+    def in_use(self) -> list[tuple]:
+        return self.db("SELECT id, title FROM branches WHERE revoked_at IS NULL")
+
+    def own_key(self, cookie, **said) -> str:
+        return self.hub("/api/key", said, cookie=cookie).json()["key"]
+
+    def test_the_code_of_an_administrator_makes_the_first_one(self):
+        key = self.own_key(self.ada, title="  Elm family ")
+        [(branch, title)] = self.in_use()
+        self.assertEqual(title, "Elm family")
+        for _ in range(2):
+            self.assertEqual(self.hub("/api/app/branch", key=key).json(),
+                             {"id": branch, "title": title, "has_tree": False, "personal": True, "waiting": False})
+        # Another code finds it there, whatever title comes with it.
+        self.own_key(self.ada, title="Another family")
+        self.assertEqual(self.in_use(), [(branch, title)])
+
+    def test_a_code_from_before_works_too_and_many_questions_make_one_branch(self):
+        key = self.own_key(self.ada)
+        self.setUp()
+        with ThreadPoolExecutor(8) as several:
+            answers = list(several.map(lambda _: self.hub("/api/app/branch", key=key), range(8)))
+        self.assertEqual({a.status for a in answers}, {200})
+        self.assertEqual({a.json()["id"] for a in answers}, {self.in_use()[0][0]})
+        self.assertEqual(len(self.in_use()), 1)
+
+    def test_nobody_else_makes_one(self):
+        key = self.own_key(self.editor()[1], title="Elm family")
+        for answer in (self.hub("/api/app/branch", key=key), self.hub("/api/app/package?first=true", {}, "PUT", key=key)):
+            self.assertEqual((answer.status, answer.json()["detail"]), (409, ONLY_AN_ADMINISTRATOR))
+        self.assertEqual(self.in_use(), [])
 
 
 if __name__ == "__main__":

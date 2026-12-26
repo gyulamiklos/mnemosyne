@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import sample_family as sample
-from backend import pull_compare, tree_apply, tree_compare as c
+from backend import positions, pull_compare, tree_apply, tree_compare as c
 from backend.database import Base
 from test_backend import Server
 
@@ -123,6 +123,8 @@ class TreeCase(unittest.TestCase):
     def change(self, conn, *statements):
         for sql in statements:
             conn.execute(*((sql,) if isinstance(sql, str) else sql))
+            if "occupation" in str(sql):        # as the app does it: the list and the column say the same
+                positions.settle(conn)
         conn.commit()
 
     def theirs(self, *statements):

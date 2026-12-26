@@ -8,12 +8,16 @@ endpoint at once:
   answered only while that project is open, so it never stands for a file of another one.
 - What `/api` sends may be kept but has to be asked about again (`no-cache`): within a project an
   id can come back after a delete. A file that did not change is answered with 304.
+
+A file that could act as a page is sent as one that cannot, see `own_page.py`.
 """
 
 from urllib.parse import parse_qs
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
+
+from .own_page import INERT, may_act
 
 
 class ProjectFiles:
@@ -43,6 +47,8 @@ class ProjectFiles:
             nonlocal unchanged
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
+                if may_act(headers.get("content-type", "application/json")):
+                    headers["Content-Security-Policy"] = INERT
                 if other_project():   # switched while this was being made
                     headers["Cache-Control"] = "no-store"
                 else:

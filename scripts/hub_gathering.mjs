@@ -81,7 +81,7 @@ async function journey(sample, size) {
   const nameless = faced.faces.find(f => !f.person)
   await v.go(`#/photos?photo=${faced.photo.id}&list=all`); await v.tap(inside('Nevek')); await v.tap(`[data-face="${nameless.id}"]`); await v.type('.sheet input[type=search]', 'gabor peldahazy'); await v.sees('.sheet [data-person]')
   const named = Number(await v.run(`document.querySelector('.sheet [data-person]').dataset.person`)); await v.tap('.sheet [data-person]'); await v.tap({ text: 'Igen, küldés' }); await v.sees({ text: 'Köszönjük, megérkezett' })
-  for (const [value, reason] of [['1999-05-06', 'A hátulján ez állt.'], ['1998', 'Vagy előző évben.']])
+  for (const [value, reason] of [['1999-05-06', 'A hátulján ez állt.'], ['1998 nyara', 'Vagy előző évben.']])
     check((await ask(v, `/contributions?project=${(await ask(v, '/photos')).said.tree}`, 'POST', { client_id: Math.random().toString(16).slice(2).padEnd(16, '0'), kind: 'correction', photo: dated.photo.id, field: 'date', seen: dated.photo.date, value, reason })).status === 201, 'a day of a photo is not taken')
   v.expect('/api/review', '/api/admin/gatherings'); check((await ask(v, '/review')).status === 403 && (await ask(v, '/review/alike')).status === 403 && (await ask(v, '/admin/gatherings')).status === 403, 'a viewer sees what waits')
 
@@ -120,7 +120,7 @@ async function journey(sample, size) {
   await a.tap({ text: await a.run(`[...document.querySelectorAll('footer button')].find(b => /elfogadom/.test(b.textContent)).textContent`) })
   while (await a.run(`!!document.querySelector('[data-alike] [data-sent]:not([data-chosen]) [data-yes]')`)) await a.tap('[data-alike] [data-sent]:not([data-chosen]) [data-yes]')
   await a.sees({ text: 'Minden eldőlt' }); await a.tap({ text: 'Beviszem a fába' }); await a.sees({ text: '5 bekerült a fába.' })
-  const after = await get(`/photos/${dated.photo.id}`); check(after.photo.date === '1999-05-06', `the day of the photo is ${after.photo.date}`); check(after.texts.length === dated.texts.length + 1, 'a year alone is no text beside the photo')
+  const after = await get(`/photos/${dated.photo.id}`); check(after.photo.date === '1999-05-06', `the day of the photo is ${after.photo.date}`); check(after.texts.length === dated.texts.length + 1, 'what is no date is no text beside the photo')
   check((await get(`/photos/${faced.photo.id}`)).faces.find(f => f.id === nameless.id || JSON.stringify(f.box) === JSON.stringify(nameless.box)).person?.id === named, 'the face has no name')
   check((await get(`/people/${named}`)).photos.some(p => p.id === faced.photo.id), 'the photo is not on the person who was named')
 

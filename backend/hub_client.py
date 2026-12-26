@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from typing import IO, Any
 
-from hub.package_format import APP_KEY, CODE, read_connection_code
+from hub.package_format import APP_KEY, CODE, ONLY_AN_ADMINISTRATOR, SEVERAL_BRANCHES, read_connection_code
 
 from .ai.config import _read_config, _write_config, mask_key
 
@@ -115,7 +115,8 @@ def open_request(url: str, key: str, path: str, *, method: str = "GET", body: by
                 detail = json.loads(error.read(MAX_ANSWER))["detail"]
             except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException):
                 detail = error.reason
-        code = {401: "refused", 429: "wait"}.get(error.code)
+        code = {401: "refused", 429: "wait"}.get(error.code) or {
+            ONLY_AN_ADMINISTRATOR: "no_tree", SEVERAL_BRANCHES: "several_branches"}.get(str(detail))
         raise HubError(f"The hub refused: {detail}", error.code, code) from error
     except (OSError, ValueError, http.client.HTTPException) as error:
         raise HubError(f"The hub could not be reached: {error}", code="unreachable") from error
@@ -210,10 +211,9 @@ def set_up(project_id: str, url: str, key: str) -> dict:
     try:
         title = str(_checked(Hub(url, key).call("/branch")).get("title") or "")[:200]
     except HubError as error:
-        if error.status == 409:
-            error.code = "no_tree"
-        elif error.code is None:        # something else answers at this address
-            error.code = "other"
+        if error.code is None:
+            # A hub of before has other words for its refusal. Without one, something else answers here.
+            error.code = "no_tree" if error.status == 409 else "other"
         raise
     _keep_connection(project_id, {"url": url, "key": key, "title": title})
     return public_settings(project_id)
@@ -253,7 +253,9 @@ class Branch:
         self.url, self.token = url, token
 
     def open(self, what: str, timeout: float = 30):
-        return open_request(self.url, self.token, f"/api/download/{what}", timeout=timeout)
+        # Of its own tree the hub makes the package first and answers then.
+        return open_request(self.url, self.token, f"/api/download/{what}",
+                            timeout=max(timeout, 900) if what == "package" else timeout)
 
     def info(self) -> dict:
         try:

@@ -137,7 +137,7 @@ export default function StatisticsView({ persons, relations, onSelectPersons, on
     // Occupations — split by comma / semicolon / slash
     const occupations = countTopWithIds(
       persons.flatMap(p =>
-        p.occupation ? p.occupation.split(/[,;/]/).map(term => ({ id: p.id, value: term.trim() })) : []
+        p.occupations.flatMap(o => o.what?.split(/[,;/]/) ?? []).map(term => ({ id: p.id, value: term.trim() }))
       ),
       8
     )

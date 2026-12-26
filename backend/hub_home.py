@@ -27,19 +27,21 @@ from pathlib import Path
 from typing import Any, Callable
 
 from hub import package_format as fmt
-from . import export_utils, hub_package, hub_pull, merge_import, open_project, privacy, pull_compare, share_contents
+from . import export_utils, hub_package, hub_pull, merge_import, open_project, positions, privacy, pull_compare, share_contents
 from .hub_client import Hub, HubError, Live
 from .pull_compare import KINDS, SET_FIELD, Version
+from .pull_compare import PHOTO_DATES
 from .tree_compare import LINK, verdict
 
 COPY_DIR = "hub-copies"
 COPIES = 5
-PHOTO_DATE = "exif_date"
 PHOTOS = "photos"                                   # of an event: what was added there
 PEOPLE_HERE, PHOTOS_HERE = "people_here", "photos_here"     # what was added here
 ADDED = (SET_FIELD, PHOTOS, PEOPLE_HERE, PHOTOS_HERE)
 # What a row has besides the fields of a branch's.
-SHOWN = ("here_id", "along", "photos_along", "blocked", "changed_here", "names_private")
+SHOWN = ("here_id", "along", "photos_along", "blocked", "changed_here", "names_private", "kept_home", "name_only")
+# What a profile holds back of somebody who goes as a name only, and of their relations.
+ONLY_NAME = {"persons": export_utils._REDACTED_COLUMNS, "relations": export_utils._REDACTED_MARRIAGE}
 # An empty text where a project takes no NULL.
 _NEVER_NULL = {"documents": ("stored_name", "filename"), "person_notes": ("content",), "events": ("event_type",),
                "sources": ("title",)}
@@ -54,6 +56,24 @@ class Tools:
 
 
 @dataclass
+class KeptHome:
+    """What the profile of the last publication keeps at home, and "never, in any profile": stable
+    ids by kind. It is offered for sending all the same, but apart, and rides along with nothing."""
+    ids: dict[str, set[str]]
+    profile: str | None = None      # its name
+    lost: bool = False              # the profile is gone or cannot be followed: no photo rides along
+    # People the profile sends as a name only. Unlike the rest this is not offered at all.
+    names: set[str] = field(default_factory=set)
+
+    def has(self, kind: str, sid: str) -> bool:
+        return sid in self.ids.get(kind, ()) or self.lost and kind == "images"
+
+    def only_name(self, kind: str, sid: str, record: dict) -> bool:
+        """Whether the details of this record are those of somebody who goes as a name only."""
+        return kind in ONLY_NAME and bool({sid, record.get("person_a"), record.get("person_b")} & self.names)
+
+
+@dataclass
 class Side:
     rows: dict[str, list[dict]]             # after the filter
     local: Version
@@ -62,6 +82,7 @@ class Side:
     hidden_ids: dict[str, set[str]]
     blocked: dict[str, set[str]]            # something private hangs on them
     private_names: list[re.Pattern]
+    kept: KeptHome = field(default_factory=lambda: KeptHome({}))
 
 
 def key_of(branch_id: str) -> str:
@@ -95,10 +116,12 @@ def read_side(project_dir: Path) -> Side:
     read = hub_pull.body_reader(project_dir / "documents")
     people = {r["id"] for r in rows["persons"] if not r["is_placeholder"]}
     documents = {r["id"] for r in rows["documents"]}
+    images = {r["id"] for r in rows["images"]}
 
     def body(document: dict) -> str | None:
         text = read(document)
-        return text and privacy.neutralise_mentions(text, lambda i: i not in people, lambda i: i not in documents)
+        return text and privacy.neutralise_mentions(text, lambda i: i not in people, lambda i: i not in documents,
+                                                    lambda i: i not in images)
     return Side(rows, pull_compare.describe(rows, body), pull_compare.describe(every, read), hidden,
                 {k: {number[k][i] for i in hidden[k]} for k in KINDS},
                 {k: {number[k][i] for i in blocked[k]} for k in KINDS}, names)
@@ -219,7 +242,7 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
             def add(name: str, was, ours, other, conflict: bool | None) -> None:
                 changes.append({"field": name, "base": was, "mine": ours, "theirs": other, "conflict": bool(conflict),
                                 "side": "mine" if conflict is None else "both" if conflict else "theirs"})
-            plain = [f for f in pull_compare.FIELDS[kind] if f != SET_FIELD] + ([PHOTO_DATE] if kind == "images" else [])
+            plain = [f for f in pull_compare.FIELDS[kind] if f != SET_FIELD] + (list(PHOTO_DATES) if kind == "images" else [])
             for f in plain:
                 was, ours, other = (before or {}).get(f), mine.get(f), theirs.get(f)
                 if f not in listed and ours != other:
@@ -231,13 +254,18 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
                 if coming:
                     add(PHOTOS, None, None, coming, False)
                 if own := sorted(ours - there - copies):
-                    add(PHOTOS_HERE, None, own, None, None)
-                    changes[-1]["here_ids"] = [number["images"][p] for p in own]
+                    # One that is kept at home goes only when it is ticked itself.
+                    if riding := [p for p in own if not side.kept.has("images", p)]:
+                        add(PHOTOS_HERE, None, riding, None, None)
+                        changes[-1]["here_ids"] = [number["images"][p] for p in riding]
             if SET_FIELD in mine:
-                if own := sorted(p for p in set(mine[SET_FIELD]) - set(theirs[SET_FIELD]) if real(p)):
+                if own := sorted(p for p in set(mine[SET_FIELD]) - set(theirs[SET_FIELD]) - side.kept.names if real(p)):
                     add(PEOPLE_HERE, None, own, None, None)
+            held = ONLY_NAME[kind] if side.kept.only_name(kind, here, mine) else ()
+            changes = [c for c in changes if c["field"] not in held or c["side"] != "mine"]
             for c in changes:
-                c["can_send"] = c["field"] in (PEOPLE_HERE, PHOTOS_HERE) or c["field"] not in ADDED and c["mine"] is not None
+                c["can_send"] = c["field"] in (PEOPLE_HERE, PHOTOS_HERE) or (
+                    c["field"] not in ADDED and c["mine"] is not None and c["field"] not in held)
                 full = side.raw[kind][here].get(c["field"])
                 if c["field"] in pull_compare._TEXTS and full != c["mine"]:
                     # Theirs would take the name of somebody private out of the text, so it is asked.
@@ -263,7 +291,7 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
             if person in (r["person_a"], r["person_b"]) and all(real(p) for p in (r["person_a"], r["person_b"])):
                 out.append({"kind": "relations", "label": "", "type": r["type"], "people": [r["person_a"], r["person_b"]]})
         return out + [{"kind": "person_notes", "label": r["title"] or (r["content"] or "")[:80], "type": None, "people": []}
-                      for r in local["person_notes"].values() if r["person"] == person]
+                      for sid, r in local["person_notes"].items() if r["person"] == person and not side.kept.has("person_notes", sid) and person not in side.kept.names]
 
     def whole(kind: str, sid: str) -> list[Any]:
         said = [v for f, v in local[kind][sid].items() if f in pull_compare.FIELDS[kind]]
@@ -275,7 +303,8 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
     for table, column, kind in (("event_images", "event_id", "events"), ("document_images", "document_id", "documents")):
         for r in side.rows[table]:
             owner, image = names[kind].get(r[column]), names["images"].get(r["image_id"])
-            if owner and image and image not in here_of["images"] and image not in copies:
+            if owner and image and image not in here_of["images"] and image not in copies \
+                    and not side.kept.has("images", image):
                 photos_of.setdefault((kind, owner), []).append(image)
 
     for kind in KINDS:
@@ -288,7 +317,8 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
                 row |= {"changed_here": any(was.get(f) != now.get(f) for f in pull_compare.FIELDS[kind])}
         for sid, record in local[kind].items():
             if sid in here_of[kind] or sid in copies or record.get("is_placeholder") or kind == "relations" and not (
-                    on_both(record["person_a"]) and on_both(record["person_b"])) or kind == "person_notes" and not on_both(record["person"]):
+                    on_both(record["person_a"]) and on_both(record["person_b"])) or kind == "person_notes" and (
+                    not on_both(record["person"]) or record["person"] in side.kept.names):
                 continue
             found[kind].append({"id": sid, "local_id": sid, "status": "only_here", "changes": []})
         for row in found[kind]:
@@ -296,6 +326,10 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
                 here = row["local_id"]
                 row |= {"here_id": number[kind][here], "blocked": row["status"] == "gone" and here in side.blocked[kind],
                         "names_private": any(_names(side, v) for v in whole(kind, here))}
+                if row["status"] == "only_here" and here in side.kept.ids.get(kind, ()):
+                    row["kept_home"] = True
+                if row["status"] == "only_here" and kind == "persons" and here in side.kept.names:
+                    row["name_only"] = True
                 if kind == "persons":
                     row["along"] = along(here)
                 if own := photos_of.get((kind, here)):
@@ -304,6 +338,8 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
 
 def _names(side: Side, text: Any) -> bool:
     """Whether the full name of somebody private stands in it. A link to them is taken out, a name is not."""
+    if positions.is_list(text):
+        text = positions.told(text)
     if not isinstance(text, str) or not side.private_names:
         return False
     folded = share_contents._fold(re.sub(r"\]\(#[^)]*\)", "", unicodedata.normalize("NFC", text)))
@@ -318,13 +354,44 @@ class Parcel:
     field for "nothing said"."""
 
     def __init__(self, documents: Path, same: dict[str, dict[str, str]], new: dict[str, set[str]],
-                 fields: dict[str, dict[str, set[str]]], added: dict[tuple[str, str], set[str]]):
+                 fields: dict[str, dict[str, set[str]]], added: dict[tuple[str, str], set[str]],
+                 kept: KeptHome | None = None):
+        self.kept = kept or KeptHome({})
         self.documents, self.same = documents, same     # same: {kind: {id here: id there}}
         self.new, self.fields, self.added = new, fields, added
         self.sent = 0
         self.whole_documents: set[int] = set()      # the others go without their file on purpose
 
+    def _leave_names(self, tables: dict[str, list[dict]]) -> None:
+        """Of somebody who goes as a name only nothing else is in the tables, whatever was chosen, as
+        `_redact_persons` leaves them in a publication."""
+        only = {p["id"] for p in tables["persons"] if p["stable_id"] in self.kept.names}
+        if not only:
+            return
+
+        def empty(row: dict, columns: tuple[str, ...]) -> None:
+            row |= dict.fromkeys(set(columns) & row.keys())
+        for p in tables["persons"]:
+            if p["id"] in only:
+                empty(p, ONLY_NAME["persons"])
+        touched = [r for r in tables["relations"] if {r["person_a_id"], r["person_b_id"]} & only]
+        for r in touched:
+            empty(r, ONLY_NAME["relations"])
+        relations = {r["id"] for r in touched}
+        tables["citations"] = [c for c in tables["citations"] if c["relation_id"] not in relations]
+        # Whatever belongs to them, or says that they were there: their notes, places in events, faces.
+        for table, references in fmt.REFERENCES.items():
+            if table in ("persons", "relations"):
+                continue
+            for column in (c for c, target, _ in references if target == "persons"):
+                if table == "documents":
+                    for r in tables[table]:
+                        r[column] = None if r[column] in only else r[column]
+                else:
+                    tables[table] = [r for r in tables[table] if r[column] not in only]
+
     def __call__(self, tables: dict[str, list[dict]]) -> None:
+        self._leave_names(tables)
         rows = {k: {r["id"]: r for r in tables[k]} for k in KINDS}
         real = {n for n, r in rows["persons"].items() if not r["is_placeholder"]}
 
@@ -359,7 +426,7 @@ class Parcel:
         keep["relations"] = {n: f for n, f in keep["relations"].items()
                              if all(may("persons", rows["relations"][n][c]) for c in ("person_a_id", "person_b_id"))}
         for r in tables["person_notes"]:
-            if is_new("persons", r["person_id"]):
+            if is_new("persons", r["person_id"]) and not self.kept.has("person_notes", r["stable_id"]):
                 keep["person_notes"][r["id"]] = None
         keep["person_notes"] = {n: f for n, f in keep["person_notes"].items() if may("persons", rows["person_notes"][n]["person_id"])}
         self.sent = sum(map(len, keep.values()))
@@ -380,6 +447,9 @@ class Parcel:
         said.update(("images", f["image_id"]) for f in tables["faces"])
         used = {f["cluster_id"] for f in tables["faces"]}
         tables["clusters"] = [c for c in tables["clusters"] if c["id"] in used and may("persons", c["person_id"])]
+        # Those of somebody known only where they were chosen: without them nothing is said about it.
+        tables[positions.TABLE] = [r for r in tables[positions.TABLE] if r["person_id"] in keep["persons"]
+                                   and ((chosen := keep["persons"][r["person_id"]]) is None or r["kind"] in chosen)]
         for table in ("document_files", "document_notes"):
             tables[table] = [r for r in tables[table] if is_new("documents", r["document_id"])]
         tables["citations"] = [c for c in tables["citations"] if may("sources", c["source_id"]) and may("persons", c["person_id"]) and (
@@ -491,7 +561,7 @@ def send(here, project_dir: Path, chosen: dict, tools: Tools, progress) -> dict:
         raise HubError("Another hub is set up now. Compare again")
     if info.get("waiting"):
         raise HubError("An upload of yours still waits on the hub. Settle it there first, or throw it away")
-    choose = Parcel(project_dir / "documents", same, new, fields, added)
+    choose = Parcel(project_dir / "documents", same, new, fields, added, here.side.kept)
     cache = project_dir / "hub-cache"
     cache.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cache, ignore_cleanup_errors=True) as tmp:
@@ -589,11 +659,12 @@ def _photo_details(db: sqlite3.Connection, here, chosen: dict, rollback: dict) -
             for c in here.rows[kind].get(sid, {}).get("changes", ()):
                 if name in names and c["field"] == name:
                     yield sid, c
-    for sid, change in offered("images", PHOTO_DATE):
-        if number := local.get(sid):
-            (old,) = db.execute("SELECT exif_date FROM images WHERE id = ?", (number,)).fetchone()
-            rollback["updated_rows"].append({"table": "images", "id": number, "before": {"exif_date": old}})
-            db.execute("UPDATE images SET exif_date = ? WHERE id = ?", (change["theirs"], number))
+    for column in PHOTO_DATES:
+        for sid, change in offered("images", column):
+            if number := local.get(sid):
+                (old,) = db.execute(f"SELECT {column} FROM images WHERE id = ?", (number,)).fetchone()
+                rollback["updated_rows"].append({"table": "images", "id": number, "before": {column: old}})
+                db.execute(f"UPDATE images SET {column} = ? WHERE id = ?", (change["theirs"], number))
     events = here.ids("events")
     for sid, change in offered("events", PHOTOS):
         event = rollback["remaps"]["events"].get(events[sid])

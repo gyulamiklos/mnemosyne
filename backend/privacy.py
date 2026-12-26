@@ -76,31 +76,35 @@ def placeholder_ids(
 
 # ── mentions ──────────────────────────────────────────────────────────────────
 
-# `@[Name](#pid-12)`, the same without the `@`, and `[Title](#doc-7)`. A label
-# may hold one level of brackets of its own.
+# `@[Name](#pid-12)`, the same without the `@`, `[Title](#doc-7)` and
+# `[Caption](#img-40)`. A label may hold one level of brackets of its own.
 _LINK_RE = re.compile(
-    r"@?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(#(pid|people|doc)-([\d,]+)\)")
+    r"@?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(#(pid|people|doc|img)-([\d,]+)\)")
 # What the pattern above could not read. It may swallow too much of the line,
 # which is the right way round for a name that must not get out.
-_LOOSE_LINK_RE = re.compile(r"@?\[[^\n]*?\]\(#(pid|people|doc)-([\d,]+)\)")
-_TARGET_RE = re.compile(r"\]\(#(pid|people|doc)-([\d,]+)\)")
+_LOOSE_LINK_RE = re.compile(r"@?\[[^\n]*?\]\(#(pid|people|doc|img)-([\d,]+)\)")
+_TARGET_RE = re.compile(r"\]\(#(pid|people|doc|img)-([\d,]+)\)")
 
 HIDDEN_LABEL = "?"     # what a private person is called in the tree as well
 
 
-def _target_gone(
-    m: re.Match, absent_person: Callable[[int], bool], absent_document: Callable[[int], bool],
-) -> bool:
-    test = absent_document if m.group(1) == "doc" else absent_person
+Absent = Callable[[int], bool]
+
+
+def _is_there(_number: int) -> bool:
+    return False
+
+
+def _target_gone(m: re.Match, absent_person: Absent, absent_document: Absent, absent_image: Absent) -> bool:
+    test = {"doc": absent_document, "img": absent_image}.get(m.group(1), absent_person)
     return any(test(int(i)) for i in m.group(2).split(",") if i)
 
 
-def neutralise_mentions(
-    text: str, absent_person: Callable[[int], bool], absent_document: Callable[[int], bool],
-) -> str:
-    """Replace links to absent people and documents, label included, with `?`."""
+def neutralise_mentions(text: str, absent_person: Absent, absent_document: Absent,
+                        absent_image: Absent = _is_there) -> str:
+    """Replace links to absent people, documents and photos, label included, with `?`."""
     def gone(m: re.Match) -> bool:
-        return _target_gone(m, absent_person, absent_document)
+        return _target_gone(m, absent_person, absent_document, absent_image)
 
     def sub(m: re.Match) -> str:
         return HIDDEN_LABEL if gone(m) else m.group(0)
@@ -128,10 +132,9 @@ def remap_mentions(
     return _LABELLED_LINK_RE.sub(sub, text)
 
 
-def mentions_absent(
-    text: str, absent_person: Callable[[int], bool], absent_document: Callable[[int], bool],
-) -> bool:
-    return any(_target_gone(m, absent_person, absent_document) for m in _TARGET_RE.finditer(text))
+def mentions_absent(text: str, absent_person: Absent, absent_document: Absent,
+                    absent_image: Absent = _is_there) -> bool:
+    return any(_target_gone(m, absent_person, absent_document, absent_image) for m in _TARGET_RE.finditer(text))
 
 
 # ── what is held back ─────────────────────────────────────────────────────────

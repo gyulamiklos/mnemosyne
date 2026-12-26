@@ -27,7 +27,7 @@ export function useWhere(photos: Sent[]) {
   const day = event?.date?.length === 10 && isDate(event.date) ? event.date : null, gives = chosen.day ?? true
   return {
     event, day, gives, choose: (more: typeof chosen) => choose({ ...chosen, ...more }),
-    of: (s: Sent): Partial<SentVerdict> => s.kind !== 'photo' ? {} : { ...event ? { event_id: event.id } : {}, ...day && gives && needsDay(s) ? { date: `${day}T00:00:00` } : {} },
+    of: (s: Sent): Partial<SentVerdict> => s.kind !== 'photo' ? {} : { ...event ? { event_id: event.id } : {}, ...day && gives && needsDay(s) ? { date: day } : {} },
   }
 }
 type Where = ReturnType<typeof useWhere>

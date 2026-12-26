@@ -316,7 +316,7 @@ class PassingOn(PullCase):
         self.apply(self.pull())
         profile = self.b("/api/share-profiles", {
             "name": "Mine", "rules": {"include": [{"rule": "everyone"}, {"rule": "images", "ids": [
-                r[0] for r in self.rows_b("SELECT id FROM images")]}]}, "options": {"living_policy": "include"}})
+                r[0] for r in self.rows_b("SELECT id FROM images")]}], "ask": None}, "options": {"living_policy": "include"}})
 
         def review():
             local, self.local = self.local, self.b

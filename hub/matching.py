@@ -22,7 +22,7 @@ from difflib import SequenceMatcher
 from functools import cached_property
 from typing import Any, Callable, Iterable
 
-from backend import pull_compare, tree_compare as c
+from backend import positions, pull_compare, tree_compare as c
 from backend.tree_compare import KINDS, NOBODY, OPTIONAL, REQUIRED, SOFT, TABLES, Record, Tree
 
 NO_FILE = "-"               # a document whose file its sender did not have, see live.py
@@ -293,7 +293,7 @@ class _Settling:
             if f.how == "marks":
                 return sorted(({**m, "source": m["source"] and self._to("sources", m["source"]),
                                 "detail": text(m["detail"]), "label": text(m["label"])} for m in value), key=c._text)
-            return text(value)
+            return positions.each_text(value, text) if f.how == "entries" else text(value)
 
         def text(value: Any) -> Any:
             if isinstance(value, str) and "](#" in value:

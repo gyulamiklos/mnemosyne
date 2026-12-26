@@ -53,8 +53,8 @@ export const useSession = () => useQuery({
     if (me) localStorage.setItem(LAST, me.role)
     return me
   },
-  // Whoever waits to be let in gets in without doing anything.
-  refetchInterval: q => q.state.data?.sight === 'nothing' ? 5_000 : MINUTE, staleTime: 5_000,
+  // Whoever waits to be let in gets in without doing anything, and the first tree appears by itself.
+  refetchInterval: q => q.state.data?.sight === 'nothing' || q.state.data?.tree === false ? 5_000 : MINUTE, staleTime: 5_000,
 })
 /** For everything behind the door. Given from above, so that nothing in there is drawn once more without it. */
 export const MeContext = createContext<Me>({ name: '', role: 'viewer', person_id: null })
@@ -66,9 +66,11 @@ export const mayOf = ({ role, sight = 'everything', password }: Me) => {
   return { edit, /** Signs in with name and password; the others have a personal link. */ password: edit || password === 'set', /** Not before they are approved. */ send: role !== 'newcomer', seesPhotos: sees('photos'), seesAll: sees('everything') }
 }
 export const useMay = () => mayOf(useMe())
+/** Without a tree the hub has no answer to most questions, so they are not asked. */
+export const useHasTree = () => useMe().tree !== false
 /** An administrator has let them in, or lets them see more or less now: what the page has is of before. */
 export function useOtherMe() {
-  const client = useQueryClient(), { role, sight, person_id } = useMe(), now = `${role} ${sight} ${person_id}`, before = useRef(now)
+  const client = useQueryClient(), { role, sight, person_id, tree } = useMe(), now = `${role} ${sight} ${person_id} ${tree}`, before = useRef(now)
   useEffect(() => {
     if (before.current === now) return
     before.current = now
@@ -113,23 +115,24 @@ export function dayOf(now: Date): string {
 }
 export function useHome() {
   const today = dayOf(new Date())
-  return useQuery({ queryKey: ['home', today], queryFn: () => api.home(today) })
+  return useQuery({ queryKey: ['home', today], queryFn: () => api.home(today), enabled: useHasTree() })
 }
 export const useSearch = (q: string) => useQuery({ queryKey: ['search', q], queryFn: () => api.search(q), enabled: !!q, placeholderData: before => q ? before : undefined })
 const UPLOAD = ['upload']
 /** What one's own desktop app has sent, until it is settled. While there is nothing the question costs nothing. */
 export function useUpload(soon = false) {
-  const { edit } = useMay()
-  return useQuery({ queryKey: UPLOAD, queryFn: api.upload, enabled: edit, refetchOnMount: soon ? 'always' : true, refetchInterval: q => q.state.data ? false : soon ? 5_000 : MINUTE })
+  const { edit } = useMay(), hasTree = useHasTree()
+  return useQuery({ queryKey: UPLOAD, queryFn: api.upload, enabled: edit && hasTree, refetchOnMount: soon ? 'always' : true, refetchInterval: q => q.state.data ? false : soon ? 5_000 : MINUTE })
 }
 /** The answer of the hub is the whole list anew: one answer can open or close another question. */
 export const useNewUpload = () => { const client = useQueryClient(); return (upload: Upload) => client.setQueryData(UPLOAD, upload) }
-export const useAppKey = () => useQuery({ queryKey: ['app-key'], queryFn: api.appKey, refetchOnMount: 'always' })
+/** A code that is there and was never used waits for the app: the page notices when it connects. */
+export const useAppKey = () => useQuery({ queryKey: ['app-key'], queryFn: api.appKey, refetchOnMount: 'always', refetchInterval: q => q.state.data?.created_at && !q.state.data.used_at ? 5_000 : false })
 /** What waits: an upload to settle, the own draft of an editor, the proposals and the people for an administrator. */
 export function useWork() {
-  const { role } = useMe()
-  const draft = useQuery({ queryKey: ['draft'], queryFn: api.draft, enabled: role === 'editor' }).data
-  const review = useQuery({ queryKey: ['review', 'count'], queryFn: api.waiting, enabled: role === 'administrator', refetchInterval: MINUTE }).data
+  const { role } = useMe(), hasTree = useHasTree()
+  const draft = useQuery({ queryKey: ['draft'], queryFn: api.draft, enabled: role === 'editor' && hasTree }).data
+  const review = useQuery({ queryKey: ['review', 'count'], queryFn: api.waiting, enabled: role === 'administrator' && hasTree, refetchInterval: MINUTE }).data
   const newcomers = useCodes().data?.reduce((n, c) => n + c.waiting, 0) ?? 0
   const upload = useUpload().data ?? null
   return { upload, draft: role === 'editor' && draft?.state ? draft : null, toReview: role === 'administrator' ? review?.total ?? 0 : 0, newcomers }
@@ -180,8 +183,8 @@ export function useMembers(hub?: QueryClient, soon = false) {
 }
 /** `soon`: as in `useMembers`, or the page would say of a code that nobody has come with it, beside whoever has. */
 export function useCodes(soon = false) {
-  const { role } = useMe()
-  return useQuery({ queryKey: ['codes'], queryFn: api.codes, enabled: role === 'administrator', staleTime: 5_000, refetchOnMount: soon ? 'always' : true, refetchInterval: soon ? 15_000 : MINUTE })
+  const { role } = useMe(), hasTree = useHasTree()
+  return useQuery({ queryKey: ['codes'], queryFn: api.codes, enabled: role === 'administrator' && hasTree, staleTime: 5_000, refetchOnMount: soon ? 'always' : true, refetchInterval: soon ? 15_000 : MINUTE })
 }
 export const useGatherings = () => useQuery({ queryKey: ['gatherings'], queryFn: api.gatherings })
 

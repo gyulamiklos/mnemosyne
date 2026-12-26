@@ -99,7 +99,7 @@ if str(BUNDLE_DIR) not in sys.path:
 
 from backend import app_window  # noqa: E402 — opens no project, unlike backend.main
 
-WANTS_TAB = os.environ.get('MNEMOSYNE_BROWSER', '').strip().lower() == 'tab'
+WANTS_TAB = app_window.tab_by_variable()
 
 
 def _show_running(port: int) -> bool:
@@ -134,6 +134,7 @@ if __name__ == '__main__':
 
 import uvicorn  # noqa: E402 — must be after sys.path setup
 from backend.main import app  # noqa: E402
+from backend.project_manager import project_manager  # noqa: E402
 
 
 # ── Utilities ──────────────────────────────────────────────────────────────────
@@ -186,10 +187,12 @@ def _open_browser(port: int, server: uvicorn.Server) -> None:
 if __name__ == '__main__':
     port = _free_port()
     _record_instance(port)
-    browser = None if WANTS_TAB else app_window.find_browser()
+    _restore_system_library_path()              # asking for the usual browser starts a system program
+    browser = None if WANTS_TAB else app_window.choose(app_window.installed_browsers(), project_manager.window_browser())
     if browser:
         app_window.current = app_window.AppWindow(
-            browser, Path(os.environ['MNEMOSYNE_APP_DIR']) / '.mnemosyne-window',
+            # Two browsers must not share a profile: one written by a newer version may not open in the other.
+            browser.path, Path(os.environ['MNEMOSYNE_APP_DIR']) / '.mnemosyne-window' / browser.id,
             open_tab=webbrowser.open, before_start=_restore_system_library_path)
     server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=port, log_level='warning'))
     threading.Thread(target=_open_browser, args=(port, server), daemon=True).start()

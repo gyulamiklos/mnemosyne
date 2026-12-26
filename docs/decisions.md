@@ -2,6 +2,131 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · What is deleted from the hub's tree is gone, and the living follow the profile everywhere
+- **Decision (the user):** the first package is not kept beside the hub's tree, and the link of its branch gives the tree as it is now. The comparison with the hub does not offer what the share profile holds back of the living. With the living set to *Everything* all of it goes up, as before.
+- **Why:** a deletion that leaves a readable copy is none; and a page that offers what the profile keeps back undoes the choice with one click.
+- **Mine:**
+  1. **A publisher key can no longer publish into the branch of the hub's own tree.** Nobody could read such a package, so it is refused with a word on what to use instead. Other branches work as before.
+  2. **If the profile of the last sending was deleted, name only is assumed** for people who may be alive.
+  3. **A name itself is not held back**, a nickname neither.
+- **Undo:** `is_live_branch` and `package_of_live` in `hub/app.py`; `KeptHome.names` and `Parcel._leave_names` in `backend/hub_home.py`.
+
+## 2026-12-26 · The name of a document category stays with its documents (unattended decision, awaiting the user's approval)
+- **Decision:** an archive no longer holds a category the user made when all documents of it stay at home. A category of the app itself stays, under the app's own name. One that no document uses travels as before.
+- **Why:** the name of a category says what kind of paper there is.
+- **The price:** a project that is exported and imported again has lost the empty category. It has lost the private documents too, so this is no new kind of loss.
+- **To undo:** `_forget_unused_types` in `backend/export_utils.py`.
+
+## 2026-12-26 · Documents that are pages open without scripts (unattended decision, awaiting the user's approval)
+- **Decision:** the desktop app shows an HTML, SVG or XML document, and one of an unknown type, without scripts and without anything it loads from elsewhere. Photos, PDFs, sound, video and plain text open as before.
+- **Why:** a document can come from anybody, and says itself what it is.
+- **To undo:** `may_act` in `backend/own_page.py`.
+
+## 2026-12-26 · Several occupations and schools (unattended decision, awaiting the user's approval)
+- **Decision:** one table, `person_positions`, for both: what, where, from, to. The first entry is the main one, and `persons.occupation` and `persons.education` follow it. See *Several occupations and schools* in `README.md`.
+- **Mine:**
+  1. **The list of a person is one value, its entries have no ids of their own.** So one plain occupation compares as it did before. The price: if two people changed different entries of the same list, it is a conflict about the whole list.
+  2. **An existing text becomes one entry as it is**, also when it names two trades with a comma: splitting it would be a guess.
+  3. **An import adds, it does not replace.** A list from outside is taken over only if it holds everything that is here. Merging two persons keeps the entries of both.
+  4. **A package with more than one plain text has format 3.** A hub from before this change refuses it, so the hub has to be updated before the app sends one. Without such a list nothing changes.
+  5. **On a phone the hub edits the first entry only;** the whole list is edited on a wide screen.
+  6. **In GEDCOM "where" is written as `PLAC`.** `AGNC` is read too.
+- **Undo:** the columns still hold the first entry, so without the table the app is as it was, with the other entries lost.
+
+## 2026-12-26 · One panel for editing a person (unattended decision, awaiting the user's approval)
+- **Decision:** *Edit* in the header of a person opens every detail in one wide panel at the side, with one *Save*. See *Person profile* in `README.md`.
+- **Mine:**
+  1. **The page beside the panel is covered while editing.** The tree stays visible but cannot be used; a click on it is *Cancel*, which asks if something changed. Otherwise choosing somebody else would lose the draft.
+  2. **Sources wait for *Save* too.** They used to be written at once, so *Cancel* could not take them back. Where a person is only read they are still written at once.
+  3. **A year alone stays a year.** Before, saving the details also stored it as a date.
+  4. **The *Edit* links of the name and of the details are gone;** *Relations* keeps its own.
+- **Affects:** `PersonEditor.tsx`, `Citations.tsx`, `PersonPanel.tsx`, `NameEditor.tsx` (also in the cluster dialogs, now with the shared fields).
+
+## 2026-12-26 · One window for editing an event (unattended decision, awaiting the user's approval)
+- **Decision:** `EventEditor` is a window with two columns, the same from the Events tab, a timeline and the photos: the fields at the left, photos and people at the right. Nothing is written before *Save*.
+- **Mine:**
+  1. **A window everywhere**, also on the Events tab, where the editor was a page. Only so are the three really the same.
+  2. **Photos and people wait for *Save* on an existing event too.** They used to be written at once, so there was nothing to cancel.
+  3. **After saving, the window closes.** A new event made on the Events tab opens; before, the editor stayed open so that photos could be added.
+  4. **People on a photo just added are offered**, not ticked beforehand.
+- **Affects:** `EventEditor.tsx`, `ui/Editing.tsx`, which the person editor uses as well.
+
+## 2026-12-26 · A date given by hand to a photo (unattended decision, awaiting the user's approval)
+- **Decision:** a column of its own, `images.given_date`, holds a day, a month, a year or a decade as text and wins over the date of the file. A decade is included, because it is one more form of the same text and sorts by itself. See *The date of a photo* in `README.md`.
+- **Mine:**
+  1. **A year stands before the days in it, a decade after its first year.** The order of the gallery follows from the text.
+  2. **For a share profile that keeps a period at home, a decade counts as all its years:** such a photo stays if one of them is in the period.
+  3. **A merge writes the date on a photo that is here already** only if nobody has written one here and the file is the same. It does not ask; the undo of the import takes it back.
+  4. **On the hub an editor writes the same date**, and what relatives send about the date of a photo is written on it even if it is only a year. It was a text beside the photo before.
+  5. **On the hub, removing the date brings that of the file back;** before, the photo was left without one.
+  6. **A package with such a date has format 2.** A hub from before this change refuses it, so the hub has to be updated before the app sends one. Without such a date nothing changes.
+- **Undo:** without the column the app is as it was; the dates of the files were never touched.
+
+## 2026-12-26 · Share profiles: rules, questions, and a word on the object (unattended decision, awaiting the user's approval)
+- **Decision:** the rules decide the clear cases, doubtful photos wait and are answered in groups, and any object can be *always* or *never* in a profile. The whole of it, with the table of which rule wins and the questions, is in `docs/specs/2026-12-26-share-profiles.md`. The rules and the storage (task 03), the chooser with the editor (task 04), and the sorting in groups with the button on the object (task 05) are built.
+- **Mine:**
+  1. **An event left out takes its photos, documents and sources with it**, also in profiles made before. A photo in two events stays if one of them does. Only a photo chosen by hand goes in spite of it.
+  2. **Doubt stays at home:** what waits does not go. Old profiles ask nothing until the user switches it on.
+  3. **Staying also holds for what comes later, sending only for what was seen.**
+  4. ***Never, in any profile*** exists beside *private*, which also shuts out the user's own exports and the assistant.
+  5. **Decisions are kept by `stable_id`** in a table that never leaves. An older version of the app does not know the table and would send what was decided there.
+  6. **No help from the assistant**: the faces of living people would go to a provider.
+- **Added while building the rules:**
+  7. **An event that is *always* is not left out** by its place or period, so its photos go too. The spec could also be read the other way.
+  8. **A copy holds in both directions**: keeping a near-duplicate at home also keeps the original.
+  9. **Somebody private on a photo is somebody who is not in the profile**, so such a photo waits once a profile asks.
+  10. **A folder with no photo left in it, or a place without an event, refuses the export**, like one that is gone.
+  11. **On the Sync page, if the last profile was deleted, no photo rides along** with an event or a document.
+- **Added while building the editor (task 04):**
+  12. **Leaving people out and holding back something of theirs are two places again**: *Who* and *What goes along*, as the drawing has it. An earlier editor had joined them, because a row could land in the wrong one; now each place offers only what belongs there.
+  13. **A new profile is named after its first rule** until it gets a name of its own.
+  14. **On the hub's screen an earlier profile opens first**, and *Look through* is inside it: one press more than before.
+- **Added while building the sorting (task 05):**
+  15. **Every new profile asks**, so it sends less until the doubtful photos are answered. *Ask me about doubtful photos* switches it off, and switches it on in an old profile.
+  16. **A small event keeps its own group** while there are at most 60 groups; the spec joined it to others, and its name was lost.
+  17. **The burst signal leaves out photos dated exactly at midnight**: such a date has no time in it, and scans of one day would count as a burst.
+  18. **The button is called *Who gets it?*** and not *Sharing*, which is the name of the window with the profiles.
+- **Undo:** the order of the rows is in `judge_image`, `judge_document` and `judge_event` in `backend/share_decide.py`. The conversion of old profiles is not undone by an older app; a copy of the project from before is.
+
+## 2026-12-26 · An administrator's code makes the first branch (unattended decision, awaiting the user's approval)
+- **Decision:** on a hub with no branch in use, the connection code of an administrator makes one, so nobody needs the terminal. A branch that was made there is used as it is.
+- **Mine:**
+  1. **It is called *Családfa* or *Family tree***, by the language of the page, and there is no way yet to rename it. Whoever wants another name makes the branch in the terminal first.
+  2. **It has no publisher key.** Those who want links of a published branch make the branch in the terminal.
+  3. **A hub whose branches were all revoked counts as one without a branch.** Nothing that was revoked opens again.
+  4. **An empty hub offers an administrator only *Home* and *Sync***, not *Members*: invitations wait until there is a tree.
+- **Undo:** `first_branch` in `hub/app.py`.
+
+## 2026-12-26 · The server's disk and the backups are encrypted
+- **Decision (the user, in the hub's spec):** an encrypted disk unlocked by hand, no restart by itself, backups encrypted with a key whose secret half is only at home. Built before any real data went on the server.
+- **Mine:**
+  1. **The disk is a file**, not a partition or a paid volume, because the server has one disk that is in use. It takes all free room but 8 GB.
+  2. **Every file is encrypted on its own and sent once**, instead of one archive each night, which would need the room twice on the server.
+  3. **The secret backup key has no passphrase**, because a restore reads it from standard input. Its place is a password manager.
+  4. **A backup is not signed.** Whoever has the public key and can write to the storage box could put a forged one there. A restore checks that it is whole, not who made it.
+- **No backup for now (the user, 2026-12-26):** neither a storage box nor the provider's own copies; the tree is in the app at home as well. What only the hub has (photos and texts of relatives, accounts, links, history) would be lost with the server.
+- **The cost:** after every restart the hub is closed until somebody unlocks it. A lost passphrase or a lost secret key cannot be replaced.
+- **Affects:** `deploy/`, `hub/sealed.py`, `docs/hub-server.md`.
+
+## 2026-12-26 · One domain of the user's own, `gyulamiklos.com`
+- **Decision (the user):** no separate domain for Mnemosyne for now. `gyulamiklos.com` is bought, for the user's own page and projects; the hub gets a subdomain of it.
+- **The hub's name (the user, 2026-12-26):** chosen, and kept out of this public repository. It must not change once links are given out, because links, QR codes and connected apps hold the address.
+- **Proposed, awaiting the user's approval:** `mnemosyne.` for a public page about the project.
+- **Mine:** the DNS is at Cloudflare. The hub's A record is to be "DNS only", not proxied, so that family photos do not pass through Cloudflare and its upload limit does not apply.
+- **Why:** the hub is for the family, not a product. Should it be sold later, the product can have a domain of its own and the family hub can stay where it is.
+- **Affects:** step 4 of `docs/hub-server.md`; question 4 of `docs/specs/2026-12-25-several-hubs.md`.
+
+## 2026-12-25 · The hub is for the user's own family first; selling it stays possible
+- **Decision (the user):** no paywall, no billing and no sign-up for strangers now. The architecture must allow hosting it for other families later, if some ask.
+- **What keeps it possible:** one process, data folder and host name for each family; no face recognition in `hub/`; no new dependency or model whose licence forbids commercial use.
+- **To settle before anything is sold:** the InsightFace models are licensed for non-commercial research only, and the ready-made `pillow-heif` package contains GPLv2 code.
+- **Affects:** `hub/`, `requirements*.txt`, `docs/specs/2026-12-25-several-hubs.md`.
+
+## 2026-12-25 · The face models stay as they are (proposed, awaiting the user's approval)
+- **Decision (the agent's proposal, after a trial the user asked for):** keep InsightFace `buffalo_l`. YuNet with AuraFace or SFace, whose licences allow commercial use, recognised clearly fewer faces.
+- **If it comes up again:** YuNet finds upright faces only, so look in four directions; every face has to be embedded again and every threshold tuned again; of the AuraFace package only `glintr100.onnx` is free of the non-commercial InsightFace files.
+- **Affects:** `scanner.py` and `clusterer.py` in the desktop app.
+
 ## 2026-12-25 · One language on paper, "Sync" and a shorter sign-in
 - **Decision (the user's, after the third trial):** a printed QR code speaks one language, that of whoever prints it, on the hub and in the app. The place where the app connects is called *Sync* (*Szinkronizálás*), because it sends and brings home. The sign-in page has one line of help.
 - **Mine:** the thing that is sent is still called an upload. Nothing syncs by itself: sending and bringing home stay two buttons in the app.
@@ -180,7 +305,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   3. **A photo without a day gets the day of the event**, if that is a whole day. It is a tick that can be taken out. The camera's own day stays, and so does that of a photo the tree has already.
   4. **All guests of a gathering are one row**, with the sender under each photo. Viewers keep a row each.
   5. **Photos that look alike are never accepted with the rest.** Somebody has to choose, also where only one was sent and the tree has one like it.
-  6. **A corrected day of a photo is written into the photo** if it is a whole day; a year alone becomes a text beside it.
+  6. **A corrected date of a photo is written into the photo** (changed 2026-12-26: also a month, a year or a decade); what is no date becomes a text beside it.
   7. **An editor or an administrator can mark a face on a photo** by tapping it. The task does not name this, but without face recognition a new photo could not stand on a person in any other way.
 - **Why:** 1. the app takes the original away when it collects, and what it accepts is only in the project at home, so two places would decide about one thing. 5. a second copy is easily let in and hard to find later.
 - **Undo:** 1 is `is_reviewed_here` in `hub/app.py`; 2 is `event_links.event` and `NewGathering`; 3 is `useWhere` in `SentPhotos.tsx`; 4 is `togetherOf` in `Review.tsx`; 5 is `similar` in `Sent.tsx`; 6 is `days` in `Sent.tsx`; 7 is `Marker` in `Photo.tsx`.
@@ -224,7 +349,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 
 ## 2026-12-24 · The hub at home (unattended decision, awaiting the user's approval)
 - **Decision:** the task settles the script, the switch and the guide; these details are mine:
-  1. **The first publication from the app becomes the hub's tree and a published branch in one upload.** The review says so before. Publishing again does not change the tree, and the app now says that too, until task 30 brings uploads into a draft.
+  1. **The first publication from the app becomes the hub's tree and a published branch in one upload.** Changed on 2026-12-26: it becomes the hub's tree alone, see above.
   2. **`--wifi` listens on this computer and one private address**, not on every network, so a VPN is left out. Plain http on any other address stops the hub.
   3. **The desktop app sends its key over http to 127.0.0.1 only**, as before. So the app has to run on the hub's computer while there is no HTTPS.
   4. **Links always name the network address** while `--wifi` is on, wherever they were made.
@@ -487,6 +612,15 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 - **Undo:** 1 and 5 are `frontend/src/look.ts` and the head script in `frontend/index.html`; 2 is the token block in `index.css`; 3 is `.on-photo` in `looks.css`.
 - **Affects:** `frontend/src/`, `DESIGN.md`.
 
+## 2026-12-26 · Which browser opens the window (unattended decision, awaiting the user's approval)
+- **Decision:** points the wish left open:
+  1. **Until something is chosen, the usual browser of the system opens the window**, if it can. This replaces point 1 of 2026-12-24 below: whoever uses Brave gets Brave from the next start.
+  2. **Every browser has a profile folder of its own**, `.mnemosyne-window/<browser>`. What an earlier version left directly in `.mnemosyne-window` is not used any more and may be deleted by hand.
+  3. **The setting has no "automatic".** It shows what opens the window now; a chosen browser that was removed gives way to the usual one.
+- **Why:** a profile written by a newer browser may not open in another one.
+- **Undo:** 1 is `choose()` in `backend/app_window.py`; 2 is one line in `launcher.py`.
+- **Affects:** `launcher.py`, `backend/app_window.py`, `AppMenus.tsx`, `config.json` (`window_browser`).
+
 ## 2026-12-24 · How the app window behaves (unattended decision, awaiting the user's approval)
 - **Decision:** points the spec left open:
   1. **Chrome is tried first, then Edge, then Chromium**, whatever the default browser is. On Linux Edge also comes before Chromium, which is often a snap that may not write its profile everywhere.
@@ -540,7 +674,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   1. **The hub reaches the server as an archive** made by `deploy/pack.sh`, not with `git clone`: the page is built on the user's computer, and the server needs neither Node nor access to the repository.
   2. **Caddy comes from its own package source**, not Ubuntu's, and updates itself with the system.
   3. **The server restarts itself at 04:30** when a security update needs it.
-  4. **Backups are not encrypted** and are whole folders with hard links. The key on the server can also delete them.
+  4. **Backups are whole folders with hard links and are not encrypted.** Replaced on 2026-12-26, see above. The key on the server can still delete them.
   5. **Restoring keeps the replaced data** next to the new, until the user deletes it.
   6. **No photo is taken below 2 GB of free disk** (the hub's own default is 256 MB), because the system shares the disk.
   7. **Ubuntu 24.04 or newer only.**

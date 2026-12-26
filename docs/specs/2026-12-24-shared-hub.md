@@ -100,7 +100,7 @@ The existing *Branches* screen compares the computer with live. The user takes o
 - **Encryption:**
   - in transit: HTTPS only;
   - at rest: everything the hub stores is on a LUKS volume. After a restart the hub answers "closed for maintenance" until the administrator logs in over SSH and runs `sudo hub-unlock`. The key is not on the server. Swap is off;
-  - backups: encrypted on the server before they leave it, with `gpg` and a public key whose private half is only at home. Today they are not encrypted.
+  - backups: encrypted on the server before they leave it, with `gpg` and a public key whose private half is only at home. Built on 2026-12-26, as is the disk: `deploy/disk.sh`, `hub/sealed.py`.
 - **What this does not do:** the running hub can read what it shows. End-to-end encryption would rule out matching, search and editing on the hub. So private records still never leave the computer.
 - **Around the clock:** the service restarts itself after a crash. Security updates install themselves, but the 04:30 restart goes; a page for the administrator says when a restart is due. If the provider restarts the machine at night, the hub stays closed until somebody unlocks it.
 

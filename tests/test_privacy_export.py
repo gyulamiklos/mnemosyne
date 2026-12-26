@@ -158,6 +158,30 @@ class PrivateKinds(SampleCase):
         self.assertEqual(self.ids(self.export(), "documents"), {1, 4, 5})
 
 
+class Categories(SampleCase):
+    """The name somebody gave to a kind of document says what kind of document there is."""
+
+    def types(self, **kwargs):
+        return {r[0] for r in self.export(f"{len(kwargs)}.db", **kwargs).execute("SELECT key FROM document_types")}
+
+    def test_only_what_is_used_by_none_or_by_one_that_goes(self):
+        self.edit("INSERT INTO document_types (key, label, sort_order) VALUES ('secret', 'Secret', 50), "
+                  "('shared', 'Shared', 51), ('unused', 'Unused', 52)",
+                  "UPDATE document_types SET label = 'My own word' WHERE key = 'will'",
+                  "UPDATE documents SET doc_type = 'will' WHERE id = 1",
+                  "UPDATE documents SET doc_type = 'secret' WHERE id IN (2, 3)",
+                  "UPDATE documents SET doc_type = 'shared' WHERE id = 4",
+                  "UPDATE documents SET doc_type = 'letter' WHERE id = 5")
+        whole = self.types()
+        self.assertNotIn("secret", whole)
+        self.assertLessEqual({"shared", "unused", "letter"}, whole)
+        some = self.types(person_ids=[1, 2])
+        self.assertNotIn(b"My own word", (self.tmp / "1.db").read_bytes())
+        self.assertIn(b"My own word", (self.tmp / "0.db").read_bytes())
+        self.assertFalse({"secret", "shared"} & some)
+        self.assertLessEqual({"unused", "letter", "other"}, some, "those of the app itself are always there")
+
+
 class WholeArchive(SampleCase):
     """The marker search: nothing held back in any file of any archive."""
 

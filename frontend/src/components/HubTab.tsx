@@ -13,7 +13,9 @@ import { plainMentions } from '../markdown'
 import { usePersonDirectory } from './PersonSelect'
 import { RailButton } from '../rail'
 import { Icon, type IconName } from '../ui'
-import { defaultOptions, ProfileEditor } from './ShareModal'
+import { defaultOptions } from '../shareRules'
+import ShareProfileEditor from './ShareProfile'
+import ShareProfiles from './ShareProfiles'
 import ShareReview, { Warning } from './ShareReview'
 import HubInbox from './HubInbox'
 import HubBranches from './HubBranches'
@@ -66,7 +68,7 @@ function Connect({ status, onConnected, onClose }: { status: HubStatus; onConnec
     setAsked(null)
     try { await work() } catch (e) { setWrong(errorText(e, t)) } finally {
       setBusy(false)
-      for (const key of ['hub-status', 'hub-links', 'hub-home']) qc.invalidateQueries({ queryKey: [key] })
+      for (const key of ['hub-status', 'hub-tree', 'hub-links', 'hub-home']) qc.invalidateQueries({ queryKey: [key] })
     }
   }
   const connect = (way: { code: string } | { url: string; key: string }, agreed = false) => run(async () => {
@@ -213,13 +215,19 @@ function PackageNotes({ hub, nameOf, personLines }: {
 /** "Everybody" was chosen before: what was kept at home then stays there now. */
 const isEverybody = (p: ShareProfile) => p.rules.include?.length === 1 && p.rules.include[0].rule === 'everyone'
 
-function Send({ status }: { status: HubStatus }) {
+/** `onWide` says when a profile is open, which needs the width of the screen. */
+function Send({ status, onWide }: { status: HubStatus; onWide: (wide: boolean) => void }) {
   const t = useT()
   const qc = useQueryClient()
   const { persons, familyMap, nameOrder } = usePersonDirectory()
-  const { data: profiles } = useQuery({ queryKey: ['share-profiles'], queryFn: api.share.list })
+  const { data: profiles } = useQuery({ queryKey: ['share-profiles'], queryFn: api.share.list, staleTime: 0 })
   const [editing, setEditing] = useState<ShareProfile | 'new' | null>(null)
+  /** The profile opens on what waits in it. */
+  const [sorting, setSorting] = useState(false)
   const [reviewing, setReviewing] = useState<ShareProfile | null>(null)
+  /** The review was reached from this profile, so it leads back there. */
+  const [backTo, setBackTo] = useState<ShareProfile | null>(null)
+  useEffect(() => { onWide(editing !== null) }, [editing !== null])
   const [attempt, setAttempt] = useState(0)
   const [job, setJob] = useState<HubJob<unknown> | null>(null)
   const [sending, setSending] = useState(false)
@@ -245,10 +253,10 @@ function Send({ status }: { status: HubStatus }) {
     return <>{life && <span className="block text-zinc-500">{life}</span>}<FamilyContextLines fam={familyMap.get(id)} dim /></>
   }
 
-  async function load(rules: ShareRules, options: ShareOptions): Promise<ShareContents> {
+  async function load(rules: ShareRules, options: ShareOptions, profileId: number): Promise<ShareContents> {
     setJob(null)
     try {
-      const done = await follow<ShareContents>(api.hub.publishStatus, (await api.hub.review(rules, options)).job, setJob)
+      const done = await follow<ShareContents>(api.hub.publishStatus, (await api.hub.review(rules, options, profileId)).job, setJob)
       told(done.id!)
       if (done.error || !done.result) throw failed(done.error)
       return done.result
@@ -284,23 +292,22 @@ function Send({ status }: { status: HubStatus }) {
       setMessage({ ok: false, text: errorText(e, t) })
     } finally {
       setSending(false)
-      qc.invalidateQueries({ queryKey: ['hub-status'] })
+      for (const key of ['hub-status', 'hub-tree']) qc.invalidateQueries({ queryKey: [key] })
     }
   }
 
   const note = message && (
     <p role="status" className={`text-sm ${message.ok ? 'text-emerald-400' : 'text-amber-300'}`}>{message.text}{message.ok && status.personal && <> <a href={`${status.url}/#/${firstSent ? 'home' : 'settle'}`} target="_blank" rel="noreferrer" className="underline">{t('hubTab.openHub')}</a></>}</p>
   )
-  const panel = 'max-w-3xl rounded-2xl border border-zinc-800 bg-zinc-900 px-5 py-4'
+  const panel = 'max-w-3xl rounded-2xl border border-line bg-sheet px-5 pt-4 pb-5'
 
   if (editing) {
     return (
-      <div className={panel}>
-        {editing === 'new' && <h3 className="mb-4 text-base font-semibold text-zinc-100">{t('hubTab.partTitle')}</h3>}
-        <ProfileEditor profile={editing === 'new' ? null : editing} persons={persons} familyMap={familyMap}
-          newOptions={{ living_policy: 'include' }} autoName={editing === 'new' ? t('hubTab.partName') : undefined}
-          onSaved={(p, review) => { setEditing(null); if (review) setReviewing(p) }}
-          onCancel={() => setEditing(null)} />
+      <div className="h-[calc(100dvh-11rem)] min-h-[34rem] overflow-hidden rounded-xl border border-line bg-sheet">
+        <ShareProfileEditor sorting={sorting} profile={editing === 'new' ? null : editing} persons={persons} familyMap={familyMap}
+          newOptions={{ living_policy: 'include' }} newName={t('hubTab.partName')}
+          onBack={() => { setSorting(false); setEditing(null) }}
+          onReview={p => { setSorting(false); setEditing(null); setBackTo(p); setReviewing(p) }} />
       </div>
     )
   }
@@ -316,7 +323,8 @@ function Send({ status }: { status: HubStatus }) {
             actionLabel={t('hubTab.send')}
             extra={c => c.hub && <PackageNotes hub={c.hub} nameOf={nameOf} personLines={personLines} />}
             onAction={(p, c) => { setReviewing(p); if (c.hub) publish(p, c.hub) }}
-            onBack={() => { setReviewing(null); setMessage(null) }} />
+            onBack={p => { setReviewing(null); setMessage(null); if (backTo) setEditing(p) }}
+            onSort={p => { setReviewing(null); setMessage(null); setSorting(true); setEditing(p) }} />
         </div>
         {sending && (
           <div role="status" className="absolute inset-x-5 top-24 rounded-xl border border-zinc-700 bg-zinc-800 p-4 shadow-2xl">
@@ -330,7 +338,7 @@ function Send({ status }: { status: HubStatus }) {
       </div>
     )
   }
-  const begin = (p: ShareProfile) => { setMessage(null); setReviewing(p) }
+  const begin = (p: ShareProfile) => { setMessage(null); setBackTo(null); setReviewing(p) }
   /** The choice made for this before, with what was kept at home then; otherwise it is made now. */
   async function everybody() {
     const known = profiles!.filter(isEverybody)
@@ -361,19 +369,8 @@ function Send({ status }: { status: HubStatus }) {
       {earlier.length > 0 && (
         <section className="flex flex-col gap-2">
           <h4 className="text-sm font-semibold text-zinc-300">{t('hubTab.earlier')}</h4>
-          {earlier.map(p => (
-            <div key={p.id} className="flex items-center gap-2 p-3 rounded-xl bg-zinc-900/60 border border-zinc-800">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm text-zinc-100 truncate">{p.name}</p>
-                <p className="text-xs text-zinc-400">
-                  {t('share.living')}: {t(`share.living.${p.options.living_policy ?? 'redact'}`)}
-                  {last?.profile_id === p.id && ` · ${t('hubTab.lastUsed')}`}
-                </p>
-              </div>
-              <button onClick={() => { setMessage(null); setEditing(p) }} disabled={sending} className={QUIET}>{t('common.edit')}</button>
-              <button onClick={() => begin(p)} disabled={sending} className={PRIMARY}>{t('hubTab.lookThrough')}</button>
-            </div>
-          ))}
+          <ShareProfiles profiles={earlier} disabled={sending} onOpen={p => { setMessage(null); setEditing(p) }}
+            sent={p => last?.profile_id === p.id ? t('hubTab.lastUsed') : null} />
         </section>
       )}
     </div>
@@ -530,19 +527,22 @@ export default function HubTab() {
   const locale = useDateLocale()
   const { data: status, error } = useQuery({ queryKey: ['hub-status'], queryFn: api.hub.status })
   const { data: home } = useQuery({ queryKey: ['hub-home'], queryFn: api.hub.home, enabled: !!status?.configured && status.personal })
+  // Only the hub knows, so it is asked. If it does not answer, the usual page is there.
+  const { data: there, isLoading: asking } = useQuery({ queryKey: ['hub-tree'], queryFn: api.hub.tree, enabled: !!status?.configured, retry: false, refetchOnMount: 'always' })
   // Where something was left running, its end is told.
   const [part, setPart] = useState(() => partLeft() as Screen | null)
   const [connecting, setConnecting] = useState(false)
-  const open = (to: Screen | null) => { setPart(to); partOpened(to) }
+  const [wide, setWide] = useState(false)
+  const open = (to: Screen | null) => { setPart(to); setWide(false); partOpened(to) }
 
   if (!status) return <p className="p-8 text-xs text-zinc-500">{error ? errorText(error, t) : t('common.loading')}</p>
   if (part) return (
-    <div className={`${part === 'inbox' ? 'max-w-5xl' : 'max-w-[51rem]'} mx-auto px-6 py-8 flex flex-col gap-5`}>
+    <div className={`${wide ? 'max-w-[90rem]' : part === 'inbox' ? 'max-w-5xl' : 'max-w-[51rem]'} mx-auto px-6 py-8 flex flex-col gap-5`}>
       <header className="flex items-center gap-3">
         <button onClick={() => open(null)} aria-label={`${t('common.back')}: ${t('hubTab.title')}`} className={`${QUIET} flex items-center gap-1.5`}><Icon name="chevron-left" className="size-3.5" />{t('hubTab.title')}</button>
         <h2 className="text-lg font-semibold font-display text-zinc-100">{t(TITLE[part])}</h2>
       </header>
-      {part === 'send' && <Send status={status} />}
+      {part === 'send' && <Send status={status} onWide={setWide} />}
       {part === 'home' && <HubBranches key="home" what="home" status={status} />}
       {part === 'branch' && <HubBranches key="branch" what="branch" status={status} />}
       {part === 'links' && <div className="flex flex-col gap-4 max-w-3xl"><Links kind="members" /><Links kind="events" /></div>}
@@ -580,12 +580,14 @@ export default function HubTab() {
             <a href={status.url} target="_blank" rel="noreferrer" className={QUIET}>{t('hubTab.openHub')}</a>
             <button onClick={() => setConnecting(true)} className={QUIET}>{t('hubTab.settings')}</button>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          {there?.has_tree === false ? <Choice icon="upload" title={t('hubTab.firstSend')} about={t('hubTab.firstSendAbout')} onClick={() => open('send')} />
+          : asking && !last ? <p className="text-sm text-zinc-400">{t('common.loading')}</p>
+          : <div className="grid gap-3 sm:grid-cols-2">
             <Choice icon="upload" title={t('hubTab.sendTitle')} about={t('hubTab.sendAbout')} onClick={() => open('send')}
               more={last ? t('hubTab.lastSent', { date: moment(last.published_at), people: last.counts.persons ?? 0, photos: last.counts.images ?? 0 }) : t('hubTab.neverSent')} />
             <Choice icon="download" title={t('hubTab.homeTitle')} about={t('hubTab.homeAbout')} onClick={() => open('home')}
               more={status.personal && (home?.pulled_at ? t('home.last', { date: moment(home.pulled_at) }) : t('home.never'))} />
-          </div>
+          </div>}
         </>
       )}
       {(connecting || !status.configured) && <Connect status={status} onConnected={() => setConnecting(false)} onClose={() => setConnecting(false)} />}

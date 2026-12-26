@@ -47,21 +47,25 @@ class FieldSource:
     """One registered column.
 
     `name` is the key the API and the frontend use; `table`/`column` say where
-    to read it; `is_list` marks a column whose value may be several terms.
+    to read it; `is_list` marks a column whose value may be several terms;
+    `only` is a condition on the rows.
     """
 
-    def __init__(self, name: str, table: str, column: str, is_list: bool = False):
+    def __init__(self, name: str, table: str, column: str, is_list: bool = False, only: str = "1"):
         self.name = name
         self.table = table
         self.column = column
         self.is_list = is_list
+        self.only = only
 
 
 FIELD_SOURCES: list[FieldSource] = [
-    FieldSource("occupation", "persons", "occupation", is_list=True),
+    FieldSource("occupation", "person_positions", "what", is_list=True, only="kind = 'occupation'"),
+    FieldSource("occupation_place", "person_positions", "place", only="kind = 'occupation'"),
     FieldSource("religion", "persons", "religion"),
     FieldSource("nationality", "persons", "nationality"),
-    FieldSource("education", "persons", "education"),
+    FieldSource("education", "person_positions", "what", only="kind = 'education'"),
+    FieldSource("education_place", "person_positions", "place", only="kind = 'education'"),
     FieldSource("cause_of_death", "persons", "cause_of_death"),
     FieldSource("title", "persons", "title"),
 ]
@@ -91,7 +95,7 @@ def collect_field_values(db) -> dict[str, list[dict]]:
     for src in FIELD_SOURCES:
         rows = db.execute(_sql(
             f"SELECT {src.column} AS v FROM {src.table} "
-            f"WHERE {src.column} IS NOT NULL AND TRIM({src.column}) <> ''"
+            f"WHERE {src.only} AND {src.column} IS NOT NULL AND TRIM({src.column}) <> ''"
         )).fetchall()
 
         whole: dict[str, dict[str, int]] = {}

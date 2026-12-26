@@ -290,13 +290,37 @@ class Taking(HomeCase):
     def test_the_date_of_a_photo(self):
         self.start_from_what_was_sent()
         self.live(f"/api/images/{LARGE}", "PATCH", {"date": "1931-02-03"})
-        before = self.here("SELECT exif_date FROM images WHERE id = ?", LARGE)
+        before = self.here("SELECT exif_date, given_date FROM images WHERE id = ?", LARGE)
         seen = self.look()
         [photo] = self.find(seen, "images", "changed")
-        self.settle(seen, fields={"images": {photo["id"]: ["exif_date"]}})
-        self.assertEqual(self.here("SELECT exif_date FROM images WHERE id = ?", LARGE)[0][0][:10], "1931-02-03")
+        self.settle(seen, fields={"images": {photo["id"]: ["given_date"]}})
+        self.assertEqual(self.here("SELECT exif_date, given_date FROM images WHERE id = ?", LARGE), [(before[0][0], "1931-02-03")])
         self.undo()
-        self.assertEqual(self.here("SELECT exif_date FROM images WHERE id = ?", LARGE), before)
+        self.assertEqual(self.here("SELECT exif_date, given_date FROM images WHERE id = ?", LARGE), before)
+
+    def test_a_decade_comes_home_and_a_month_is_offered_there(self):
+        self.start_from_what_was_sent()
+        self.live("/api/images/given-date", "POST", {"image_ids": [LARGE], "date": "1930s"})
+        self.assertEqual(self.live(f"/api/photos/{LARGE}", "GET")["photo"]["date"], "1930s")
+        seen = self.look()
+        [photo] = self.find(seen, "images", "changed")
+        self.assertEqual([(c["field"], c["mine"], c["theirs"], c["side"]) for c in photo["changes"]], [("given_date", None, "1930s", "theirs")])
+        self.settle(seen, fields={"images": {photo["id"]: ["given_date"]}})
+        self.assertEqual(self.here("SELECT given_date FROM images WHERE id = ?", LARGE), [("1930s",)])
+        self.assertEqual(self.find(self.look(), "images", "changed"), [])
+
+        self.app_call("/api/images/given-date", {"image_ids": [LARGE], "date": "1932-05"})
+        seen = self.look()
+        [photo] = self.find(seen, "images", "mine")
+        self.settle(seen, send_fields={"images": {photo["id"]: ["given_date"]}})
+        [question] = self.ok("/api/upload", project=None)["questions"]
+        self.assertEqual((question["field"], question["values"]), ("given_date", {"here": "1930s", "upload": "1932-05"}))
+        self.ok("/api/upload/answer", "POST", {"question": question["id"], "answer": "upload"}, project=None)
+        self.assertEqual(self.call("/api/upload/take", "POST", {"submit": True}, project=None)[1]["submitted"], True)
+        [proposal] = [i for i in self.ok("/api/review", cookie=self.ada)["items"] if i["what"] == "proposal"]
+        [item] = self.ok(f"/api/review/{proposal['id']}", cookie=self.ada)["items"]
+        self.assertEqual((item["kind"], item["field"]), ("images", "given_date"))
+        self.assertIn("1932-05", json.dumps(item))
 
     def test_somebody_who_may_be_the_same(self):
         """The hub's Peter and the Peter made here are only alike: one person if the user says so."""
@@ -315,6 +339,54 @@ class Taking(HomeCase):
                 self.assertEqual(len(rows), count)
                 self.assertEqual(rows[0][0], "of the hub" if wish == "merge" else None)
                 self.undo()
+
+
+class Occupations(HomeCase):
+    def test_several_occupations_both_ways(self):
+        jobs = [{"what": "miller", "place": "Exampleville", "date_from": "1960", "date_to": "1970"}, {"what": "baker"}, {"what": "carter", "date_from": "1980"}]
+        schools = [{"what": "milling", "place": "Example Trade School"}, {"place": "Village school", "date_to": "1954"}]
+        self.start_from_what_was_sent()
+        self.live(f"/api/persons/{JONAS}", "PATCH", {"occupations": jobs, "educations": schools})
+        sid = self.stable("persons", JONAS)
+        seen = self.look()
+        [row] = self.find(seen, "persons", "changed")
+        self.assertEqual({c["field"]: c["theirs"] for c in row["changes"]}, {"occupation": jobs, "education": schools})
+        before = self.state()
+        self.settle(seen, fields={"persons": {sid: ["occupation", "education"]}})
+        jonas = next(p for p in self.app_call("/api/persons") if p["id"] == JONAS)
+        self.assertEqual((jonas["occupations"], jonas["educations"]), (jobs, schools))
+        self.assertEqual(self.find(self.look(), "persons", "changed") + self.find(self.look(), "persons", "mine"), [])
+        self.undo()
+        self.assertEqual(self.state()[0]["person_positions"], before[0]["person_positions"])
+        self.settle(self.look(), fields={"persons": {sid: ["occupation", "education"]}})
+
+        # The other way only what was ticked goes: the schools stay unsaid.
+        self.app_call(f"/api/persons/{JONAS}", {"occupations": [*jobs, {"what": "smith", "place": "Oldtown"}],
+                                                "educations": [*schools, {"what": "KEPTHOME"}]}, "PATCH")
+        seen = self.look()
+        [row] = self.find(seen, "persons", "mine")
+        self.assertEqual({c["field"] for c in row["changes"]}, {"occupation", "education"})
+        Between.said.clear()
+        self.settle(seen, send_fields={"persons": {sid: ["occupation"]}})
+        self.nothing_private_was_said()
+        said = b"".join(map(opened, Between.said))
+        self.assertIn(b"smith", said)
+        self.assertNotIn(b"KEPTHOME", said)
+        self.assertNotIn(b"Village school", said)
+        [question] = self.ok("/api/upload", project=None)["questions"]
+        self.assertEqual((question["field"], question["values"]["upload"][-1]), ("occupation", {"what": "smith", "place": "Oldtown"}))
+        self.ok("/api/upload/answer", "POST", {"question": question["id"], "answer": "upload"}, project=None)
+        self.call("/api/upload/take", "POST", {"submit": True}, project=None)
+        [proposal] = [i for i in self.ok("/api/review", cookie=self.ada)["items"] if i["what"] == "proposal"]
+        detail = self.ok(f"/api/review/{proposal['id']}", cookie=self.ada)
+        [item] = detail["items"]
+        self.assertEqual((item["kind"], item["field"], item["after"][-1]["what"]), ("persons", "occupation", "smith"))
+
+    def test_the_name_of_somebody_private_in_an_occupation_is_told(self):
+        self.start_from_what_was_sent()
+        self.app_call(f"/api/persons/{CLARA}", {"occupations": [{"what": "carter", "place": f"for {MARKER}last{PRIVATE} {MARKER}first{PRIVATE}"}, {"what": "baker"}]}, "PATCH")
+        [row] = self.find(self.look(), "persons", "mine", self.stable("persons", CLARA))
+        self.assertEqual([(c["field"], c["names_private"]) for c in row["changes"]], [("occupation", True)])
 
 
 class TakingSome(HomeCase):
@@ -471,6 +543,66 @@ class Sending(HomeCase):
         self.call("/api/upload/take", "POST", {"submit": False}, project=None)
         [there] = [e for e in self.ok("/api/events") if e["title"] == "Sledging"]
         self.assertEqual(len(self.ok(f"/api/timeline/{there['id']}")["photos"]), 1)
+
+
+class KeptHome(HomeCase):
+    """`test_sync_marks_what_stays_home` of the share profiles spec."""
+
+    def test_sync_marks_what_stays_home(self):
+        self.start_from_what_was_sent()
+        folder = self.project / "imported"
+        folder.mkdir(exist_ok=True)
+        for number, name in ((1, "kept.jpg"), (2, "goes.jpg")):
+            (folder / name).write_bytes(picture(80 + number))
+            self.addCleanup((folder / name).unlink)
+            self.here("INSERT INTO images (stable_id, path, mtime, scan_status) VALUES (?, ?, 1, 'done')",
+                      f"33333333-0000-4000-8000-00000000000{number}", str(folder / name))
+        kept, goes = (self.here("SELECT id FROM images WHERE path = ?", str(folder / n))[0][0] for n in ("kept.jpg", "goes.jpg"))
+        fair = self.here("SELECT id FROM events WHERE title = 'Village fair'")[0][0]
+        skating = self.app_call("/api/events", {"title": "Skating", "date": "1932-01", "person_id": CLARA})["id"]
+        secret = self.app_call("/api/events", {"title": "KEPTHOME", "date": "1932-02", "person_id": CLARA})["id"]
+        for event in (skating, fair):
+            for photo in (kept, goes):
+                self.app_call(f"/api/events/{event}/images", {"image_id": photo})
+        profile = self.app_call("/api/share-profiles", {"name": "Hub", "rules": {"include": [{"rule": "everyone"}], "ask": None},
+                                                        "options": {"living_policy": "include"}})["id"]
+        self.app_call(f"/api/share-profiles/{profile}/decide", {"kind": "images", "ids": [kept], "answer": "never"})
+        self.app_call(f"/api/share-profiles/{profile}/decide", {"kind": "images", "ids": [goes], "answer": "always"})
+        self.app_call(f"/api/share-profiles/{profile}/decide", {"kind": "events", "ids": [secret], "answer": "never"})
+        branch = self.look()["branch_id"]
+        self.here("INSERT INTO hub_publications (branch_id, profile_id, digest, published_at, counts_json, items_json) "
+                  "VALUES (?, ?, 'x', '2026-01-01', '{}', '{}')", branch, profile)
+        # A freshly merge-imported copy has neither stable_id nor content_hash when compare starts.
+        (folder / "kept-copy.jpg").write_bytes(picture(81))
+        self.addCleanup((folder / "kept-copy.jpg").unlink)
+        self.here("INSERT INTO images (path, mtime, scan_status) VALUES (?, 3, 'done')", str(folder / "kept-copy.jpg"))
+        [(copy,)] = self.here("SELECT id FROM images WHERE path = ?", str(folder / "kept-copy.jpg"))
+        for event in (skating, fair):
+            self.app_call(f"/api/events/{event}/images", {"image_id": copy})
+
+        seen = self.look()
+        self.assertEqual((seen["kept_by"], seen["kept_lost"]), ("Hub", False))
+        marked = {(k, r["here_id"]) for k in KINDS for r in seen["records"][k] if r.get("kept_home")}
+        self.assertLessEqual({("images", kept), ("images", copy), ("events", secret)}, marked)
+        self.assertFalse({("images", goes), ("events", skating)} & marked)
+        [new] = [r for r in self.find(seen, "events", "only_here") if r["here_id"] == skating]
+        self.assertEqual(new["photos_along"], [goes])
+        [known] = [r for r in self.find(seen, "events", "mine") if r["here_id"] == fair]
+        self.assertEqual([c["here_ids"] for c in known["changes"]], [[goes]])
+        Between.said.clear()
+        self.assertEqual(self.settle(seen, send={"events": [new["id"]]}, send_fields={"events": {known["id"]: ["photos_here"]}})["open"], 0)
+        said = b"".join(map(opened, Between.said))
+        self.assertIn(b"33333333-0000-4000-8000-000000000002", said)
+        self.assertNotIn(b"33333333-0000-4000-8000-000000000001", said)
+        self.assertNotIn(b"KEPTHOME", said)
+
+        with self.subTest("the profile is gone"):
+            self.app_call(f"/api/share-profiles/{profile}", None, "DELETE", raw=True)
+            self.call("/api/upload", "DELETE", cookie=self.edda)
+            seen = self.look()
+            self.assertTrue(seen["kept_lost"])
+            [new] = [r for r in self.find(seen, "events", "only_here") if r["here_id"] == skating]
+            self.assertNotIn("photos_along", new)
 
 
 class Deleting(HomeCase):

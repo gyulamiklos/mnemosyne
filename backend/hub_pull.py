@@ -17,13 +17,13 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from hub import package_format as fmt
-from . import export_utils, gedcom_import, hub_home, merge_import, pull_compare
+from . import export_utils, gedcom_import, hub_home, merge_import, photo_date, positions, pull_compare
 from .hub_client import Branch, HubError, Live
 from .hub_sync import Job, building
-from .pull_compare import KINDS, Version
+from .pull_compare import KINDS, PHOTO_DATES, Version
 
 PULL_DIR = "hub-pulls"
 RESERVE_BYTES = 512 * 2**20
@@ -109,6 +109,7 @@ def local_rows(conn: sqlite3.Connection) -> dict[str, list[dict]]:
     rows = {t: [dict(r) for r in conn.execute(f"SELECT * FROM {t}")] for t in (
         "persons", "relations", "documents", "document_persons", "events", "event_persons",
         "event_images", "document_images", "person_notes", "sources", "images")}
+    positions.told_by(conn, rows["persons"])
     rows["clusters"] = [dict(r) for r in conn.execute(
         "SELECT id, person_id FROM clusters WHERE label != -1 AND person_id IS NOT NULL")]
     rows["faces"] = [dict(r) for r in conn.execute(
@@ -144,9 +145,11 @@ def _links(conn: sqlite3.Connection, branch_id: str) -> dict[str, dict[str, str]
 
 # ── pull ──────────────────────────────────────────────────────────────────────
 
-def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: str, progress) -> dict:
+def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: str, progress,
+         kept: "hub_home.KeptHome | Callable[[], hub_home.KeptHome] | None" = None) -> dict:
     """Download and compare. Changes nothing but missing content hashes; returns what the
-    screen shows. The live tree is compared in both directions, and with nothing private."""
+    screen shows. The live tree is compared in both directions, and with nothing private;
+    `kept` is what the user keeps at home besides."""
     global waiting
     waiting = None
     folder, manifest = _download(project_dir, branch, branch_id, progress)
@@ -167,6 +170,8 @@ def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: s
 
     if isinstance(branch, Live):
         here.side = hub_home.read_side(project_dir)
+        resolved = kept() if callable(kept) else kept
+        here.side.kept = resolved or here.side.kept
         rows, local = here.side.rows, here.side.local
     else:
         local = pull_compare.describe(rows, body_reader(project_dir / "documents"))
@@ -214,7 +219,10 @@ def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: s
     here.rows = {k: {r["id"]: r for r in found[k]} for k in KINDS}
     waiting = here
     shown = _shown(here, incoming, local, found, last)
-    return shown | {"home": True, "private": private} if here.side else shown
+    if not here.side:
+        return shown
+    return shown | {"home": True, "private": private, "kept_by": here.side.kept.profile, "kept_lost": here.side.kept.lost,
+                    "kept_names": len(here.side.kept.names & local["persons"].keys())}
 
 
 def _previews(data: dict, rows: dict, persons: dict[str, str]) -> dict[str, dict]:
@@ -249,7 +257,7 @@ def _shown(here: Pull, incoming: Version, local: Version, found: dict, last) -> 
                 record.get("person"), record.get("person_a"), record.get("person_b")) if p]
             shown = {"id": row["id"], "status": row["status"], "people": people,
                      "label": _plain(record.get("title")) or record.get("filename") or "", "type": record.get("type"),
-                     "date": record.get("date") or record.get("marriage_year") or record.get("exif_date"),
+                     "date": record.get("date") or record.get("marriage_year") or photo_date.text({f: record.get(f) for f in PHOTO_DATES}),
                      "changes": [{**c, **{k: _plain(c[k]) for k in ("base", "mine", "theirs")}}
                                  for c in row["changes"]]} | {k: row[k] for k in hub_home.SHOWN if k in row}
             for a in shown.get("along", ()):
@@ -275,6 +283,7 @@ def _shown(here: Pull, incoming: Version, local: Version, found: dict, last) -> 
             names[sid] = {k: p.get(k) for k in ("name", "title", "last_name", "first_name", "middle_name",
                                                 "birth_date", "birth_place", "death_date", "occupation",
                                                 "is_placeholder")}
+            names[sid]["occupation"] = positions.main(names[sid]["occupation"])
     return {"token": here.token, "branch_id": here.manifest["branch_id"], "title": here.manifest["title"],
             "published_at": here.manifest["published_at"], "first": last is None,
             "last_pulled_at": last and last["pulled_at"], "names": names, "family": sorted(f for f in family if f[1] and f[2]),

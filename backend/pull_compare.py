@@ -34,6 +34,8 @@ FIELDS: dict[str, tuple[str, ...]] = {
     "sources": ("title", "source_type", "author", "year", "publisher", "location", "url", "description"),
 }
 KINDS = tuple(FIELDS)
+# Of a photo, compared only with the hub's live tree, `hub_home.py`: what the file says and what was written by hand.
+PHOTO_DATES = ("exif_date", "given_date")
 # Compared as sets, and only what was added over there is offered: a name taken off a photo
 # there is no reason to take it off here.
 SET_FIELD = "people"
@@ -106,7 +108,7 @@ def describe(rows: dict[str, list[dict]], body: Callable[[dict], str | None]) ->
                 record["photos"] = sorted(photos.get(row["id"], ()))
             if kind == "images":
                 record["hashes"] = [h for h in (row.get("original_hash"), row.get("content_hash")) if h]
-                record["exif_date"] = row.get("exif_date")
+                record |= {f: row.get(f) for f in PHOTO_DATES}
             for f in _TEXTS & record.keys():
                 if record[f]:
                     record[f] = remap_mentions(record[f], person.get, document.get)

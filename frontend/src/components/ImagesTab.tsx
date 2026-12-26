@@ -2,11 +2,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, downloadViaBrowser } from '../api'
 import type { Cluster, ImageItem, ImagePerson, PersonEvent, PersonFull } from '../types'
-import { EventEditor, EventIcon, EVENT_TYPE_OPTIONS, formatEventDate } from './EventTimeline'
-import { useT, useDateLocale, useSettings, displayPersonName } from '../SettingsContext'
+import { EVENT_TYPE_OPTIONS } from '../eventTypes'
+import { EventEditor } from './EventEditor'
+import { EventIcon, formatEventDate } from './EventTimeline'
+import { useT, useDateLocale, useSettings, displayPersonName, formatPartialDate } from '../SettingsContext'
 import { useNameOf } from './PersonSelect'
 import { useAbilities, useArrangement } from '../abilities'
 import { ImagePreviewModal } from './ImagePreviewModal'
+import { PhotoDatesDialog } from './PhotoDate'
+import { photoTime } from '../photoDate'
 import { plainMentions } from '../markdown'
 import { unitedLines } from '../familyLines'
 import { LineBand, LineLetters, useLines } from '../lineMarks'
@@ -22,11 +26,6 @@ const STATUS_KEY: Record<string, string> = {
   no_face: 'images.statusNoFace',
   error:   'images.statusError',
   pending: 'images.statusPending',
-}
-
-function fmtExifDate(iso: string, locale: string) {
-  const d = new Date(iso)
-  return d.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
 function parseMeta(metaJson: string | null): { width?: number; height?: number; make?: string; model?: string } {
@@ -62,6 +61,7 @@ export default function ImagesTab({
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [bulkDeleting, setBulkDeleting] = useState(false)
+  const [dating, setDating] = useState(false)
   const [bulkPrivacying, setBulkPrivacying] = useState(false)
   const [previewIdx, setPreviewIdx] = useState<number | null>(null)
   const [includePersonIds, setIncludePersonIds] = useState<Set<number>>(new Set())
@@ -188,6 +188,37 @@ export default function ImagesTab({
     if (started) {
       await qc.invalidateQueries({ queryKey: ['maintenance-status'] })
       setRechecking(true)
+    }
+  }
+
+  // Photos the face scan has not looked at. The scan may also have been started on the Scan page.
+  const [scanning, setScanning] = useState(false)
+  const [scanError, setScanError] = useState<string | null>(null)
+  const { data: scanStatus } = useQuery({
+    queryKey: ['scan-status'],
+    queryFn: api.scan.status,
+    enabled: can.files && filter === 'pending',
+    refetchInterval: 1_000,
+  })
+  useEffect(() => {
+    if (!scanStatus) return
+    if (scanStatus.running) setScanning(true)
+    else if (scanning) {
+      setScanning(false)
+      invalidate()
+      qc.invalidateQueries({ queryKey: ['stats'] })
+      qc.invalidateQueries({ queryKey: ['scan-pending'] })
+    }
+  }, [scanning, scanStatus]) // eslint-disable-line
+
+  async function scanPending() {
+    setScanError(null)
+    try {
+      await api.scan.startPending()
+      await qc.invalidateQueries({ queryKey: ['scan-status'] })
+      setScanning(true)
+    } catch (e) {
+      setScanError(String((e as Error).message))
     }
   }
 
@@ -358,7 +389,7 @@ export default function ImagesTab({
     const { width, height } = parseMeta(img.meta_json)
     return {
       id: img.id, img, ratio: width && height ? width / height : undefined,
-      label: [img.exif_date && fmtExifDate(img.exif_date, dateLocale), can.files && img.filename].filter(Boolean).join(', ') || t('images.noDate'),
+      label: [img.date && formatPartialDate(img.date, dateLocale, 'short'), can.files && img.filename].filter(Boolean).join(', ') || t('images.noDate'),
       stand: img.missing || img.unavailable ? <MissingThumb unavailable={img.unavailable} /> : undefined,
     }
   }), [data, dateLocale, can.files]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -561,10 +592,23 @@ export default function ImagesTab({
         </div>
       )}
 
+      {filter === 'pending' && (scanning || !!counts?.pending) && (
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3 rounded-xl bg-sheet border border-line text-sm text-ink">
+          <div className="flex-1 min-w-52">
+            <p>{t('images.pendingHint')}</p>
+            {!scanning && !!scanStatus?.not_found && <p className="mt-1 text-soft">{t('images.pendingNotFound', { n: scanStatus.not_found.toLocaleString() })}</p>}
+            {scanError && <p role="alert" className="mt-1 text-red-400">{scanError}</p>}
+          </div>
+          <Button size="md" variant="primary" icon="faces" onClick={scanPending} busy={scanning}>
+            {scanning ? t('images.pendingScanning', { n: scanStatus?.processed ?? 0, total: scanStatus?.total ?? 0 }) : t('images.pendingScan')}
+          </Button>
+        </div>
+      )}
+
       {/* Content */}
       {isLoading ? <SkeletonList label={t('images.loading')} shape={viewMode === 'grid' ? 'photos' : 'rows'} count={12} />
       : pageItems.length === 0 ? (
-        <EmptyState icon="photo" title={search.trim() ? t('images.noMatchSearch', { q: search }) : t('images.noMatchFilter')} />
+        <EmptyState icon="photo" title={search.trim() ? t('images.noMatchSearch', { q: search }) : t(filter === 'pending' && counts?.pending === 0 && !activePersonFilters ? 'images.pendingNone' : 'images.noMatchFilter')} />
       ) : viewMode === 'list' ? (
         <div className="bg-sheet border border-line rounded-xl overflow-hidden">
           {/* List header */}
@@ -602,12 +646,12 @@ export default function ImagesTab({
           openId={beside && previewIdx !== null ? pageItems[previewIdx]?.id : undefined}
           onOpen={i => dragPreview(() => setPreviewIdx(i))()}
           photoProps={p => ({ onMouseDown: handleDragMouseDown(p.id), onMouseEnter: () => handleDragMouseEnter(p.id) })}
-          caption={look === 'album' ? p => p.img.exif_date && fmtExifDate(p.img.exif_date, dateLocale) : lines ? p => {
+          caption={look === 'album' ? p => p.img.date && formatPartialDate(p.img.date, dateLocale, 'short') : lines ? p => {
             const shown = unitedLines(lines.of, p.img.person_ids)
             return <>
               <LineBand lines={shown} />
               <span className="mt-1 flex items-baseline justify-between gap-2 text-xs text-soft">
-                <span className="truncate">{p.img.exif_date ? fmtExifDate(p.img.exif_date, dateLocale) : t('images.noDate')}</span>
+                <span className="truncate">{p.img.date ? formatPartialDate(p.img.date, dateLocale, 'short') : t('images.noDate')}</span>
                 <LineLetters lines={shown} className="shrink-0" />
               </span>
             </>
@@ -647,12 +691,14 @@ export default function ImagesTab({
         return (
         <SelectionBar count={t('images.selected', { n: selected.size })}>
           <Button icon="calendar" onClick={() => setShowAttachModal(true)} disabled={bulkDeleting || exportingSelected}>{t('images.addToEvent')}</Button>
+          <Button icon="edit" onClick={() => setDating(true)} disabled={bulkDeleting || exportingSelected}>{t('photoDate.set')}</Button>
           {can.transfer && <Button variant="primary" icon="download" onClick={exportSelected} busy={exportingSelected} disabled={bulkDeleting}>
             {exportingSelected ? t('images.buildingZip') : t('images.exportN', { n: selected.size })}
           </Button>}
           {can.privacy && <Button icon={allPrivate ? 'lock-open' : 'lock'} onClick={() => markSelectedPrivate(!allPrivate)} busy={bulkPrivacying} disabled={bulkDeleting || exportingSelected}>
             {bulkPrivacying ? t('images.saving') : allPrivate ? t('images.makePublic') : t('images.makePrivate')}
           </Button>}
+          {can.share && <can.share kind="images" ids={[...selected]} />}
           <Button variant="danger" icon="trash" onClick={deleteSelected} busy={bulkDeleting} disabled={exportingSelected || bulkPrivacying}>
             {bulkDeleting ? t('images.deleting') : t('images.deleteN', { n: selected.size })}
           </Button>
@@ -660,6 +706,8 @@ export default function ImagesTab({
         </SelectionBar>
         )
       })()}
+
+      {dating && <PhotoDatesDialog ids={[...selected]} onClose={() => setDating(false)} onDone={() => { setDating(false); setSelected(new Set()) }} />}
 
       {showAttachModal && (
         <AttachToEventModal
@@ -816,9 +864,9 @@ function ImageRow({
         <p className="text-xs text-zinc-600 truncate" title={img.folder}>
           {img.folder}
         </p>
-        {img.exif_date && (
+        {img.date && (
           <p className="text-xs text-zinc-500 tabular-nums">
-            {new Date(img.exif_date).toLocaleString(dateLocale)}
+            {[formatPartialDate(img.date, dateLocale, 'short'), photoTime(img.date, dateLocale)].filter(Boolean).join(' ')}
           </p>
         )}
         {img.error_msg && (
@@ -1003,10 +1051,13 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
   }
 
   function handleCreated(ev: PersonEvent) {
+    // The photos were in the editor, and so were the people on them.
     setShowCreate(false)
-    setSearch('')
     setSelectedEventId(ev.id)
+    setAttachedCount(ev.images.length)
     refetchEvents()
+    setStep('success')
+    setTimeout(onDone, 1400)
   }
 
   const footer = step === 'persons' ? (
@@ -1016,7 +1067,7 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
         {attaching ? t('images.adding') : includedPersonIds.size > 0 ? t('images.addParticipants', { n: includedPersonIds.size }) : t('images.confirmNone')}
       </Button>
     </>
-  ) : step === 'select' && !showCreate ? (
+  ) : step === 'select' ? (
     <>
       <Button size="md" onClick={onClose}>{t('common.cancel')}</Button>
       <Button size="md" variant="primary" onClick={handleAttach} busy={attaching} disabled={!selectedEventId}>
@@ -1024,6 +1075,10 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
       </Button>
     </>
   ) : undefined
+
+  if (showCreate) return (
+    <EventEditor event={null} prefill={{ title: search.trim(), photos: imageIds }} onSaved={handleCreated} onClose={() => setShowCreate(false)} />
+  )
 
   return (
     <Dialog title={step === 'persons' ? t('images.whoElse') : t('images.addToEvent')} onClose={onClose} footer={footer} padded={false}
@@ -1126,18 +1181,6 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
 
         {/* ── Select event ── */}
         {step === 'select' && (
-          showCreate ? (
-            <div className="px-5 pb-4">
-              <p className="text-xs text-zinc-500 mb-2">{t('images.createSelectEvent')}</p>
-              <EventEditor
-                event={null}
-                prefill={search.trim() ? { title: search.trim() } : undefined}
-                persons={[]}
-                onSaved={handleCreated}
-                onCancel={() => setShowCreate(false)}
-              />
-            </div>
-          ) : (
             <>
               <div className="sticky top-0 z-10 px-5 pt-1 pb-3 bg-sheet">
                 <div className="flex gap-2">
@@ -1189,7 +1232,6 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
               </div>
 
             </>
-          )
         )}
     </Dialog>
   )

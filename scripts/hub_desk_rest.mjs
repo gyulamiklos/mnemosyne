@@ -31,7 +31,7 @@ async function clickPhoto(h, x, y) {
 }
 async function pick(h, name) { await h.type('.picker-scrim input', name); await h.tap('.picker-scrim .overflow-y-auto button'); await h.gone('.picker-scrim') }
 /** Whatever would change the tree, on whatever is drawn now. */
-const CONTROLS = /^(Szerkesztés|Esemény szerkesztése|Dokumentum szerkesztése|Új|Új esemény|Fotók hozzáadása|Törlés|Eltávolítás.*|Kijelölés|Az összes kijelölése|Típusok.*|Használat forrásként|Priváttá.*|\+ .*|Megjelölök valakit|Írok róla|A fénykép napja|Ez valaki más|A név levétele|A jelölés törlése|Beolvasás.*|Exportálás.*|ZIP.*)$/
+const CONTROLS = /^(Szerkesztés|Esemény szerkesztése|Dokumentum szerkesztése|Új|Új esemény|Fotók hozzáadása|Törlés|Eltávolítás.*|Kijelölés|Az összes kijelölése|Típusok.*|Használat forrásként|Priváttá.*|\+ .*|Megjelölök valakit|Írok róla|Dátum módosítása|Ez valaki más|A név levétele|A jelölés törlése|Beolvasás.*|Exportálás.*|ZIP.*)$/
 const controls = h => h.run(`[...document.querySelectorAll(':is(button, a, input[type=checkbox])')].filter(e => e.getClientRects().length && !e.closest('[inert]')).flatMap(e => [(e.getAttribute('aria-label') ?? e.closest('label')?.textContent ?? e.textContent).trim(), e.title]).filter(Boolean)`).then(all => [...new Set(all.filter(w => CONTROLS.test(w)))])
 
 let handed          // what the editor has sent, for the administrator
@@ -62,8 +62,7 @@ async function editor(sample) {
   await h.tap({ in: SAID, text: 'Ki ez?' }); await h.sees('.picker-scrim'); await pick(h, one.name); await h.gone({ in: SAID, text: 'Ki ez?' })
 
   steps.editor = 'when it was'
-  await h.tap({ in: SAID, text: 'A fénykép napja' })
-  await h.run(`(() => { const i = document.querySelector('${SAID} input[type=date]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '1963-07-14'); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await h.tap(`${SAID} [aria-label="Dátum módosítása"]`); await h.type(`${SAID} form input`, '1963-07-14')
   await h.tap({ in: SAID, text: 'Mentés' }); await says(h, SAID, '1963. július 14')
   check(!(await h.run(`document.querySelector('${SAID}').textContent`)).includes('0:00'), 'midnight is shown as the time')
 
@@ -75,8 +74,9 @@ async function editor(sample) {
 
   steps.editor = 'an event with the photo'
   await h.tap('#rail a[href="#/events"]'); await h.sees({ in: '.desk', text: 'Új esemény' }); await h.see('events', { shot: false }); await h.tap({ in: '.desk', text: 'Új esemény' })
-  await h.type('main input[placeholder="Cím (opcionális)"]', 'Kirándulás a tóhoz'); await h.type('main input[placeholder="Év"]', '1963'); await h.tap({ in: 'main', text: 'Mentés' })
-  await h.tap({ in: 'main', text: 'Fotó hozzáadása' }); await h.tap(`body > .fixed .grid button:has(img[src*="/images/${photo}/"])`); await h.tap({ in: 'body > .fixed', text: 'Fotó hozzáadása' }); await h.gone('body > .fixed')
+  await h.type('[role=dialog] input[data-autofocus]', 'Kirándulás a tóhoz'); await h.type('[role=dialog] input[placeholder="Év"]', '1963')
+  await h.tap({ in: '[role=dialog]', text: 'Fotók hozzáadása' }); await h.tap(`[role=dialog] button[aria-pressed]:has(img[src*="/images/${photo}/"])`); await h.tap({ in: '[role=dialog]', text: '1 hozzáadása' }); await h.see('event-editor')
+  await h.tap({ in: '[role=dialog]', text: 'Mentés' }); await h.gone('[role=dialog]')
   await h.until('the photo is not at the event', `!!document.querySelector('main img[src*="/images/${photo}/"]')`)
   const event = (await ask(h, '/events')).find(e => e.title === 'Kirándulás a tóhoz'); check(event?.images.length === 1 && event.year === 1963, `the event came as ${JSON.stringify(event)}`)
   await h.go('#/events'); await h.go(`#/event/${event.id}`); await says(h, 'main', 'Fotók (1)'); await h.see('event')
@@ -125,7 +125,7 @@ async function editor(sample) {
   check(now.faces.filter(f => f.person).length === 2 && now.photo.date.startsWith('1963-07-14') && now.events[0].title === 'Kirándulás a tóhoz' && now.texts[0].title === 'A nyári kirándulás', `the photo arrived as ${JSON.stringify(now)}`)
   check((await ask(a, '/documents')).some(d => d.title === 'A vonatjegy' && d.description), 'the document did not arrive')
   steps.editor = 'the administrator changes what is live'
-  await a.go('#/photos'); await a.tap('.photo-grid button'); await a.tap({ in: SAID, text: 'A fénykép napja' }); await a.escape(); await a.sees(VIEWER); await a.sees({ in: SAID, text: 'Megjelölök valakit' })
+  await a.go('#/photos'); await a.tap('.photo-grid button'); await a.tap(`${SAID} [aria-label="Dátum módosítása"]`); await a.escape(); await a.sees(VIEWER); await a.sees({ in: SAID, text: 'Megjelölök valakit' })
   await a.tap(`${SAID} [data-row] [aria-label="A név levétele"]:enabled`); await a.tap(`${SAID} [data-row] [aria-label="A jelölés törlése"]:enabled`)
   await a.until('the mark stays', `document.querySelectorAll('${SAID} [data-row]').length === 1`)
   checkCalls(a, 'administrator', fail)

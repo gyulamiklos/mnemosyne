@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import threading
 import zipfile
+from contextlib import closing
 from pathlib import Path
 from typing import Iterator
 
@@ -107,7 +108,9 @@ class _Outbox(io.RawIOBase):
 def archive(folder: Path, version: sqlite3.Row) -> Iterator[bytes]:
     """The package as a ZIP, a piece at a time. If a new publication removes the folder
     meanwhile, the answer breaks off and the app asks again."""
-    manifest = {"format": fmt.FORMAT, "branch_id": version["branch_id"], "title": version["title"],
+    with closing(sqlite3.connect(f"{(folder / fmt.DATABASE).resolve().as_uri()}?mode=ro&immutable=1", uri=True)) as conn:
+        number = fmt.stored_format(conn)
+    manifest = {"format": number, "branch_id": version["branch_id"], "title": version["title"],
                 "counts": json.loads(version["counts"]), "digest": version["digest"],
                 "published_at": version["published_at"]}
     out = _Outbox()
@@ -165,6 +168,20 @@ def roll_back(conn: sqlite3.Connection, data_dir: Path, branch_id: str) -> bool:
     return bool(changed)
 
 
+def forget(conn: sqlite3.Connection, data_dir: Path, branch_id: str) -> None:
+    """Both versions of a branch go, with their files."""
+    with _switching:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("UPDATE branches SET package_id = NULL, previous_package_id = NULL WHERE id = ?", (branch_id,))
+            _forget_unused(conn)
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        remove_unused_folders(conn, data_dir, branch_id)
+
+
 def _forget_unused(conn: sqlite3.Connection) -> None:
     conn.execute("""DELETE FROM packages WHERE id NOT IN (
         SELECT package_id FROM branches WHERE package_id IS NOT NULL
@@ -180,8 +197,11 @@ def remove_unused_folders(conn: sqlite3.Connection, data_dir: Path, branch_id: s
 
 
 def tidy(conn: sqlite3.Connection, data_dir: Path) -> None:
-    """At start: what an interrupted upload or switch left behind."""
+    """At start: what an interrupted upload or switch left behind, and what an earlier version kept
+    of the package the hub's own tree was made from."""
     shutil.rmtree(data_dir / "packages" / "incoming", ignore_errors=True)
+    for (branch_id,) in conn.execute("SELECT branch_id FROM live_tree").fetchall():
+        forget(conn, data_dir, branch_id)
     for (branch_id,) in conn.execute("SELECT id FROM branches").fetchall():
         remove_unused_folders(conn, data_dir, branch_id)
 

@@ -1,12 +1,12 @@
-/** What somebody's own desktop app has sent: the questions only they can answer, then into the draft and on to the review. Below it the key their app comes with. */
+/** What somebody's own desktop app has sent: the questions only they can answer, then into the draft and on to the review. Below it the key their app comes with, and on a hub without a tree the way to the first one. */
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useT } from '../SettingsContext'
-import { Button, EmptyState, Field, Icon, Input, Segmented } from '../ui'
+import { Button, Field, Icon, Input, Segmented } from '../ui'
 import { api, ApiError } from './api'
-import { Foot, Head, Part } from './bits'
+import { Column, Foot, Head } from './bits'
 import { useWords } from './change'
-import { newAnswers, useAppKey, useDoing, useNewUpload, useUpload } from './data'
+import { newAnswers, useAppKey, useDoing, useHasTree, useNewUpload, useUpload } from './data'
 import { isDate, readDate } from './dates'
 import { useDay } from './Members'
 import { PersonRow, Portrait, shortName, useAgo, useNameOf } from './people'
@@ -21,15 +21,13 @@ type Given = string | Record<string, string>
 
 export function Settle() {
   const t = useT(), found = useUpload(true), upload = found.data
-  if (upload === undefined) return <><Head title={t('hub.nav.sync')} /><div className="px-4 wide:px-6">{found.error ? <Problem error={found.error} retry={() => found.refetch()} /> : <LoadingRows />}</div></>
+  if (!useHasTree()) return <><Head title={t('hub.nav.sync')} /><Column className="pb-10"><FirstTree /></Column></>
+  if (upload === undefined) return <><Head title={t('hub.nav.sync')} /><Column>{found.error ? <Problem error={found.error} retry={() => found.refetch()} /> : <LoadingRows />}</Column></>
   if (upload) return <Questions upload={upload} />
   return (
     <>
       <Head title={t('hub.nav.sync')} />
-      <div className="px-4 pb-10 wide:w-full wide:max-w-4xl wide:px-6">
-        <EmptyState icon="merge" title={t('hub.appKey.none')} hint={t('hub.appKey.noneHint')} />
-        <div className="mt-6"><OwnKey /></div>
-      </div>
+      <Column className="pb-10 wide:pt-4"><Connection /></Column>
     </>
   )
 }
@@ -63,8 +61,8 @@ function Questions({ upload }: { upload: Upload }) {
   return (
     <>
       <Head title={t('hub.settle.title')} />
-      <div className="px-4 pb-8 wide:w-full wide:max-w-4xl wide:px-6">
-        <div className="mb-6 max-w-[62ch] text-soft">
+      <Column className="pb-8 wide:pt-4">
+        <div className="mb-6 text-soft">
           <p className="[overflow-wrap:anywhere]">{t(questions.length || taken ? 'hub.settle.about' : 'hub.settle.nothing', { people: upload.people, photos: upload.photos, certain: upload.certain })}</p>
           {taken > 0 && <p className="mt-2">{t('hub.settle.keeps')}</p>}
         </div>
@@ -72,14 +70,14 @@ function Questions({ upload }: { upload: Upload }) {
           {questions.map(q => <Question key={q.id} question={q} project={upload.project} busy={sending === q.id} wait={sending != null} wrong={wrong?.id === q.id ? wrong.text : null} answer={given => answer(q, given)} />)}
         </div>
         <Button size="md" variant="quiet" icon="trash" className="mt-6 -ml-3.5" onClick={() => openOver('settling', 'drop')}>{t('hub.settle.drop')}</Button>
-        <div className="mt-8"><OwnKey /></div>
-      </div>
-      <Foot className="buttons items-center">
+        <div className="mt-8"><Connection /></div>
+      </Column>
+      <Foot><div className="buttons mx-auto w-full max-w-2xl items-center wide:px-6">
         <span className="min-w-0 flex-1 basis-32 text-soft tabular-nums" aria-live="polite">{open ? counted(t, 'hub.settle.left', open) : questions.length ? t('hub.settle.ready') : ''}</span>
         <Button size="md" variant="primary" disabled={open > 0 || sending != null} busy={busy} onClick={taken ? () => openOver('settling', 'send') : close}>
           {t(!taken && !open ? 'hub.settle.finish' : upload.at_once ? 'hub.settle.atOnceGo' : 'hub.draft.submit')}
         </Button>
-      </Foot>
+      </div></Foot>
     </>
   )
 }
@@ -280,47 +278,111 @@ export function SettlingSheet({ what, onClose }: { what: string; onClose: () => 
   )
 }
 
-/** The code is shown once, because the hub keeps only the fingerprint of the key in it. It has the address this page was opened at. */
-function OwnKey() {
-  const t = useT(), day = useDay(), ago = useAgo(), key = useAppKey(), { busy, run } = useDoing(), wrongWords = useWrong()
-  const [made, setMade] = useState<{ key: string; code: string } | null>(null), [copied, setCopied] = useState(false), [wrong, setWrong] = useState<string | null>(null)
-  const there = key.data?.created_at
+/** The own key, and the code with it while this page is open: the hub keeps only the fingerprint of the key, so it is shown once. */
+function useOwnKey() {
+  const t = useT(), key = useAppKey(), { busy, run } = useDoing(), wrongWords = useWrong()
+  const [made, setMade] = useState<Made | null>(null), [wrong, setWrong] = useState<string | null>(null)
   async function does(what: () => Promise<unknown>, done?: string) {
-    setWrong(null); setCopied(false)
+    setWrong(null)
     const error = await run(what)
     if (error) setWrong(wrongWords(error)); else if (done) say(done)
   }
+  return {
+    key, made, busy, wrong, there: !!key.data?.created_at, used: !!key.data?.used_at,
+    make: () => does(async () => setMade(await api.makeAppKey(t('hub.first.title')))),
+    withdraw: () => does(async () => { await api.withdrawAppKey(); setMade(null) }, t('hub.appKey.withdrawn')),
+  }
+}
+type OwnKey = ReturnType<typeof useOwnKey>
+interface Made { key: string; code: string }
+
+/** It has the address this page was opened at. */
+function Code({ made }: { made: Made }) {
+  const t = useT(), [copied, setCopied] = useState(false)
   async function copy() {
     // Without HTTPS, as at home, there is no clipboard but the old command.
-    try { await navigator.clipboard.writeText(made!.code); setCopied(true) }
+    try { await navigator.clipboard.writeText(made.code); setCopied(true) }
     catch { document.querySelector<HTMLInputElement>('[name="app-code"]')?.select(); setCopied(document.execCommand('copy')) }
   }
   return (
-    <Part title={t('hub.appKey.title')}>
-      <div className="max-w-[62ch]" data-key={there ? '' : undefined}>
-        <p className="text-soft">{t('hub.appKey.about')}</p>
-        {key.error && <Problem error={key.error} retry={() => key.refetch()} />}
-        {made ? (
-          <div className="mt-4 space-y-4 rounded-xl bg-sheet p-4">
-            <p>{t('hub.appKey.how')}</p>
-            <Field label={t('hub.appKey.code')} hint={t('hub.appKey.once')}>{ids => <Input {...ids} name="app-code" readOnly value={made.code} onFocus={e => e.target.select()} />}</Field>
-            <Button size="md" variant="primary" icon={copied ? 'check' : 'copy'} onClick={copy}>{t(copied ? 'hub.invite.copied' : 'hub.appKey.copy')}</Button>
-            <details>
-              <summary className="cursor-pointer py-3 text-soft">{t('hub.appKey.apart')}</summary>
-              <div className="space-y-4 pt-2">
-                <Field label={t('hub.appKey.address')}>{ids => <Input {...ids} readOnly value={location.origin} onFocus={e => e.target.select()} />}</Field>
-                <Field label={t('hub.appKey.key')}>{ids => <Input {...ids} name="app-key" readOnly value={made.key} onFocus={e => e.target.select()} />}</Field>
-              </div>
-            </details>
-          </div>
-        ) : there && <p className="mt-2">{t('hub.appKey.there', { date: day(there) })} {key.data?.used_at ? t('hub.appKey.used', { ago: ago(secondsOf(key.data.used_at)) }) : t('hub.appKey.unused')}</p>}
-        {wrong && <p role="alert" className="mt-3 text-red-300">{wrong}</p>}
-        {key.data && <div className="mt-3 buttons">
-          <Button size="md" busy={busy} onClick={() => does(async () => setMade(await api.makeAppKey()))}>{t(there ? 'hub.appKey.again' : 'hub.appKey.make')}</Button>
-          {there && <Button size="md" variant="quiet" disabled={busy} onClick={() => does(async () => { await api.withdrawAppKey(); setMade(null) }, t('hub.appKey.withdrawn'))}>{t('hub.appKey.withdraw')}</Button>}
-        </div>}
-        {there && <p className="mt-2 text-sm text-soft">{t('hub.appKey.againHint')}</p>}
+    <div className="space-y-4">
+      <Field label={t('hub.appKey.code')} hint={t('hub.appKey.once')}>{ids => <Input {...ids} name="app-code" readOnly value={made.code} onFocus={e => e.target.select()} />}</Field>
+      <Button size="md" variant="primary" icon={copied ? 'check' : 'copy'} onClick={copy}>{t(copied ? 'hub.invite.copied' : 'hub.appKey.copy')}</Button>
+      <details>
+        <summary className="cursor-pointer py-3 text-soft">{t('hub.appKey.apart')}</summary>
+        <div className="space-y-4 pt-2">
+          <Field label={t('hub.appKey.address')}>{ids => <Input {...ids} readOnly value={location.origin} onFocus={e => e.target.select()} />}</Field>
+          <Field label={t('hub.appKey.key')}>{ids => <Input {...ids} name="app-key" readOnly value={made.key} onFocus={e => e.target.select()} />}</Field>
+        </div>
+      </details>
+    </div>
+  )
+}
+
+/** That a new code ends the old one is only said where there is an old one. */
+const Again = ({ own }: { own: OwnKey }) => {
+  const t = useT()
+  return (
+    <div>
+      <div className="buttons">
+        <Button size="md" busy={own.busy} onClick={own.make}>{t('hub.appKey.again')}</Button>
+        <Button size="md" variant="quiet" disabled={own.busy} onClick={own.withdraw}>{t('hub.appKey.withdraw')}</Button>
       </div>
-    </Part>
+      <p className="mt-2 text-sm text-soft">{t('hub.appKey.againHint')}</p>
+    </div>
+  )
+}
+const Trouble = ({ own: { key, wrong } }: { own: OwnKey }) => <>
+  {key.error && !key.data && <Problem error={key.error} retry={() => key.refetch()} />}
+  {wrong && <p role="alert" className="text-red-300">{wrong}</p>}
+</>
+
+/** The connection of one's own app: one sentence and one button, or the code, or since when it is there. */
+function Connection() {
+  const t = useT(), day = useDay(), ago = useAgo(), own = useOwnKey(), { key, made, there, used, busy, make } = own
+  return (
+    <section aria-label={t('hub.appKey.title')} data-key={there ? '' : undefined} className="space-y-4 rounded-xl bg-sheet p-5 wide:p-6">
+      <div>
+        <h2 className="text-heading font-semibold">{t('hub.appKey.title')}</h2>
+        {key.data && <p className="mt-1 text-soft">{made && !used ? t('hub.appKey.how') : !there ? t('hub.appKey.about')
+          : <><span className="block">{t('hub.appKey.there', { date: day(key.data.created_at!) })}</span>{used ? t('hub.appKey.used', { ago: ago(secondsOf(key.data.used_at!)) }) : t('hub.appKey.unused')}</>}</p>}
+      </div>
+      {made && !used && <Code key={made.key} made={made} />}
+      <Trouble own={own} />
+      {key.data && (there ? (!made || used) && <Again own={own} /> : <Button size="md" variant="primary" busy={busy} onClick={make}>{t('hub.appKey.make')}</Button>)}
+    </section>
+  )
+}
+
+/** On a hub without a tree, for an administrator: the one way to the first one, on Home and on Sync. The page goes on by
+ *  itself when the app has used the code, and gives way to the tree when that has come (`useSession`). */
+export function FirstTree() {
+  const t = useT(), own = useOwnKey(), { key, made, there, used, busy, make } = own
+  const now = !there ? 1 : used ? 3 : 2
+  const step = (n: number, inside?: ReactNode) => (
+    <li key={n} data-step={n} data-done={n < now || undefined} aria-current={n === now ? 'step' : undefined} className="flex gap-4 p-5 wide:p-6">
+      <span className={`grid size-8 shrink-0 place-items-center rounded-full font-semibold tabular-nums ${n === now ? 'bg-action text-on-action' : 'bg-raised text-ink'}`}>{n < now ? <><Icon name="check" className="size-5 text-link" /><span className="sr-only">{t('hub.first.done')}</span></> : n}</span>
+      <div className="min-w-0 flex-1 space-y-4">
+        <div className="pt-0.5"><h3 className="font-semibold">{t(`hub.first.step${n}`)}</h3>{n >= now && n > 1 && <p className="mt-1 text-soft">{t(`hub.first.step${n}.how`)}</p>}</div>
+        {inside}
+      </div>
+    </li>
+  )
+  return (
+    <section aria-label={t('hub.first.steps')} className="wide:pt-4">
+      <h2 className="mb-4 text-heading font-semibold">{t('hub.first.steps')}</h2>
+      {!key.data ? key.error ? <Trouble own={own} /> : <LoadingRows /> : (
+        <ol className="divide-y divide-line rounded-xl bg-sheet">
+          {step(1, <>
+            {made && !used && <Code key={made.key} made={made} />}
+            <Trouble own={own} />
+            {!there ? <Button size="md" variant="primary" busy={busy} onClick={make}>{t('hub.appKey.make')}</Button> : (!made || used) && <Again own={own} />}
+          </>)}
+          {step(2)}
+          {step(3)}
+        </ol>
+      )}
+      <p role="status" className="mt-4 text-center text-soft">{key.data && now > 1 && t(now === 2 ? 'hub.first.waitsApp' : 'hub.first.waitsTree')}</p>
+    </section>
   )
 }

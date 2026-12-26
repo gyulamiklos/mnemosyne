@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, IconButton } from '../ui'
 import { useWide } from './frame'
+import { useHasTree } from './data'
 import { goBack, useOverlay } from './route'
 import { useT } from '../SettingsContext'
 
@@ -29,9 +30,12 @@ export function Head({ title, about, up, children }: { title: string; about?: Re
 }
 /** Looks like the field it leads to. */
 export function SearchButton() {
-  const t = useT(), search = useOverlay('search')
-  return <button type="button" onClick={() => search.open()} className="ui-search flex h-control w-[clamp(9rem,17vw,15rem)] shrink-0 items-center gap-2 rounded-lg border border-edge bg-raised px-3 text-sm text-soft hover:text-ink"><Icon name="search" />{t('hub.find')}</button>
+  const t = useT(), search = useOverlay('search'), hasTree = useHasTree()
+  return hasTree && <button type="button" onClick={() => search.open()} className="ui-search flex h-control w-[clamp(9rem,17vw,15rem)] shrink-0 items-center gap-2 rounded-lg border border-edge bg-raised px-3 text-sm text-soft hover:text-ink"><Icon name="search" />{t('hub.find')}</button>
 }
+
+/** One column in the middle of the page, for what is read and answered from top to bottom. */
+export const Column = ({ className = '', children }: { className?: string; children: ReactNode }) => <div className={`mx-auto w-full max-w-2xl px-4 wide:px-6 ${className}`}>{children}</div>
 
 /** On a phone: what is done on this page, above the navigation and under the thumb. */
 export const Foot = ({ className = '', children }: { className?: string; children: ReactNode }) =>

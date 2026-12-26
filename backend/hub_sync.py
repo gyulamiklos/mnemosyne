@@ -18,8 +18,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, Callable
 
-from . import hub_package, share_contents
-from .database import HubPublication, HubSubmission
+from . import hub_package, photo_date, positions, share_contents
+from .database import HubPublication, HubSubmission, ShareProfile
 from .hub_client import Hub, HubError, is_personal
 from .privacy import placeholder_stable_id
 
@@ -98,8 +98,20 @@ collecting = Job("hub-inbox")
 
 # ── publishing ────────────────────────────────────────────────────────────────
 
-_ITEMS = {"people": ("persons", "name"), "photos": ("images", "exif_date"), "documents": ("documents", "title"),
+_ITEMS = {"people": ("persons", "name"), "photos": ("images", photo_date.SQL), "documents": ("documents", "title"),
           "events": ("events", "title"), "notes": ("person_notes", "title")}
+
+
+def _with_label(conn: sqlite3.Connection, table: str, label: str) -> list[sqlite3.Row]:
+    if label == photo_date.SQL:
+        label = photo_date.sql(conn)
+    return conn.execute(f"SELECT {label} AS _label, * FROM {table}").fetchall()
+
+
+def _row_hash(row: sqlite3.Row) -> str:
+    """Of a photo without a date given by hand it is the same whether or not the package has that column."""
+    said = [row[c] for c in row.keys() if c != "_label" and (c != "given_date" or row[c] is not None)]
+    return hashlib.sha256(json.dumps(said, default=str).encode()).hexdigest()[:16]
 
 
 def package_items(package_db: Path) -> dict[str, dict[str, list]]:
@@ -107,9 +119,16 @@ def package_items(package_db: Path) -> dict[str, dict[str, list]]:
     conn = sqlite3.connect(package_db)
     conn.row_factory = sqlite3.Row
     try:
-        return {kind: {r["stable_id"]: [
-            str(r[label] or ""), hashlib.sha256(json.dumps(list(r), default=str).encode()).hexdigest()[:16]]
-            for r in conn.execute(f"SELECT * FROM {table}")} for kind, (table, label) in _ITEMS.items()}
+        items = {kind: {r["stable_id"]: [
+            str(r["_label"] or ""), _row_hash(r)]
+            for r in _with_label(conn, table, label)} for kind, (table, label) in _ITEMS.items()}
+        # The row of a person says the first occupation and school only. Without more it is all there is.
+        numbers = dict(conn.execute("SELECT id, stable_id FROM persons").fetchall())
+        for person, values in positions.read(conn).items():
+            if any(positions.is_list(v) for v in values.values()):
+                item = items["people"][numbers[person]]
+                item[1] = hashlib.sha256(json.dumps([item[1], values]).encode()).hexdigest()[:16]
+        return items
     finally:
         conn.close()
 
@@ -206,9 +225,11 @@ def _nothing_waits(session_factory, hub: Hub, branch_id: str) -> None:
 
 
 def publish(session_factory, source_db: Path, hub: Hub, selection: dict, profile_id: int,
-            reviewed: str, first: bool, progress, proband: int | None = None) -> dict:
+            reviewed: str, first: bool, progress, proband: int | None = None,
+            seen: dict[str, int] | None = None) -> dict:
     """Build the package again and send it, if it is the reviewed one to the last byte. `first`: the
     review said that it becomes the tree of an empty hub. The hub refuses if it has one by now.
+    `seen` is the highest number of each kind now, kept with the profile to tell later what is new.
     `proband` is whom the project has pinned: the hub's tree opens there."""
     progress("connecting", 0, 0)
     branch = hub.call("/branch")
@@ -243,6 +264,8 @@ def publish(session_factory, source_db: Path, hub: Hub, selection: dict, profile
         # Only the last one is ever compared with.
         db.query(HubPublication).filter(
             HubPublication.branch_id == branch["id"], HubPublication.id != row.id).delete()
+        if seen and (profile := db.get(ShareProfile, profile_id)):
+            profile.options_json = json.dumps({**json.loads(profile.options_json or "{}"), "last_sent": seen}, ensure_ascii=False)
         db.commit()
     finally:
         db.close()

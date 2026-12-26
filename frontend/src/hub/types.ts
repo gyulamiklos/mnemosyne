@@ -1,4 +1,6 @@
 /** The answers of hub/home.py, of hub/people.py and of the account endpoints in hub/app.py. */
+import type { Position } from '../types'
+
 export type Role = 'administrator' | 'editor' | 'viewer' | 'newcomer'
 /** How much of the tree somebody sees (hub/sight.py), the least first. */
 export const SIGHTS = ['nothing', 'tree', 'photos', 'everything'] as const
@@ -13,6 +15,8 @@ export interface Me {
   claims_id?: number | null
   /** Of a viewer who came with a family code. `choose`: they need a new one before anything else. */
   password?: 'set' | 'choose'
+  /** False while the hub has no tree; then nothing that needs one is asked for. */
+  tree?: false
 }
 
 export interface NameParts {
@@ -59,6 +63,8 @@ export interface Home {
   lead: { photo: PhotoSize; event: EventLine | null } | null
   days: Day[]
   news: News[]
+  /** Only for an administrator, and only when an update of the server waits for one. */
+  restart_due?: true
 }
 
 /** Somebody in the tree. What is not known is not there; a placeholder has nothing but its number. */
@@ -88,6 +94,7 @@ type FactYear = 'birth_year' | 'christening_year' | 'death_year' | 'burial_year'
 /** The face is at `box` of the photo: left, top, right and bottom. */
 export interface PortraitPhoto extends PhotoSize { box: [number, number, number, number] }
 export type Life = NameParts & { id: number; portrait?: PortraitPhoto | null; /** Instead of the portrait, for whoever does not see the photos. */ face?: number | null } & Partial<Record<Fact, string>> & Partial<Record<FactYear, number>>
+  & { /** Only when one text does not say it all. */ occupations?: Position[]; educations?: Position[] }
 export interface DatedPhoto extends PhotoSize { date: string | null }
 export interface AllPhotos { tree: string; photos: DatedPhoto[] }
 /** `box` in pixels of the photo: left, top, right and bottom. */

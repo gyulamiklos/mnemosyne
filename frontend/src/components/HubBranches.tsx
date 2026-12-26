@@ -11,9 +11,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { displayPersonName, formatPartialDate, useDateLocale, useSettings, useT } from '../SettingsContext'
+import { isPositions, usePositionText } from '../positions'
 import { FamilyContextLines, personLifeSummary, useFamilyContext } from '../familyContext'
 import { docTypeLabel } from '../docTypes'
-import { EVENT_TYPE_OPTIONS } from './EventTimeline'
+import { EVENT_TYPE_OPTIONS } from '../eventTypes'
 import { getFieldLabels, MatchedPersonRow, NewPersonRow, SectionHeader } from './MergeModal'
 import { errorText, failed, FIELD, follow, leftBehind, PRIMARY, QUIET, refusal, stageText, told } from './hubShared'
 import { OpenNetworkQuestion } from './OpenNetworkQuestion'
@@ -29,7 +30,7 @@ const SECTIONS = [
 ] as const
 const HOME_SECTIONS = [
   { status: 'changed', color: 'yellow' }, { status: 'new', color: 'green' }, { status: 'gone', color: 'blue' },
-  { status: 'mine', color: 'yellow' }, { status: 'only_here', color: 'green' }, { status: 'left_out', color: 'blue' },
+  { status: 'mine', color: 'yellow' }, { status: 'only_here', color: 'green' }, { status: 'kept_home', color: 'blue' }, { status: 'left_out', color: 'blue' },
 ] as const
 const PAGE = 50
 const FIELD_LABELS: Record<string, string> = {
@@ -39,7 +40,7 @@ const FIELD_LABELS: Record<string, string> = {
   publisher: 'pull.field.publisher', url: 'pull.field.url',
   marriage_year: 'pull.field.marriageYear', marriage_place: 'pull.field.marriagePlace',
   divorce_year: 'pull.field.divorceYear', divorce_place: 'pull.field.divorcePlace',
-  name: 'pull.field.name', exif_date: 'pull.field.date', photos: 'pull.field.photos', photos_here: 'home.field.photosHere',
+  name: 'pull.field.name', exif_date: 'pull.field.date', given_date: 'pull.field.date', photos: 'pull.field.photos', photos_here: 'home.field.photosHere',
   people_here: 'home.field.peopleHere',
 }
 /** What was added on one side, which leaves the other as it is or joins it. */
@@ -108,6 +109,7 @@ function Review({ seen, busy, onApply, onBack }: {
 }) {
   const t = useT()
   const locale = useDateLocale()
+  const positionText = usePositionText()
   const people = usePeople(seen)
   const labels = getFieldLabels(t)
   const [persons, setPersons] = useState<Record<string, MergeAction>>(() => Object.fromEntries(
@@ -131,7 +133,8 @@ function Review({ seen, busy, onApply, onBack }: {
 
   function value(c: PullChange, v: PullChange['mine']): string {
     if (v == null || v === '') return t('hubTab.nothing')
-    if (Array.isArray(v)) return v.map(people.name).join(', ')
+    if (isPositions(c.field, v)) return positionText.lines(v, '; ')
+    if (Array.isArray(v)) return (v as string[]).map(people.name).join(', ')
     if (c.field === 'doc_type') return docTypeLabel(t, String(v), undefined)
     if (c.field === 'event_type') return t(EVENT_TYPE_OPTIONS.find(o => o.value === v)?.key ?? String(v))
     return c.field.endsWith('date') ? formatPartialDate(String(v).slice(0, 10), locale) : String(v)
@@ -236,6 +239,7 @@ function Review({ seen, busy, onApply, onBack }: {
               { value: 'send', label: t(r.status === 'gone' ? 'home.sendBack' : 'home.send') }]} />
           {r.blocked && <p className="mt-1 text-[11px] text-zinc-500">{t('home.blocked')}</p>}
           {r.status === 'gone' && r.changed_here && <p className="mt-1 text-[11px] text-amber-300">{t('home.changedHere')}</p>}
+          {r.name_only && <p className="mt-1 text-[11px] text-zinc-500">{t('home.nameOnly')}</p>}
           {r.names_private && <p className="mt-1 text-[11px] text-amber-300">{t('home.namesPrivate')}</p>}
         </div>
       )
@@ -256,7 +260,7 @@ function Review({ seen, busy, onApply, onBack }: {
   }
 
   const sections = (seen.home ? HOME_SECTIONS : SECTIONS).map(s => ({
-    ...s, rows: KINDS.flatMap(kind => seen.records[kind].filter(r => r.status === s.status).map(r => ({ kind, r }))),
+    ...s, rows: KINDS.flatMap(kind => seen.records[kind].filter(r => (r.kept_home ? 'kept_home' : r.status) === s.status).map(r => ({ kind, r }))),
   })).filter(s => s.rows.length > 0)
   const offers = sections.some(s => seen.home || s.status !== 'gone' && s.status !== 'left_out')
   const takes = theirs.size + taken.size
@@ -286,11 +290,13 @@ function Review({ seen, busy, onApply, onBack }: {
       <h3 className="text-sm font-semibold text-zinc-100">{seen.title}</h3>
       <p className="text-[11px] text-zinc-500 leading-snug">{t(seen.home ? (offers ? 'home.intro' : 'home.same') : offers ? 'pull.intro' : 'pull.nothingNew')}</p>
       {!!seen.private && <p className="text-[11px] text-zinc-400 leading-snug">{t('home.private', { n: seen.private })}</p>}
+      {!!seen.kept_names && seen.kept_by && <p className="text-[11px] text-zinc-400 leading-snug">{t('home.keptNames', { n: seen.kept_names, name: seen.kept_by })}</p>}
+      {seen.kept_lost && <p className="text-xs text-amber-300 leading-snug">{t('home.keptLost')}</p>}
       {sections.map(({ status, color, rows }) => {
         const limit = limits[status] ?? PAGE
         return (
           <section key={status} className="flex flex-col gap-1.5">
-            <SectionHeader title={`${t(`${seen.home ? 'home' : 'pull'}.status.${status}`)} (${rows.length})`} color={color} open={open[status]}
+            <SectionHeader title={`${status === 'kept_home' && seen.kept_by ? t('home.keptBy', { name: seen.kept_by }) : t(`${seen.home ? 'home' : 'pull'}.status.${status}`)} (${rows.length})`} color={color} open={open[status]}
               onToggle={() => setOpen(old => ({ ...old, [status]: !old[status] }))} />
             {open[status] && (
               <>

@@ -144,7 +144,7 @@ const call = async (address, path, method = 'GET', body) => (await fetch(address
 /** The desktop app of hub_two_apps.py sends its tree with this key: what the app's own page calls. */
 export async function sendFrom(sample, key) {
   const finished = async job => { for (;;) { const state = await call(sample.app, '/api/hub/publish/status'); if (!state.running) { if (state.id !== job || state.error) throw new Error(`the app: ${JSON.stringify(state.error)}`); return state.result } await sleep(50) } }
-  const selection = { rules: { include: [{ rule: 'everyone' }] }, options: { living_policy: 'include' } }
+  const selection = { rules: { include: [{ rule: 'everyone' }], ask: null }, options: { living_policy: 'include' } }
   await call(sample.app, '/api/hub/settings', 'PUT', { url: sample.address, key })
   const profile = await call(sample.app, '/api/share-profiles', 'POST', { name: 'Unokatestvérek', ...selection })
   const seen = (await finished((await call(sample.app, '/api/hub/review', 'POST', selection)).job)).hub

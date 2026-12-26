@@ -20,7 +20,7 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from . import export_utils
+from . import export_utils, positions
 
 
 def _sha256_file(path: Path) -> str | None:
@@ -229,6 +229,7 @@ def _build_gedcom_zip(
     conn.row_factory = sqlite3.Row
     try:
         persons       = conn.execute("SELECT * FROM persons").fetchall()
+        listed        = positions.read(conn)
         relations     = conn.execute("SELECT * FROM relations WHERE COALESCE(is_private,0)=0").fetchall()
         # A GEDCOM attaches documents to an INDI, so one that belongs to nobody
         # has nowhere to go — including its file would put media in the ZIP that
@@ -410,10 +411,16 @@ def _build_gedcom_zip(
             if caus:    lines.append(f"2 CAUS {_safe(caus)}")
         vital("BURI", p['burial_date'],      p['burial_year'],      p['burial_place'])
 
-        if p['occupation']:
-            lines.append(f"1 OCCU {_safe(p['occupation'])}")
-        if p['education']:
-            lines.append(f"1 EDUC {_safe(p['education'])}")
+        for kind, tag in (('occupation', 'OCCU'), ('education', 'EDUC')):
+            for e in positions.entries(listed[pid][kind]):
+                lines.append(f"1 {tag} {_safe(e.get('what', ''))}".rstrip())
+                start, end = (_gedcom_date(e.get(part), None) for part in ('date_from', 'date_to'))
+                if start and start == end:
+                    lines.append(f"2 DATE {start}")
+                elif start or end:
+                    lines.append("2 DATE " + " ".join(f"{word} {d}" for word, d in (("FROM", start), ("TO", end)) if d))
+                if e.get('place'):
+                    lines.append(f"2 PLAC {_safe(e['place'])}")
         if p['religion']:
             lines.append(f"1 RELI {_safe(p['religion'])}")
         if p['nationality']:

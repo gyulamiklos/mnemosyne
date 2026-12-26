@@ -50,7 +50,7 @@ def faces_of(db: Session, people: Iterable[Person]) -> dict[int, int]:
     for face, person in db.execute(
             select(Face.id, Cluster.person_id).join(Cluster, Cluster.id == Face.cluster_id).outerjoin(Image, Image.id == Face.image_id)
             .where(Cluster.person_id.in_([p.id for p in people]), ~Face.dismissed)
-            .order_by(Image.exif_date.desc().nulls_last(), Face.id)):
+            .order_by(Image.date.desc().nulls_last(), Face.id)):
         best.setdefault(person, face)
     return best
 

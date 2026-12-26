@@ -85,6 +85,10 @@ def build(app_dir: Path) -> Path:
             person(pid, f"{MARKER}first{pid}", f"{MARKER}last{pid}", birth, None, sex,
                    nickname=f"{MARKER}nick", birth_place=f"{MARKER}place",
                    occupation=f"{MARKER}work", notes=f"{MARKER} profile note", is_private=True)
+            for number, (kind, what) in enumerate((("occupation", "work"), ("occupation", "work2"), ("education", None))):
+                add(d.PersonPosition(person_id=pid, kind=kind, what=what and f"{MARKER}{what}", sort_order=number,
+                                     place=f"{MARKER}{kind}", date_from="1900", date_to="1905"))
+            s.get(d.Person, pid).education = f"{MARKER}education"
 
         person(1, "Otto", "Sample", 1850, 1920, "M", birth_place="Exampleville")
         person(2, "Hilda", "Sample", 1855, 1930, "F")
@@ -217,10 +221,12 @@ def build(app_dir: Path) -> Path:
             d.NoteCitation(note_id=3, source_id=3, marker=1, detail=f"{MARKER}"))
 
         # ── working state that never travels ──────────────────────────────────
-        add(d.ShareProfile(name=f"{MARKER} profile"), d.ChatThread(id=1, title=f"{MARKER} chat"),
+        add(d.ShareProfile(id=1, name=f"{MARKER} profile"), d.ChatThread(id=1, title=f"{MARKER} chat"),
             d.TranscriptBatch(id=1, name="Scans"),
             d.TranscriptPage(id=1, batch_id=1, document_id=2, filename=f"{MARKER}.jpg", text=f"{MARKER} text"),
             d.TranscriptPage(id=2, batch_id=1, filename="page.jpg", text=f"Seen by {mention}"))
+        add(d.ShareDecision(profile_id=1, kind="images", stable_id=f"{MARKER} photo", answer="never",
+                            batch_label=f"{MARKER} group"))
         s.commit()
     # Startup derives dates from years; a second pass leaves nothing for it to do.
     d.init_db_schema(engine)

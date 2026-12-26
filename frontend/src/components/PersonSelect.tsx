@@ -11,6 +11,7 @@ import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import type { PersonFull, Relation } from '../types'
 import { useSettings, displayPersonName, useT } from '../SettingsContext'
+import { Avatar, SearchField } from '../ui'
 import {
   useFamilyContext, FamilyContextLines, personLifeSummary, personMatches,
 } from '../familyContext'
@@ -43,18 +44,20 @@ export function refreshNames(client: QueryClient) {
 
 // ── PersonRow ─────────────────────────────────────────────────────────────────
 
-function PersonRow({ person, selected, familyMap, onClick }: {
+function PersonRow({ person, selected, familyMap, onClick, roomy }: {
   person: PersonFull
   selected: boolean
   familyMap: ReturnType<typeof useFamilyContext>
   onClick: () => void
+  roomy?: boolean
 }) {
   const { nameOrder } = useSettings()
   const bio = personLifeSummary(person)
   return (
     <button
+      type="button" aria-pressed={selected}
       onClick={onClick}
-      className={`w-full flex items-start gap-2.5 px-3 py-2 text-xs text-left transition-colors ${
+      className={`w-full flex items-start gap-2.5 px-3 ${roomy ? 'py-3 text-sm' : 'py-2 text-xs'} text-left transition-colors ${
         selected ? 'bg-brand-900/40 text-brand-200' : 'text-zinc-300 hover:bg-zinc-800'
       }`}
     >
@@ -67,6 +70,7 @@ function PersonRow({ person, selected, familyMap, onClick }: {
           </svg>
         )}
       </span>
+      {roomy && <Avatar faceId={person.thumbnail_face_id} initials={displayPersonName(person, nameOrder)[0] ?? '?'} size={40} />}
       <span className="flex flex-col min-w-0 flex-1">
         <span className="truncate font-medium">{displayPersonName(person, nameOrder)}</span>
         {bio && (
@@ -85,7 +89,7 @@ function PersonRow({ person, selected, familyMap, onClick }: {
  * `onToggle` fires per click; the caller owns the selected set.
  */
 export function PersonMultiSelect({
-  persons, familyMap, selectedIds, onToggle, maxHeight = 260, limit = 80,
+  persons, familyMap, selectedIds, onToggle, maxHeight = 260, limit = 80, roomy = false,
 }: {
   persons: PersonFull[]
   familyMap: ReturnType<typeof useFamilyContext>
@@ -93,6 +97,8 @@ export function PersonMultiSelect({
   onToggle: (id: number) => void
   maxHeight?: number
   limit?: number
+  /** For a dialog of its own: a face, larger rows, and as much of the list as the dialog has room for. */
+  roomy?: boolean
 }) {
   const t = useT()
   const { nameOrder } = useSettings()
@@ -125,17 +131,17 @@ export function PersonMultiSelect({
           ))}
         </div>
       )}
-      <input
+      {roomy ? <SearchField size="md" autoFocus label={t('docs.searchPersons')} value={search} onChange={setSearch} className="mb-2" /> : <input
         value={search}
         onChange={e => setSearch(e.target.value)}
         placeholder={t('docs.searchPersons')}
         className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 outline-none focus:border-brand-400 mb-1"
-      />
+      />}
       <div className="overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-800/40 divide-y divide-zinc-800/70"
-        style={{ maxHeight }}>
+        style={{ maxHeight: roomy ? 'min(26rem, 50vh)' : maxHeight }}>
         {visible.map(p => (
           <PersonRow key={p.id} person={p} selected={selectedIds.has(p.id)}
-            familyMap={familyMap} onClick={() => onToggle(p.id)} />
+            familyMap={familyMap} onClick={() => onToggle(p.id)} roomy={roomy} />
         ))}
         {visible.length === 0 && (
           <p className="px-3 py-2 text-xs text-zinc-600">{t('docs.noPersonsFound')}</p>
@@ -153,7 +159,7 @@ export function PersonMultiSelect({
 // ── PersonFilterCombobox ──────────────────────────────────────────────────────
 
 /** Single-select dropdown used as the "filter by person" control. */
-export function PersonFilterCombobox({ persons, familyMap, value, onChange, emptyLabel }: {
+export function PersonFilterCombobox({ persons, familyMap, value, onChange, emptyLabel, block = false }: {
   persons: PersonFull[]
   familyMap: ReturnType<typeof useFamilyContext>
   value: number | null
@@ -162,6 +168,8 @@ export function PersonFilterCombobox({ persons, familyMap, value, onChange, empt
    *  filter reading; a caller where an empty value means something else (a
    *  share rule that has not been pointed at anybody yet) supplies its own. */
   emptyLabel?: string
+  /** A field of a form: as wide as its place and as high as the other fields. */
+  block?: boolean
 }) {
   const t = useT()
   const { nameOrder } = useSettings()
@@ -192,7 +200,10 @@ export function PersonFilterCombobox({ persons, familyMap, value, onChange, empt
     <div ref={containerRef} className="relative">
       <button
         onClick={() => setOpen(o => !o)}
-        className="flex items-center justify-between gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs outline-none hover:border-zinc-600 focus:border-brand-400 min-w-[140px] max-w-[180px]"
+        type="button" aria-expanded={open}
+        className={block
+          ? 'flex w-full h-control items-center justify-between gap-2 bg-raised border border-edge rounded-lg px-2.5 text-sm hover:border-soft focus:outline-2 focus:-outline-offset-1 focus:outline-focus'
+          : 'flex items-center justify-between gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs outline-none hover:border-zinc-600 focus:border-brand-400 min-w-[140px] max-w-[180px]'}
       >
         <span className={selected ? 'text-zinc-100 truncate' : 'text-zinc-500'}>
           {selected ? displayPersonName(selected, nameOrder) : (emptyLabel ?? t('docs.allPersons'))}
@@ -203,7 +214,7 @@ export function PersonFilterCombobox({ persons, familyMap, value, onChange, empt
         </svg>
       </button>
       {open && (
-        <div className="absolute top-full left-0 mt-1 w-72 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden">
+        <div className={`absolute top-full left-0 mt-1 ${block ? 'w-full' : 'w-72'} bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden`}>
           <div className="px-2 py-2 border-b border-zinc-800">
             <input
               autoFocus

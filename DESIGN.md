@@ -201,7 +201,7 @@ Steps of lightness, then space, then a hairline. A shadow belongs to what floats
 Small corners: 6 px for controls and prints, 8 px for groups, 12 px for dialogs and sheets. Photographs in a grid have none. Portraits are rounded squares, not circles: a print, not a badge. Nested corners are concentric.
 
 ## Components
-- **The shared pieces are in `frontend/src/ui/`**: `Button`, `IconButton`, `Field` with `Input`, `Select`, `SearchField`, `Checkbox`, `Switch`, `Segmented`, `Tag`, `Avatar`, `Menu`, `Popover`, `Dialog`, `SidePanel`, `Toolbar`, `SelectionBar`, `PageHeader`, `EmptyState`, `Skeleton`, `Toast`, `PhotoGrid`, `Icon`. With the development server running, `/?gallery` shows each in its states.
+- **The shared pieces are in `frontend/src/ui/`**: `Button`, `IconButton`, `Field` with `Input`, `Select`, `SearchField`, `Checkbox`, `Switch`, `Segmented`, `Tag`, `Avatar`, `Menu`, `Popover`, `Dialog`, `SidePanel`, `Toolbar`, `SelectionBar`, `PageHeader`, `EmptyState`, `Skeleton`, `Toast`, `PhotoGrid`, `Icon`, and for editors `EditWindow`, `EditGroup`, `SaveBar`. With the development server running, `/?gallery` shows each in its states.
 - **Button:** `primary`, `secondary`, `quiet`, `danger`. A link that looks like a secondary button has the class `ui-secondary`, a button that looks like a search field `ui-search`; without them they stay grey by daylight beside white ones.
 - **A page** is a `PageHeader` (name, one short fact, lesser actions, one primary), a `Toolbar` (filters and search left, the view right), then the content.
 - **Icons:** `Icon` only, one 20 px grid and one stroke, no emoji. Without words it needs a `label`.
@@ -210,7 +210,8 @@ Small corners: 6 px for controls and prints, 8 px for groups, 12 px for dialogs 
 - **Fields whose values repeat** are `VocabInput` or `PlaceInput`; people are picked with `PersonSelect`.
 - **People:** never a name alone. Years, place and close relatives stand under it on every row.
 - **Reference chips** in rendered Markdown are bordered `raised` chips that turn violet on hover.
-- **A new window is a `Dialog`.** The older ones stop click propagation themselves (`modalBackdrop.ts`).
+- **An editor** is an `EditWindow`: `EditGroup`s of labelled fields named as questions (*Mi történt?*, *Mikor és hol?*), at the right what is looked at (photos, people), under them when narrow. The bar with *Mégse* and the one violet *Mentés* stays in view; deleting is at its left. Unsaved changes ask in the same bar, not in another window. Where there is nothing yet, the button to add is the place itself, large and dashed. The editor of a person is the same with `side`: at the right edge, as high as the page and 48 rem wide, in pairs of groups (birth beside christening, death beside burial) that stand under each other when narrow.
+- **A new window is a `Dialog`.** `full` is for a window with two sides (a share profile); in a narrow one the sides become two pages. The older ones stop click propagation themselves (`modalBackdrop.ts`).
 
 ## The tree
 - A person is a **print**: the portrait with the name and years under it. Every couple stands over its child, and the tree is spread out so that this can be seen at once.
@@ -319,6 +320,7 @@ Short, and only where something moves for a reason: colours on hover 120 to 150 
 |---|---|
 | The values, and telling the lines apart when colour-blind | `scripts/contrast.py` |
 | The app as drawn | `scripts/shots.mjs --audit --look <style> --mode <dark or light>` |
+| The event editor in its three places, with pictures in every style | `scripts/event_editor.mjs --url … --out <folder>` |
 | The mock-up as drawn | `scripts/mockup_shots.mjs --audit --look … --mode … --size 390` |
 | The app with mouse and keys | `scripts/flows.mjs --look … --mode …` |
 | The mock-up with fingers, mouse and keys | `scripts/mockup.mjs --look … --mode …` |

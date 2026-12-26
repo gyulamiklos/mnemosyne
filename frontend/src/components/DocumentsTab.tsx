@@ -6,7 +6,7 @@ import type { PersonDocument, PersonFull, DocumentType, DocumentPersonRef, NoteC
 import DocumentViewer from './DocumentViewer'
 import TextDocumentEditor from './TextDocumentEditor'
 import { PersonMultiSelect, PersonFilterCombobox, usePersonDirectory } from './PersonSelect'
-import { DatePartPicker } from './EventTimeline'
+import { DatePartPicker } from './DatePartPicker'
 import { useAbilities } from '../abilities'
 import { useT, useSettings, displayPersonName } from '../SettingsContext'
 import { type useFamilyContext } from '../familyContext'
@@ -971,6 +971,7 @@ export default function DocumentsTab({
         <SelectionBar count={t('docs.selectedCount', { n: selectedIds.size })}>
           {can.transfer && <><Checkbox label={t('docs.includeNotes')} checked={includeNotes} onChange={() => setIncludeNotes(v => !v)} className="mr-1" />
           <Button variant="primary" icon="download" onClick={handleBulkDownload} busy={downloading} disabled={bulkDeleting}>{downloading ? t('docs.buildingZip') : t('docs.downloadZip')}</Button></>}
+          {can.share && <can.share kind="documents" ids={[...selectedIds]} />}
           <Button variant="danger" icon="trash" onClick={handleBulkDelete} busy={bulkDeleting} disabled={downloading}>{bulkDeleting ? t('docs.deleting') : t('docs.deleteN', { n: selectedIds.size })}</Button>
           <Button variant="quiet" onClick={() => setSelectedIds(new Set())}>{t('docs.clear')}</Button>
         </SelectionBar>

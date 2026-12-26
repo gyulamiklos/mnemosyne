@@ -21,6 +21,8 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Iterable, Iterator
 
+from . import positions      # imports nothing of the app
+
 # How a reference holds its record when the other one goes:
 REQUIRED = "required"    # it goes too
 OPTIONAL = "optional"    # it stays and points at nothing
@@ -42,6 +44,7 @@ class Field:
     file     a document's file with its name and type
     body     the text of an in-app document, which is in its file
     marks    the [n] citations of the text `beside`, in the table `table`
+    entries  the occupations or the schools of a person, one value as in `positions.py`
     """
     name: str
     how: str = "value"
@@ -98,7 +101,8 @@ TABLES: dict[str, Table] = {
          _date("christening_date", "christening_year"), *_values("christening_place"),
          _date("death_date", "death_year"), *_values("death_place"),
          _date("burial_date", "burial_year"), *_values("burial_place"),
-         *_values("occupation religion nationality cause_of_death education notes"),
+         Field("occupation", "entries", ("occupation",)), *_values("religion nationality cause_of_death"),
+         Field("education", "entries", ("education",)), *_values("notes"),
          Field("hidden_auto_events", "list", ("hidden_auto_events",)),
          _ref("portrait", "thumbnail_face_id", "faces", SOFT),
          Field("is_placeholder", "flag", ("is_placeholder",))),
@@ -109,7 +113,7 @@ TABLES: dict[str, Table] = {
          *_values("marriage_year marriage_place divorce_year divorce_place")),
         left_out=_NUMBER | _PRIVATE),
     "images": Table(
-        (*_values("exif_date"), _ref("duplicate_of", "duplicate_of", "images", SOFT)),
+        (*_values("exif_date given_date"), _ref("duplicate_of", "duplicate_of", "images", SOFT)),
         carried={"path": "names the file, and a picture itself is never edited",
                  "mtime": "of the file", "content_hash": "of the file", "phash": "of the file",
                  "meta_json": "size and camera, read from the file",
@@ -193,11 +197,12 @@ LEFT_OUT: dict[str, str | dict[str, str]] = {
     "library_roots": _HERE,
     "chat_threads": _WORKING, "chat_messages": _WORKING, "chat_tool_calls": _WORKING,
     "transcript_batches": _WORKING, "transcript_pages": _WORKING, "transcript_questions": _WORKING,
-    "share_profiles": _WORKING, "hub_publications": _WORKING, "hub_submissions": _WORKING,
+    "share_profiles": _WORKING, "share_decisions": _WORKING,
+    "hub_publications": _WORKING, "hub_submissions": _WORKING,
     "hub_pulls": _WORKING, "hub_links": _WORKING,
     "schema_version": "both databases are brought to this version before",
 }
-READ = (*KINDS, "clusters", *MARKS)
+READ = (*KINDS, "clusters", *MARKS, positions.TABLE)
 
 Record = dict[str, Any]
 Key = tuple[str, str]       # kind and id
@@ -294,7 +299,7 @@ def describe(rows: dict[str, list[dict]], read_text: Callable[[str], str], base:
     def said(value: Any) -> Any:
         if isinstance(value, str) and "](#" in value:
             return relink(value, mentioned("persons"), mentioned("documents"))
-        return None if value == "" else value
+        return None if value == "" else positions.each_text(value, said) if positions.is_list(value) else value
 
     def pointed(kind: str, column: str, number: int | None, hold: str) -> str | None:
         name = known[kind].get(number) if number is not None else None
@@ -310,8 +315,14 @@ def describe(rows: dict[str, list[dict]], read_text: Callable[[str], str], base:
                 {says: known["sources"].get(row[c]) if c == "source_id" else said(row[c])
                  for c, says in MARK_COLUMNS.items()})
 
+    listed: dict[tuple[int, str], list[dict]] = {}
+    for row in sorted(rows.get(positions.TABLE, ()), key=lambda r: (r["sort_order"], r["id"])):
+        listed.setdefault((row["person_id"], row["kind"]), []).append(row)
+
     def value(f: Field, row: dict) -> Any:
         first = row.get(f.columns[0]) if f.columns else None
+        if f.how == "entries":
+            return said(positions.agreed(positions.value_of(listed.get((row["id"], f.name), ())), first))
         if f.how == "value":
             return said(first)
         if f.how == "flag":
@@ -390,8 +401,8 @@ def references(kind: str, record: Record, only: str | None = None) -> Iterator[t
             for mark in said:
                 if mark["source"]:
                     yield f.name, OPTIONAL, ("sources", mark["source"])
-        elif isinstance(said, str) and "](#" in said:
-            for m in LINK.finditer(said):
+        elif "](#" in (text := said if isinstance(said, str) else _text(said) if f.how == "entries" else ""):
+            for m in LINK.finditer(text):
                 for target in m[2].split(","):
                     if target != NOBODY:
                         yield f.name, NAMED, ("documents" if m[1] == "doc" else "persons", target)
@@ -653,8 +664,10 @@ def merge(base: Tree, theirs: Tree, live: Tree, choices: dict[str, Any]) -> Merg
 def _own_value(item: Item, value: Any) -> Any:
     how = TABLES[item.kind][item.field].how if item.field else None
     like = {type(v) for v in (item.base, item.old, item.new) if v is not None and not isinstance(v, dict)}
-    if how not in ("value", "date", "body") or value is not None and type(value) not in like:
+    if how not in ("value", "date", "body", "entries") or list in like or value is not None and type(value) not in like:
         raise ValueError(f"{item.kind}.{item.field or item.action} cannot be {value!r}")
+    if how == "entries":
+        return positions.clean(value)
     return None if value == "" else value
 
 
@@ -708,7 +721,9 @@ def _build(base: Tree, theirs: Tree, live: Tree, taken: dict[str, Item]) -> tupl
 
 
 def _relinked(record: Record, there: Callable[[str], Callable[[str], str]]) -> Record:
-    return {f: relink(v, there("persons"), there("documents")) if isinstance(v, str) and "](#" in v else v
+    def text(v: str) -> str:
+        return relink(v, there("persons"), there("documents")) if "](#" in v else v
+    return {f: positions.each_text(v, text) if isinstance(v, str) or positions.is_list(v) else v
             for f, v in record.items()}
 
 
@@ -808,6 +823,7 @@ def accounted_for() -> dict[str, dict[str, str] | str]:
     for name, owner in MARK_OWNER.items():
         out[name] = {owner: "compared as the owner", "id": _NUMBER["id"]} | {
             c: f"compared as {says}" for c, says in MARK_COLUMNS.items()}
+    out[positions.TABLE] = {"id": _NUMBER["id"]} | {c: "compared as persons.occupation or persons.education" for c in positions.COLUMNS}
     for name, reason in LEFT_OUT.items():
         out[name] = reason if isinstance(reason, str) else {"person_id": "compared as faces.person"} | reason
     return out

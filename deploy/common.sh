@@ -2,8 +2,10 @@
 #
 #   /opt/mnemosyne-hub/releases/<time>/   one installed version with its own Python packages
 #   /opt/mnemosyne-hub/current            link to the version that runs
+#   /var/lib/mnemosyne-hub.luks           the encrypted disk, see disk.sh
+#   /var/lib/mnemosyne-hub/               where it is mounted; an empty, barred folder while it is locked
 #   /var/lib/mnemosyne-hub/data/          the hub's data, readable by the hub only
-#   /etc/mnemosyne-hub/                   hub.env, backup.conf, the key for the backup
+#   /etc/mnemosyne-hub/                   hub.env, backup.conf, the keys for the backup
 
 # The tests put these somewhere else. sudo does not pass them on.
 HUB_APP=${HUB_APP:-/opt/mnemosyne-hub}
@@ -12,6 +14,9 @@ HUB_ETC=${HUB_ETC:-/etc/mnemosyne-hub}
 HUB_USER=mnemosyne-hub
 SERVICE=mnemosyne-hub
 HEALTH_SECONDS=${HEALTH_SECONDS:-30}
+HUB_IMAGE=/var/lib/mnemosyne-hub.luks
+HUB_MAPPER=mnemosyne-hub
+BACKUP_PUBLIC_KEY=$HUB_ETC/backup-public.asc
 STAGING=$HUB_STATE/staging      # belongs to the hub's user, on the same disk as the data
 
 say() { printf '== %s\n' "$*"; }
@@ -19,6 +24,12 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 need_root() {
   [ "$(id -u)" = 0 ] || [ "$HUB_APP" != /opt/mnemosyne-hub ] || die "run this with sudo"
+}
+
+# The tests use a plain folder.
+need_open() {
+  [ "$HUB_STATE" != /var/lib/mnemosyne-hub ] || mountpoint -q "$HUB_STATE" \
+    || die "the encrypted disk is locked; run: sudo hub-unlock"
 }
 
 # As the hub's user: a file root makes next to hub.db could lock the hub out of it.

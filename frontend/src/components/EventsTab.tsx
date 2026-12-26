@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createPortal } from 'react-dom'
 import type { PersonEvent, PersonFull, EventImage, NoteCitation } from '../types'
 import { api } from '../api'
-import { EventEditor, EventIcon, EVENT_TYPE_OPTIONS, formatEventDate } from './EventTimeline'
+import { EVENT_TYPE_OPTIONS } from '../eventTypes'
+import { EventEditor } from './EventEditor'
+import { EventIcon, formatEventDate } from './EventTimeline'
 import { useAbilities } from '../abilities'
 import { useT, useDateLocale } from '../SettingsContext'
 import { useNameOf } from './PersonSelect'
@@ -139,6 +141,7 @@ function EventDetailView({ ev, persons, onBack, onEdit, onEventUpdated, onNavToC
           }}>
           {ev.is_private ? t('events.private') : t('events.makePrivate')}
         </Button>}
+        {can.share && <can.share key={ev.id} kind="events" ids={[ev.id]} />}
       </>} primary={can.edit && <Button variant="primary" icon="edit" onClick={onEdit}>{t('events.editEvent')}</Button>} />
 
       {/* Header card */}
@@ -483,7 +486,7 @@ export default function EventsTab({ eventId, onEvent, navTarget, onNavConsumed, 
   onExportEnd?: (error?: string) => void
 }) {
   const t = useT()
-  const qc = useQueryClient(), can = useAbilities()
+  const can = useAbilities()
   const [filter, setFilter] = useState<'all' | 'with_photos'>(eventId === undefined ? 'with_photos' : 'all')
   const [viewingEvent, setViewing] = useState<PersonEvent | null>(null)
   const setViewingEvent = (ev: PersonEvent | null) => { setViewing(ev); if ((ev?.id ?? null) !== eventId) onEvent?.(ev?.id ?? null) }
@@ -511,14 +514,12 @@ export default function EventsTab({ eventId, onEvent, navTarget, onNavConsumed, 
     const ev = events.find(e => e.id === pendingNavEventId)
     if (ev) {
       setViewingEvent(ev)
-      closeEditor()
       setPendingNavEventId(null)
     }
   }, [pendingNavEventId, events, isLoading]) // eslint-disable-line
 
   useEffect(() => {
     if (eventId === undefined || eventId === (viewingEvent?.id ?? null)) return
-    setIsCreating(false); setEditingEvent(null)
     if (eventId === null) setViewing(null)
     else { setFilter('all'); setPendingNavEventId(eventId) }
   }, [eventId]) // eslint-disable-line
@@ -533,73 +534,37 @@ export default function EventsTab({ eventId, onEvent, navTarget, onNavConsumed, 
     staleTime: 60_000,
   })
 
-  const showEditor = isCreating || editingEvent !== null
-  const editorIsNew = isCreating && editingEvent === null
 
   function closeEditor() {
-    // If we navigated to editor from a detail view, restore it with latest saved data
-    if (!isCreating && viewingEvent !== null && editingEvent !== null) {
-      setViewingEvent(editingEvent)
-    }
     setEditingEvent(null)
     setIsCreating(false)
   }
 
   function handleSaved(saved: PersonEvent) {
-    if (editorIsNew) {
-      setIsCreating(false)
-      setEditingEvent(saved)
-    } else {
-      // Update on an existing event exits the editor, back to wherever it was opened from
-      if (viewingEvent !== null) setViewingEvent(saved)
-      setEditingEvent(null)
-      setIsCreating(false)
-    }
-    refetch()
-    qc.invalidateQueries({ queryKey: ['images-with-events'] })
+    // A new event is shown: without a photo the list as it stands may not have it.
+    if (isCreating || viewingEvent !== null) setViewingEvent(saved)
+    closeEditor()
   }
 
   function handleEditorDeleted() {
     closeEditor()
     setViewingEvent(null)
-    refetch()
-    qc.invalidateQueries({ queryKey: ['images-with-events'] })
   }
 
   function openEdit(ev: PersonEvent) {
-    // Don't clear viewingEvent — closeEditor will restore it on back
     setIsCreating(false)
     setEditingEvent(ev)
   }
 
-  // ── Mode A: full-page editor ─────────────────────────────────────────────────
-  if (showEditor) {
-    const editorTitle = editorIsNew
-      ? t('events.newEvent')
-      : (plainMentions(editingEvent?.title ?? '') || (t(EVENT_TYPE_OPTIONS.find(o => o.value === editingEvent?.event_type)?.key ?? '') || t('events.editEvent')))
+  const editor = (isCreating || editingEvent !== null) && (
+    <EventEditor event={editingEvent} onSaved={handleSaved} onDeleted={handleEditorDeleted} onClose={closeEditor} />
+  )
 
-    return (
-      <div className="ui-page">
-       <div className="max-w-2xl mx-auto">
-        <PageHeader onBack={closeEditor} title={editorTitle}
-          backLabel={viewingEvent !== null && !isCreating ? editorTitle : t('events.heading')} />
-
-        <EventEditor
-          event={editingEvent}
-          persons={persons}
-          onSaved={handleSaved}
-          onDeleted={handleEditorDeleted}
-          onCancel={closeEditor}
-        />
-       </div>
-      </div>
-    )
-  }
-
-  // ── Mode B: full-page event detail ───────────────────────────────────────────
+  // ── One event ───────────────────────────────────────────
   if (viewingEvent) {
-    return (
+    return (<>
       <EventDetailView
+        key={viewingEvent.id}
         ev={viewingEvent}
         persons={persons}
         onBack={() => setViewingEvent(null)}
@@ -610,12 +575,13 @@ export default function EventsTab({ eventId, onEvent, navTarget, onNavConsumed, 
         onExportStart={onExportStart}
         onExportEnd={onExportEnd}
       />
-    )
+      {editor}
+    </>)
   }
 
   const newEvent = can.edit && <Button variant="primary" icon="plus" onClick={() => { setIsCreating(true); setEditingEvent(null) }}>{t('events.newEvent')}</Button>
 
-  // ── Mode C: events grid ──────────────────────────────────────────────────────
+  // ── The list of events ──────────────────────────────────────────────────────
   return (
     <div className="ui-page">
 
@@ -653,6 +619,7 @@ export default function EventsTab({ eventId, onEvent, navTarget, onNavConsumed, 
           ))}
         </div>
       )}
+      {editor}
     </div>
   )
 }

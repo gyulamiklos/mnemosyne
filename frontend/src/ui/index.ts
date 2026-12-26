@@ -2,6 +2,7 @@
 export { Avatar } from './Avatar'
 export { Button, IconButton } from './Button'
 export { Dialog } from './Dialog'
+export { EditGroup, EditWindow, SaveBar, useUnsaved } from './Editing'
 export { EmptyState } from './EmptyState'
 export { Checkbox, Field, Input, SearchField, Select, Switch } from './Field'
 export { Icon, Spinner, type IconName } from './Icon'

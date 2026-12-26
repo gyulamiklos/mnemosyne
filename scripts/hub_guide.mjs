@@ -90,7 +90,7 @@ try {
   await signIn(a)
   if (await a.run('isSecureContext')) throw new Error('this is not what a phone at home gets')
   await a.shot('hub-empty')
-  await a.tap('Kapcsolati kódot kérek'); await a.tap('Kódot kérek'); await a.sees('css:input[name=app-code]')
+  await a.tap('Kódot kérek'); await a.sees('css:input[name=app-code]')
   await listen(a); await a.tap('Másolom a kódot'); await a.sees('Lemásolva'); await a.shot('hub-code')
   const code = await a.run('window.copied')
   if (!code.startsWith('mnemosyne1-') || code !== await a.run(`document.querySelector('input[name=app-code]').value`)) throw new Error('something else was copied')
@@ -106,7 +106,7 @@ try {
   await d.sees('Ez a kapcsolat nincs titkosítva'); await d.sees(address); await d.shot('app-not-encrypted')
   await d.tap('Megbízom ebben a hálózatban'); await d.sees('Kapcsolódva ide: „Példa család”'); await d.shot('app-connected')
   if (await d.run(`document.documentElement.outerHTML.includes(${JSON.stringify(code)}) || location.href.includes('mnemosyne1')`)) throw new Error('the code is still on the page')
-  await d.tap('Küldés a hubra'); await d.shot('app-send'); await d.tap('Mindenkit')
+  await d.tap('A családfám küldése'); await d.shot('app-send'); await d.tap('Mindenkit')
   await d.sees('A hub még üres', 40); await d.shot('app-review')
   await d.tap('last:Küldés'); await d.sees('Mostantól ez a családfa van a hubon', 40); await d.shot('app-sent')
   // An empty hub has nothing to answer with, and the app has turned back the two wrong codes and asked its question.

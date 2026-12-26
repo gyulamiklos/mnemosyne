@@ -1,4 +1,4 @@
-import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareOptions, SharePreview, ShareContents, LivingPolicy, PhotoKinship, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance } from './types'
+import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, WindowBrowser, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareKind, ShareBefore, ShareSummary, ShareCounts, ShareOptions, SharePreview, ShareContents, ShareAnswer, ShareItem, ShareStay, ShareStayChoices, ShareSignal, ShareSortingList, ShareAnswered, ShareMembershipList, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance } from './types'
 
 const BASE = '/api'
 
@@ -78,6 +78,7 @@ export const api = {
     status: () => fetchJson<ScanStatus>(`${BASE}/scan/status`),
     /** Photos in the library whose faces have not been looked for. */
     pending: () => fetchJson<{ pending: number }>(`${BASE}/scan/pending`),
+    startPending: () => post(`${BASE}/scan/pending`),
     maintenanceStatus: () => fetchJson<MaintenanceStatus>(`${BASE}/maintenance/status`),
     runMaintenance: () => post<{ started: boolean }>(`${BASE}/maintenance/run`),
     missingImages: () => fetchJson<{ id: number; path: string; missing_since: string }[]>(`${BASE}/images/missing`),
@@ -338,31 +339,51 @@ export const api = {
       fetch(`${BASE}/share-profiles/${id}`, { method: 'DELETE' }).then(r => {
         if (!r.ok) throw new Error('Delete failed')
       }),
-    /** Resolve a rule set that may not be saved yet, so the editor can answer
-     *  while it is being typed. */
-    preview: (
-      rules: ShareRules, livingPolicy: LivingPolicy, lifespanYears = 100,
-      photoKinship: PhotoKinship | null = null, options?: ShareOptions,
-    ) =>
-      post<SharePreview>(`${BASE}/share-profiles/preview`, {
-        rules, living_policy: livingPolicy, lifespan_years: lifespanYears,
-        photo_kinship: photoKinship,
-        options: options && {
-          ...options, living_policy: livingPolicy, lifespan_years: lifespanYears, photo_kinship: photoKinship,
-        },
-      }),
+    /** What these rules select, in numbers. They need not be saved; with a profile its decisions count too. */
+    preview: (rules: ShareRules, options: ShareOptions, profileId?: number) =>
+      post<SharePreview>(`${BASE}/share-profiles/preview`, { rules, options, profile_id: profileId }),
+    /** Single objects of a saved profile with the reason for each. `because` narrows them to one. */
+    items: (id: number, query: { kind: ShareKind; answer?: ShareAnswer; because?: string; q?: string; limit?: number; one?: number }) =>
+      fetchJson<{ answers: Record<ShareAnswer, number>; items: ShareItem[] }>(`${BASE}/share-profiles/${id}/items?${new URLSearchParams(
+        Object.entries(query).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
+    stayChoices: () => fetchJson<ShareStayChoices>(`${BASE}/share-profiles/stay-choices`),
     /** Every item an archive of these rules would hold. Builds it, so it takes a moment. */
-    contents: (rules: ShareRules, options: ShareOptions) =>
-      post<ShareContents>(`${BASE}/share-profiles/contents`, { rules, options }),
+    contents: (rules: ShareRules, options: ShareOptions, profileId?: number) =>
+      post<ShareContents>(`${BASE}/share-profiles/contents`, { rules, options, profile_id: profileId }),
+    /** A word on single records: always, never, or by the rules again. */
+    decide: (id: number, body: { kind: ShareKind; ids: number[]; answer: 'always' | 'never' | 'rules'; source?: 'hand' | 'group'
+      /** What it is called among the answers of the sorting; `batch` puts several together. */
+      batch_label?: string; batch?: string
+      /** The new standing answers as a whole. */
+      stay?: ShareStay[]; ask?: ShareRules['ask']
+      /** False: store it and answer `before` alone. */
+      numbers?: boolean }) =>
+      post<ShareSummary & { counts: ShareCounts; still_home: Record<string, number>; before: ShareBefore; profile: ShareProfile }>(
+        `${BASE}/share-profiles/${id}/decide`, body),
+    /** What waits, in groups; with a signal only what this one speaks against. */
+    sorting: (id: number, signal?: ShareSignal | null) =>
+      fetchJson<ShareSortingList>(`${BASE}/share-profiles/${id}/sorting${signal ? `?signal=${signal}` : ''}`),
+    answered: (id: number) => fetchJson<ShareAnswered[]>(`${BASE}/share-profiles/${id}/answered`),
+    membership: (kind: ShareKind, ids: number[]) => post<ShareMembershipList>(`${BASE}/share-profiles/membership`, { kind, ids }),
+    /** Never, in any profile, also those made later; or take that back. */
+    neverAnywhere: async (kind: ShareKind, ids: number[], never: boolean) => {
+      const r = await fetch(`${BASE}/share-profiles/anywhere`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, ids, never }) })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    },
+    /** Back to what `decide` found. */
+    restore: (id: number, before: ShareBefore) =>
+      post<ShareProfile>(`${BASE}/share-profiles/${id}/restore`, { before }),
     /** Native browser download — an archive can be several GB, see `exportUrl`. */
     exportUrl: (id: number) => `${BASE}/share-profiles/${id}/export`,
   },
   hub: {
     status: () => fetchJson<HubStatus>(`${BASE}/hub/status`),
+    tree: () => fetchJson<{ has_tree: boolean }>(`${BASE}/hub/tree`),
     saveSettings: (body: { url?: string; key?: string }) => put<HubSettings>(`${BASE}/hub/settings`, body),
     /** The code of the hub's page, or an address and a key. `open_network` is the yes to a connection without encryption. */
     connect: (body: { code?: string; url?: string; key?: string; open_network?: boolean }) => post<HubSettings>(`${BASE}/hub/connect`, body),
-    review: (rules: ShareRules, options: ShareOptions) => post<{ job: string }>(`${BASE}/hub/review`, { rules, options }),
+    review: (rules: ShareRules, options: ShareOptions, profileId?: number) =>
+      post<{ job: string }>(`${BASE}/hub/review`, { rules, options, profile_id: profileId }),
     publish: (profileId: number, digest: string, first: boolean) =>
       post<{ job: string }>(`${BASE}/hub/publish`, { profile_id: profileId, digest, first }),
     publishStatus: <T>() => fetchJson<HubJob<T>>(`${BASE}/hub/publish/status`),
@@ -446,6 +467,9 @@ export const api = {
       fetchJson<ImageItem>(`${BASE}/images/${id}`),
     persons: (id: number) =>
       fetchJson<ImagePerson[]>(`${BASE}/images/${id}/persons`),
+    /** Null: the date of the file is back. */
+    setDate: (ids: number[], date: string | null) =>
+      post<{ ok: boolean; count: number; given_date: string | null }>(`${BASE}/images/given-date`, { image_ids: ids, date }),
     withEvents: () =>
       fetchJson<number[]>(`${BASE}/images/with-events`),
     togglePrivacy: (id: number, isPrivate: boolean) =>
@@ -697,6 +721,8 @@ export const api = {
   /** Stops the app process; the UI then shows a closing screen. */
   app: {
     quit: () => post<{ ok: boolean }>(`${BASE}/app/quit`),
+    browser: () => fetchJson<WindowBrowser>(`${BASE}/app/browser`),
+    chooseBrowser: (choice: string) => post<WindowBrowser>(`${BASE}/app/browser`, { choice }),
     /** A beacon, because an ordinary request is dropped when the page goes away. */
     reportPage: (id: string, open: boolean) =>
       navigator.sendBeacon(`${BASE}/app/page`, new Blob([JSON.stringify({ id, open })], { type: 'application/json' })),

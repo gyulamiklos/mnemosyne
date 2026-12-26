@@ -11,7 +11,7 @@ import sqlite3
 from contextlib import closing
 from typing import Any, Iterable, Iterator
 
-from backend import tree_apply, tree_compare as compare
+from backend import photo_date, positions, tree_apply, tree_compare as compare
 from backend.tree_compare import KINDS, NAMED, REQUIRED, TABLES, Item, Record, Tree
 
 from . import access, accounts, drafts, history, live
@@ -24,7 +24,7 @@ MOST_PEOPLE = 12        # shown with one change
 
 # What tells a record from others of its kind. Persons are in `Words._person`.
 SHOWN = {
-    "relations": ("type", "person_a", "person_b"), "images": ("exif_date",), "faces": ("person", "image"),
+    "relations": ("type", "person_a", "person_b"), "images": ("exif_date", "given_date"), "faces": ("person", "image"),
     "events": ("event_type", "title", "date", "place"), "event_persons": ("event", "person"),
     "event_images": ("event", "image"), "document_types": ("label",), "documents": ("title", "doc_type", "date"),
     "document_files": ("document", "filename"), "document_persons": ("document", "person"),
@@ -78,7 +78,7 @@ class Words:
         years = {f"{when}_year": compare.date_columns(record[f"{when}_date"])[1] for when in ("birth", "death")}
         return {"is_placeholder": False, "name": record["name"] or next(iter(compare.display_names(record)), None),
                 **{f: record[f] for f in NAMES}, "sex": record["sex"], **years, "birth_place": record["birth_place"],
-                "occupation": record["occupation"]}
+                "occupation": positions.main(record["occupation"])}
 
     def card(self, person: str) -> dict | None:
         """A person with a portrait and close relatives."""
@@ -97,7 +97,7 @@ class Words:
         if project not in self._portraits:
             best = self._portraits[project] = {}
             # The latest photo, as `home.faces_of` has it.
-            taken = {name: row["exif_date"] or "" for name, row in tree.rows["images"].items()}
+            taken = {name: photo_date.text(row) or "" for name, row in tree.rows["images"].items()}
             faces = tree.records["faces"]
             for name in sorted(faces, key=lambda n: (taken.get(faces[n]["image"], ""), -tree.numbers["faces"][n])):
                 face = faces[name]

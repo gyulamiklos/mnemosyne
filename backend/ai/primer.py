@@ -231,6 +231,8 @@ def build_tree_primer(db: Session, allow_private: bool = False) -> str:
         "# `material` says what is waiting behind the id, and is the reason you never",
         "# have to guess whether anything is written down:",
         "#   b<n> filled biographical fields (place, occupation, religion, …)",
+        "#        a person can have several occupations and schools, with places and years:",
+        "#        get_person lists them all in `occupations` and `educations`",
         "#   n<n> research notes      d<n> documents      e<n> events      p<n> photographs",
         "# A person with marks has material you have not read. Read it before describing",
         "# them. A person with no marks genuinely has a bare profile — that is a fact",
@@ -285,13 +287,12 @@ def build_inventory(db: Session, allow_private: bool = False) -> str:
     So the counts are stated up front: a project with documents in it can no
     longer be described as having none.
     """
-    event_types = sorted({e.event_type for e in db.query(DBEvent).all() if e.event_type})
-    doc_types = sorted({d.doc_type for d in db.query(DBDocument).all() if d.doc_type})
-
     notes = _visible(db.query(DBPersonNote).all(), allow_private)
     docs = _visible(db.query(DBDocument).all(), allow_private)
     events = _visible(db.query(DBEvent).all(), allow_private)
     images = _visible(db.query(DBImage).all(), allow_private)
+    event_types = sorted({e.event_type for e in events if e.event_type})
+    doc_types = sorted({d.doc_type for d in docs if d.doc_type})
     sources = db.query(DBSource).all()
 
     # This is the model's only statement about what it can open, so a kind of

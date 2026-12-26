@@ -118,7 +118,8 @@ export const api = {
   takeUpload: (submit: boolean, message = '') => ask<{ taken: number; submitted: boolean }>('/upload/take', 'POST', { submit, ...message ? { message } : {} }),
   dropUpload: () => ask<void>('/upload', 'DELETE'),
   appKey: () => ask<AppKey>('/key'),
-  makeAppKey: () => ask<{ key: string; code: string }>('/key', 'POST', {}),
+  /** `title` names the tree, if this code is the one that fills a new hub. */
+  makeAppKey: (title: string) => ask<{ key: string; code: string }>('/key', 'POST', { title }),
   withdrawAppKey: () => ask<void>('/key', 'DELETE'),
   waiting: () => ask<{ total: number }>('/review?limit=1'),
   review: (state: 'waiting' | 'decided', offset: number, limit: number) => ask<WaitingPage>(`/review?${new URLSearchParams({ state, offset: String(offset), limit: String(limit) })}`),
@@ -168,8 +169,6 @@ const said = (method: string, body?: object): RequestInit => body ? { method, bo
 /** What the page on a computer reads and changes on a photo; the desktop app has these in other places. */
 export const photoCalls = {
   one: (id: number): Call => [`/api/photos/${id}`, {}],
-  /** `day` as 1932-12-18. */
-  date: (id: number, day: string | null): Call => [`/api/images/${id}`, said('PATCH', { date: day && `${day}T00:00:00` })],
   mark: (id: number, box: number[], person_id: number): Call => [`/api/images/${id}/faces`, said('POST', { box, person_id })],
   /** Nobody: the face stays, without a name. */
   name: (face: number, person_id: number | null): Call => [`/api/faces/${face}/person`, said('PUT', { person_id })],

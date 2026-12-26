@@ -15,13 +15,14 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from . import photo_date
 from .privacy import neutralise_mentions, placeholder_ids
 
 # Columns that are no prose, or that hold the name of somebody who does travel.
 _NOT_FREE_TEXT = {
     "id", "stable_id", "mime_type", "doc_type", "event_type", "source_type", "scan_status",
     "bbox_json", "meta_json", "content_hash", "created_at", "updated_at", "date", "role", "fact",
-    "stored_name", "status", "type", "kind", "language", "model", "provider", "method",
+    "stored_name", "status", "type", "kind", "language", "model", "provider", "method", "date_from", "date_to",
 }
 _NAME_COLUMNS = {"name", "first_name", "last_name", "middle_name", "nickname", "title", "sex"}
 _SKIPPED_TABLES = {"document_types", "schema_version", "faces", "clusters", "persons_fts"}
@@ -66,7 +67,7 @@ def describe(source_db: Path, export_db: Path) -> dict[str, Any]:
         original = {r["id"]: r["path"] for r in src.execute("SELECT id, path FROM images")}
         photos = [
             {**r, "filename": re.split(r"[\\/]", original[r["id"]])[-1]}
-            for r in rows("SELECT id, exif_date FROM images ORDER BY id")
+            for r in rows(f"SELECT id, {photo_date.sql(out)} AS date FROM images ORDER BY id")
         ]
         documents = rows(
             "SELECT id, title, filename, doc_type, year, person_id FROM documents ORDER BY id")
@@ -101,7 +102,7 @@ def describe(source_db: Path, export_db: Path) -> dict[str, Any]:
             "events": events, "notes": notes, "sources": sources,
             "photos_with_held_back_people": [
                 {"image_id": i, "person_ids": sorted(p)} for i, p in sorted(shown.items())],
-            "texts_with_held_back_names": _names_in_texts(out, held, _bodies(src, source_db, documents, named)),
+            "texts_with_held_back_names": _names_in_texts(out, held, _bodies(src, source_db, documents, named, travelling)),
         }
     finally:
         src.close()
@@ -159,7 +160,7 @@ def tree_splits(
     return splits
 
 
-def _bodies(src: sqlite3.Connection, source_db: Path, documents: list[dict], named: set[int]) -> dict[int, str]:
+def _bodies(src: sqlite3.Connection, source_db: Path, documents: list[dict], named: set[int], photos: set[int]) -> dict[int, str]:
     """{id: text} of the travelling documents that were written in the app. The text is a file, so
     no column holds it. Mentions are taken as the export writes them, without the name."""
     travelling, bodies = {d["id"] for d in documents}, {}
@@ -167,7 +168,8 @@ def _bodies(src: sqlite3.Connection, source_db: Path, documents: list[dict], nam
         path = source_db.parent / "documents" / (stored or "")
         if number in travelling and path.is_file():
             bodies[number] = neutralise_mentions(path.read_text(encoding="utf-8", errors="replace"),
-                                                 lambda i: i not in named, lambda i: i not in travelling)
+                                                 lambda i: i not in named, lambda i: i not in travelling,
+                                                 lambda i: i not in photos)
     return bodies
 
 
@@ -196,6 +198,15 @@ def _names_in_texts(conn: sqlite3.Connection, held: list[dict], bodies: dict[int
                     if pattern.search(folded):
                         found.append({"table": table, "id": rowid, "field": col,
                                       "person_id": person["id"], "name": person["name"]})
+    # An occupation or a school is told as the person's own; the first one stands in both tables.
+    try:
+        owners = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT id, person_id, kind FROM person_positions")}
+    except sqlite3.OperationalError:    # a package for the hub has the table only when somebody has several
+        owners = {}
+    for hit in found:
+        if hit["table"] == "person_positions":
+            hit["table"], (hit["id"], hit["field"]) = "persons", owners[hit["id"]]
+    found = [hit for i, hit in enumerate(found) if hit not in found[:i]]
     for number, text in bodies.items():
         folded = _fold(text)
         found += [{"table": "documents", "id": number, "field": "body", "person_id": person["id"], "name": person["name"]}

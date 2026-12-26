@@ -9,6 +9,7 @@ import json
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from backend import photo_date, positions
 from backend.database import (Cluster, Document, DocumentFile, DocumentPerson, Event, EventPerson, Face, Image, Person,
                               PersonNote, Relation)
 
@@ -71,19 +72,24 @@ def one(tree: drafts.Access, number: int) -> dict | None:
             return {"tree": tree.tree_id, "person": {"id": number, "is_placeholder": True}, "family": family}
         photos = db.scalars(select(Image).where(Image.id.in_(
             select(Face.image_id).join(Cluster, Cluster.id == Face.cluster_id).where(Cluster.person_id == number, ~Face.dismissed)))
-            .order_by(Image.exif_date.is_(None), Image.exif_date, Image.id)).all()
-        taken = {i.id: i.exif_date.date().isoformat() if i.exif_date else None for i in photos}
+            .order_by(Image.date.is_(None), Image.date, Image.id)).all()
+        taken = {i.id: photo_date.day(i) for i in photos}
         notes = db.scalars(select(PersonNote).where(PersonNote.person_id == number).order_by(PersonNote.sort_order, PersonNote.id))
         events = db.scalars(select(Event).where(Event.id.in_(select(EventPerson.event_id).where(EventPerson.person_id == number)))).all()
         return {
             "tree": tree.tree_id,
-            "person": {"id": number, **_said(person, (*home.NAME_PARTS, *LIFE)), **_portrait(db, person)},
+            "person": {"id": number, **_said(person, (*home.NAME_PARTS, *LIFE)), **_positions(person), **_portrait(db, person)},
             "family": family,
             "photos": [{**p, "date": taken[p["id"]]} for p in home.told_photos(db, photos, len(photos))],
             "stories": [{"id": n.id, "title": home.plain(n.title), "content": n.content} for n in notes],
             "events": sorted((home.told_event(e) for e in events), key=lambda e: (e["date"] or "9999", e["id"])),
             "documents": _documents(db, number),
         }
+
+
+def _positions(person: Person) -> dict[str, list[dict]]:
+    """The lists of occupations and schools, where one text does not say it all."""
+    return {name: value for kind, name in positions.LISTS.items() if isinstance(value := positions.of(person, kind), list)}
 
 
 def _family(db: Session, number: int) -> dict[str, list[dict]]:

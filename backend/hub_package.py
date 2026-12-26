@@ -266,7 +266,7 @@ def build(source_db: Path, dest: Path | None, branch_id: str, title: str, cache_
             unnamed = _unnamed_faces(snapshot)
             recorded = {r[0]: r[1:] for r in conn.execute("SELECT id, content_hash, mtime FROM images")}
             tables = _project(conn)
-            person_gone, document_gone = export_utils._absence_tests(conn)
+            absent = export_utils._absence_tests(conn)
         finally:
             snapshot.close()
             conn.close()
@@ -277,9 +277,10 @@ def build(source_db: Path, dest: Path | None, branch_id: str, title: str, cache_
             originals = {i: original for i, original in originals.items() if i in wanted}
             people = {p["id"] for p in tables["persons"] if not p["is_placeholder"]}
             documents = {d["id"] for d in tables["documents"]}
-            person_gone, document_gone = (lambda i: i not in people), (lambda i: i not in documents)
+            # Of photos only what the filter held back is absent: another one may be on the hub already.
+            absent = (lambda i: i not in people), (lambda i: i not in documents), absent[2]
             for row in (r for rows in tables.values() for r in rows):
-                row |= {c: privacy.neutralise_mentions(v, person_gone, document_gone)
+                row |= {c: privacy.neutralise_mentions(v, *absent)
                         for c, v in row.items() if isinstance(v, str) and "](#" in v}
 
         photos: dict[int, dict] = {}
@@ -312,7 +313,7 @@ def build(source_db: Path, dest: Path | None, branch_id: str, title: str, cache_
         progress("documents", 0, 0)
         files |= _pack_documents(
             tables, source_db.parent / "documents", work, cache_dir,
-            lambda text: privacy.neutralise_mentions(text, person_gone, document_gone), left_out)
+            lambda text: privacy.neutralise_mentions(text, *absent), left_out)
         for source in tables["sources"]:
             source["url"] = web_address(source["url"])
         used = {d["doc_type"] for d in tables["documents"]}
@@ -322,9 +323,10 @@ def build(source_db: Path, dest: Path | None, branch_id: str, title: str, cache_
         packed = work / fmt.DATABASE
         conn = sqlite3.connect(packed)
         try:
-            fmt.create_tables(conn)
+            number = fmt.format_of(tables)
+            fmt.create_tables(conn, number)
             fmt.insert_rows(conn, {t: [tuple(r[c] for c in fmt.TABLES[t]) for r in rows]
-                                   for t, rows in tables.items()})
+                                   for t, rows in tables.items()}, number)
             conn.commit()
             if fmt.check_rows(conn) != set(files):
                 raise fmt.PackageError("the files do not match the tables")
@@ -332,7 +334,7 @@ def build(source_db: Path, dest: Path | None, branch_id: str, title: str, cache_
         finally:
             conn.close()
 
-        manifest = {"format": fmt.FORMAT, "branch_id": branch_id, "title": title,
+        manifest = {"format": number, "branch_id": branch_id, "title": title,
                     "counts": fmt.counts(rows)}
         manifest["digest"] = fmt.digest(manifest, rows, {
             name: hashes.get(name) or _sha256(path) for name, path in files.items()})

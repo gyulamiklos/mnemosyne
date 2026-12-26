@@ -38,7 +38,7 @@ class ExchangeCase(PackageCase):
         cls.address = f"http://127.0.0.1:{cls.hub.port}"
         cls.local("/api/hub/settings", {"url": cls.address, "key": cls.key}, "PUT")
         cls.profile = cls.local("/api/share-profiles", {
-            "name": "Relatives", "rules": {"include": [{"rule": "everyone"}, {"rule": "images", "ids": [LARGE]}]},
+            "name": "Relatives", "rules": {"include": [{"rule": "everyone"}, {"rule": "images", "ids": [LARGE]}], "ask": None},
             "options": {"living_policy": "include"}})
 
     def setUp(self):
@@ -253,7 +253,7 @@ class Publishing(ExchangeCase):
 
     def test_what_cannot_be_packed_is_said(self):
         job = self.local("/api/hub/review", {"rules": {"include": [
-            {"rule": "everyone"}, {"rule": "images", "ids": [UNREADABLE]}]}, "options": {"living_policy": "include"}})
+            {"rule": "everyone"}, {"rule": "images", "ids": [UNREADABLE]}], "ask": None}, "options": {"living_policy": "include"}})
         left_out = self.finished("/api/hub/publish/status", job["job"])["result"]["hub"]["left_out"]
         self.assertIn(("images", UNREADABLE, "broken.jpg"), [(x["kind"], x["id"], x["label"]) for x in left_out])
 

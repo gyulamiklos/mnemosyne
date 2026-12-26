@@ -39,7 +39,7 @@ from test_hub_upload import UploadCase
 from hub import live, roles
 
 A, B, C = "Ada Admin", "Edda Editor", "Emma Second"
-EVERYBODY = {"rules": {"include": [{"rule": "everyone"}]}, "options": {"living_policy": "include"}}
+EVERYBODY = {"rules": {"include": [{"rule": "everyone"}], "ask": None}, "options": {"living_policy": "include"}}
 AT_HOME = {"persons": sample.PRIVATE_PERSONS, "relations": (16, 17), "documents": (2, 3), "events": (2, 3), "person_notes": (2, 3),
            "sources": (2, 3), "images": (sample.ONLY_PRIVATE, sample.PRIVATE_PHOTO, sample.ITS_DUPLICATE, sample.PRIVATE_COPY)}
 NUMBERS = range(1, 31)

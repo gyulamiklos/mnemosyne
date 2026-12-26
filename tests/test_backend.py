@@ -109,7 +109,7 @@ class Migration(unittest.TestCase):
             pass
         self.assertEqual(dump(db), first)
 
-        self.assertEqual(first["schema_version"], [(24,)])
+        self.assertEqual(first["schema_version"], [(27,)])
         self.assertEqual([first[t] for t in ("hub_publications", "hub_submissions", "hub_pulls", "hub_links")],
                          [[], [], [], []])
         new = rooted | {("persons", "is_private"), ("persons", "is_placeholder")}
@@ -173,6 +173,11 @@ class Endpoints(unittest.TestCase):
     def test_whoever_was_left_out_stays_out_after_a_merge(self):
         una, vera = (self.call("/api/persons", {"first_name": n, "last_name": "Example"})["id"] for n in ("Una", "Vera"))
         self.addCleanup(self.call, f"/api/persons/{vera}", None, "DELETE")
+        # A document that happens to have the number of the person.
+        with sqlite3.connect(self.app / "projects" / sample.PROJECT_ID / "photo_organizer.db", timeout=20) as db:
+            db.execute("INSERT INTO documents (id, stable_id, stored_name, filename) VALUES (?, 'same-number', 'x.txt', 'x.txt')", (una,))
+        db.close()
+        self.addCleanup(self.call, f"/api/documents/{una}", None, "DELETE", raw=True)
         rules = {**self.EVERYONE, "exclude": [{"rule": "persons", "ids": [una, 14]}, {"rule": "documents", "ids": [una]}]}
         profile = self.call("/api/share-profiles", {"name": "Merged", "rules": rules, "options": self.OPEN})
         self.addCleanup(self.call, f"/api/share-profiles/{profile['id']}", None, "DELETE", raw=True)
@@ -216,7 +221,7 @@ class Endpoints(unittest.TestCase):
                 self.assertEqual(quick, self.contents(rules, **options)["counts"])
 
     def test_share_and_plain_archives_are_clean(self):
-        profile = self.call("/api/share-profiles", {"name": "Cousins", "rules": self.EVERYONE,
+        profile = self.call("/api/share-profiles", {"name": "Cousins", "rules": {**self.EVERYONE, "ask": None},
                                                     "options": self.OPEN})
         for path in (f"/api/share-profiles/{profile['id']}/export", "/api/projects/export",
                      "/api/export/gedcom?photo_mode=all"):
@@ -227,7 +232,7 @@ class Endpoints(unittest.TestCase):
 
     def test_kept_at_home_in_the_review(self):
         """The calls `ShareReview.tsx` makes: list, add an exclusion, list, export."""
-        profile = self.call("/api/share-profiles", {"name": "Aunts", "rules": self.EVERYONE,
+        profile = self.call("/api/share-profiles", {"name": "Aunts", "rules": {**self.EVERYONE, "ask": None},
                                                     "options": self.OPEN})
         before = self.contents(profile["rules"])
         self.assertIn(6, {p["id"] for p in before["people"]})

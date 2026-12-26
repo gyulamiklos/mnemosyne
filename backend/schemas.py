@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Literal, Optional
 
 
 class ScanStartRequest(BaseModel):
@@ -13,6 +13,7 @@ class ScanStatusResponse(BaseModel):
     total: int
     errors: int
     dupes_skipped: int = 0
+    not_found: int = 0
     current_path: Optional[str] = None
 
 
@@ -24,7 +25,12 @@ class DuplicateImageInfo(BaseModel):
     hamming_distance: Optional[int] = None
     width: Optional[int] = None
     height: Optional[int] = None
-    exif_date: Optional[str] = None
+    date: Optional[str] = None
+
+
+class PhotoDates(BaseModel):
+    image_ids: list[int]
+    date: Optional[str] = None      # see photo_date.py; empty: the date of the file
 
 
 class DuplicateGroup(BaseModel):
@@ -322,12 +328,64 @@ class ShareRulesPreview(BaseModel):
     # The whole option set of the profile, content switches included. Wins over
     # the three fields above, which older callers send on their own.
     options: Optional[dict] = None
+    # The saved profile these rules belong to: what was decided about single records counts too.
+    profile_id: Optional[int] = None
 
 
 class ShareContentsRequest(BaseModel):
     """A profile, saved or not, whose archive should be listed item by item."""
     rules: dict = {}
     options: dict = {}
+    profile_id: Optional[int] = None
+
+
+class ShareDecide(BaseModel):
+    """A word on some records of one kind. `stay` and `ask` are the new standing answers as a whole."""
+    kind: Literal["persons", "images", "documents", "events", "notes"]
+    ids: list[int] = []
+    answer: Literal["always", "never", "rules"]
+    source: Literal["hand", "group"] = "hand"
+    batch_label: Optional[str] = None
+    batch: Optional[str] = None         # answers given one by one that belong together
+    # Without the numbers it is stored at once: whoever goes through a group does not wait for them.
+    numbers: bool = True
+    stay: Optional[list[dict]] = None
+    ask: Optional[dict[str, Literal["ask", "send", "stay"]]] = None
+
+
+class ShareObjects(BaseModel):
+    """Some objects of one kind, wherever in the app they were chosen."""
+    kind: Literal["persons", "images", "documents", "events", "notes"]
+    ids: list[int]
+
+
+class ShareAnywhere(ShareObjects):
+    never: bool
+
+
+class ShareDecision(BaseModel):
+    answer: Literal["always", "never"]
+    source: Literal["hand", "group"] = "hand"
+    content_hash: Optional[str] = None
+    batch: Optional[str] = None
+    batch_label: Optional[str] = None
+    decided_at: Optional[str] = None
+
+
+class ShareDecisionBefore(BaseModel):
+    stable_id: str
+    was: Optional[ShareDecision] = None
+
+
+class ShareBefore(BaseModel):
+    kind: Literal["persons", "images", "documents", "events", "notes"]
+    decisions: list[ShareDecisionBefore] = []
+    standing: Optional[dict] = None
+
+
+class ShareRestore(BaseModel):
+    """What `decide` answered as `before`."""
+    before: ShareBefore
 
 
 class HubSettingsUpdate(BaseModel):
@@ -397,6 +455,10 @@ class HubAccept(BaseModel):
 class AppPageReport(BaseModel):
     id: str
     open: bool
+
+
+class WindowBrowserChoice(BaseModel):
+    choice: str
 
 
 class ShareProfileCreate(BaseModel):

@@ -57,9 +57,9 @@ No Python, no Node.js, no technical setup needed — just download and run.
 
 > **Mac note:** The app is not signed, so macOS blocks it the first time. Double-click it once and close the message, then open **System Settings → Privacy & Security**, scroll down to the line about Mnemosyne and click **Open Anyway**. You only need to do this once. (Control-click → Open works only on macOS 14 Sonoma and older.)
 
-Mnemosyne opens in a window of its own, for which it uses Chrome, Edge or Chromium, whichever is installed. **Closing the window quits the app.** If a scan, a document reading or an update is still running, it finishes in the background first; start Mnemosyne again meanwhile and you are back in the running app. The **power button** at the right end of the header quits at once.
+Mnemosyne opens in a window of its own, for which it uses Chrome, Edge, Chromium, Brave or Vivaldi: the one that is your usual browser, or one that is installed. **Settings → Open the app in** lists those found on your computer, and a tab in your browser; a change applies from the next start. **Closing the window quits the app.** If a scan, a document reading or an update is still running, it finishes in the background first; start Mnemosyne again meanwhile and you are back in the running app. The **power button** at the right end of the header quits at once.
 
-Without one of these browsers it opens as a tab in your usual browser. Closing a tab does not stop the app, so quit with the power button. If you prefer the tab, set the environment variable `MNEMOSYNE_BROWSER` to `tab`.
+Without one of these browsers (Firefox and Safari have no such window) it opens as a tab in your usual browser. Closing a tab does not stop the app, so quit with the power button. The environment variable `MNEMOSYNE_BROWSER=tab` always opens a tab, whatever the setting says.
 
 ---
 
@@ -103,6 +103,8 @@ From here you can also attach documents, write notes with citations, and find th
 - Browse and search all your scanned photos
 - See which people appear in each photo
 - Filter photos by person — useful for "show me all photos with Grandma"
+- See which photos the app has **not scanned yet** for faces, and scan them with one button
+- **Give an old photo its date** with the pencil beside it, or many at once by ticking them: a day, a month, a year or a decade (*1950s*). It counts instead of the date in the file, which for a scanned print is the day of scanning
 
 ### Family tree
 - An interactive tree you can zoom and pan
@@ -186,7 +188,13 @@ Only you can restore a private item to public — there is no "auto-export priva
 
 A private person who connects others in the tree is replaced by a **"?"** in what you send, so the family still hangs together. A "?" in an archive you received works the same way: it has no name and no profile to open.
 
-**Sharing with a relative** always ends in a review: every person, photo, document, event and note in the archive, each with **Keep at home** and **Undo**. Your choices are saved in the share profile. At the top it warns about photos that also show somebody who is not in the archive, about their names left in texts, and about people without whom the tree falls into separate parts.
+**Sharing with a relative** starts with a profile: whose family tree it is, what happens to the living, what kinds of things go, and what stays at home. An event, a folder, a period, a place or every photo of somebody can stay, later ones too. Beside it you see at once what goes and what stays; you can search it, open one thing to read why, or tick several and bring them back. Everything is saved as you go.
+
+**Doubtful photos wait for you**, and what waits does not go: somebody who is not in the profile is on it, only your closest family is, there are many unknown faces, its event is private, it is one of a burst, or a screenshot. *Decide* shows them in groups, and one key answers a whole group: ← these stay, → all go, ↓ one by one, space later, Z undo. What you answered is not asked again; *Answered* asks it again if you change your mind.
+
+**You can also decide where you meet a thing.** A photo, a document, an event and a person each have *Who gets it?*, and so do many photos ticked at once: always, by the rules, or never, for each profile, or never in any.
+
+It always ends in a review: every person, photo, document, event and note in the archive, each with **Keep at home** and **Undo**. Your choices are saved in the share profile. An event you keep at home keeps its photos and documents at home too, also a photo that belongs to another event as well. A photo you chose yourself still goes. At the top it warns about photos that also show somebody who is not in the archive, about their names left in texts, and about people without whom the tree falls into separate parts.
 
 ### Family hub (optional)
 Relatives can look at a branch of your tree on their phones, without installing anything, and send back what they know. It needs a small server of your own (see [Family hub](#family-hub)), or for trying it and for phones on your own Wi-Fi just your computer (`docs/hub-local.md`, in Hungarian); its address and key go into **Family hub**, the button with the two figures in the header.
@@ -194,7 +202,7 @@ Relatives can look at a branch of your tree on their phones, without installing 
 - **Publish** — choose a share profile and look through exactly what goes to the hub. The first time it becomes the hub's family tree at once; later publications no longer change that tree and only reach relatives who take over your branch. Only what you reviewed is sent; if anything changes in the meantime, the app asks you to look again. It also shows what is new, gone or different since the last time. New profiles made here show living people in full, because the readers are the family; change that in the profile
 - **Invitations** — one link for each relative, or one for all guests of a gathering, who can only send photos and stories. A link is shown once, with a QR code and a page to print in Hungarian and English. Revoking it stops it at once
 - **What relatives send** is reviewed on the page of the hub, under *Review*, and goes into the hub's tree there: names, stories, corrections, and photos with their day and their event. The photos of a gathering are one entry, whoever sent them; those that look alike stand beside each other. An administrator also makes the link for a gathering there, under *Members*, for an event of the tree and with a page to print
-- **Your own tree into the shared one** — an editor or administrator of the hub gets a **connection code** on its page, under *Sync*, and pastes it into their own app under **Family hub**. **Send to the hub** then asks *Everybody* or *Only a part*, and shows exactly what would go. What they send waits on the hub until they have settled what is in question: somebody with a similar name, a date that differs, a person nobody is connected with, a date that cannot be, somebody who would be their own ancestor. Then it goes into their draft and to the review. Nothing on the hub is deleted by an upload, and sending again brings only what is new
+- **Your own tree into the shared one** — an editor or administrator of the hub gets a **connection code** on its page, under *Sync*, and pastes it into their own app under **Family hub**. While the hub has no tree, its first page shows an administrator these steps and goes on by itself. **Send to the hub** then asks *Everybody* or *Only a part*, and shows exactly what would go. What they send waits on the hub until they have settled what is in question: somebody with a similar name, a date that differs, a person nobody is connected with, a date that cannot be, somebody who would be their own ancestor. Then it goes into their draft and to the review. Nothing on the hub is deleted by an upload, and sending again brings only what is new
 - **Inbox** (in the app) — only for a branch that is not the hub's own tree. Photos, stories, recordings, names for faces, corrections and missing relatives wait here. Nothing changes in your tree until you accept it, and you can edit it first. If a corrected detail has changed on your side since the relative saw it, the app shows both before replacing yours. What you reject can be put back
 - **Take over a branch** (in the app, under *Advanced*) — if a relative uses Mnemosyne too, they can publish their own branch and give you the **link of the branch**: a link for relatives made with *They may take it over into their own Mnemosyne* ticked. Paste it here, press **Look for changes**, and choose what to take over: people, relations, photos with the names on them, documents, events, notes and sources. The next time only what is new or different is offered. Where both of you changed the same detail, yours stays unless you choose theirs; what they removed is only listed. **Undo** puts everything back for 30 minutes. You need no hub of your own for this
 - **Bring home** — with a key of your own (above), the same place compares your computer with the shared tree on the hub, in both directions. For each difference you take the hub's, keep yours, or send yours; photos and documents come along. What only the hub changed is ticked already; where both changed something, yours stays. Nothing is deleted here and nothing of yours is sent unless you choose it, and what you send waits on the hub until you settle and submit it there. What is private here is neither compared nor sent. **Undo** works for 30 minutes, and a copy of the project's database as it was before is kept in the project's folder under `hub-copies` (the last five). To go back to one, close the app, delete `photo_organizer.db-wal` and `photo_organizer.db-shm` in the project's folder and put the copy in the place of `photo_organizer.db`; files of documents that were deleted here lie beside the copy
@@ -283,7 +291,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Backend | FastAPI, ~160 REST endpoints in one module (`backend/main.py`), SQLAlchemy over SQLite |
 | Frontend | React 19 + TypeScript + Vite, Tailwind v4, react-query; one large component per tab in `frontend/src/components/` |
 | Data | one project directory per family archive: `projects/<id>/` with its own DB, documents and `project.json` |
-| Schema | version stamped in the DB, idempotent migrations at startup (currently v24) |
+| Schema | version stamped in the DB, idempotent migrations at startup (currently v27) |
 | Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the app window ([The app window](#the-app-window)). It records that port in `.mnemosyne-instance.json` in the app folder, and a second launch that finds it answering (`/api/update/status`) asks it for a window (`POST /api/app/window`), or opens a tab, and exits before importing `backend.main`. On Linux it also restores the system `LD_LIBRARY_PATH` before starting the browser, which otherwise loads the bundle's GLib and dies. The header's power button calls `POST /api/app/quit`, which raises SIGINT so uvicorn shuts down normally and the instance file is removed, with a daemon `os._exit` timer as the backstop |
 | CI | `.github/workflows/build.yml` — every pull request is built for Windows, macOS and Linux, with the bundles kept as artifacts on its run for testing; a push to `main` (a merged PR) builds again and publishes them as a release |
 | Tests | none; changes are verified by exercising the real endpoint or screen |
@@ -297,18 +305,19 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Photos deleted outside the app, gallery going stale | [Gallery maintenance](#gallery-maintenance) | `backend/maintenance.py`, `main.py` (`activate_project`, startup event), `ProjectSwitcher.tsx` |
 | Where photos live, opening a project on another machine | [Library roots](#library-roots) | `backend/library_roots.py`, `project_manager.py` (`_activate`), `scanner.py` |
 | The family tree — layout, controls, PNG export | [Genealogy](#genealogy) | `frontend/src/treeGeometry.ts`, `branchLayout.ts`, `TreeView.tsx`, `FamilyTreeTab.tsx`, `TreeExportModal.tsx` |
-| Person profile, relations, notes, sources | [Genealogy](#genealogy) | `PersonPanel.tsx`, `NoteEditor.tsx`, `_person_dict` / `_note_dict` in `main.py` |
+| Person profile, relations, notes, sources | [Genealogy](#genealogy) | `PersonPanel.tsx`, `PersonEditor.tsx`, `Citations.tsx`, `NoteEditor.tsx`, `_person_dict` / `_note_dict` in `main.py` |
 | Documents, in-app text documents, citations | [Documents and text documents](#documents-and-text-documents) | `DocumentsTab.tsx`, `TextDocumentEditor.tsx`, `DocumentViewer.tsx`, `_doc_dict` in `main.py` |
-| Events and the timeline | [Events and event faces](#events-and-event-faces) | `EventsTab.tsx`, `EventTimeline.tsx`, `_event_dict` in `main.py`, `DescriptionField.tsx` + `mentions.tsx` for the description and title |
+| Events and the timeline | [Events and event faces](#events-and-event-faces) | `EventsTab.tsx`, `EventTimeline.tsx`, `EventEditor.tsx`, `_event_dict` in `main.py`, `DescriptionField.tsx` + `mentions.tsx` for the description and title |
 | Any person picker, or names shown under a name | [Person pickers](#person-pickers) | `familyContext.tsx`, `components/PersonSelect.tsx` |
 | Marking things private, or a new privacy-bearing table | [Privacy enforcement](#privacy-enforcement) | `database.py`, `export_utils.py`, `gedcom_export.py`, `ai/tools.py` |
 | Files and pictures in the browser, what happens when another project opens | [Switching projects](#switching-projects) | `backend/project_files.py`, `fileAddress` in `api.ts`, `ProjectScope` in `App.tsx`, `ProjectSwitcher.tsx`, `tests/test_project_files.py`, `scripts/project_files.mjs` |
 | A schema change or a new column | [Projects and database](#projects-and-database) | `database.py`, `project_manager.py`, `types.ts` |
 | ZIP export, project import, merge import | [ZIP export](#zip-export) | `export_utils.py`, `merge_import.py`, `ExportModal.tsx`, `MergeModal.tsx` |
-| Sharing a branch with a relative | [Collaboration and share profiles](#collaboration-and-share-profiles) | `backend/share_filter.py`, `backend/share_contents.py`, `ShareModal.tsx`, `ShareReview.tsx`, share endpoints in `main.py`, `_redact_persons` in `export_utils.py` |
+| Sharing a branch with a relative | [Collaboration and share profiles](#collaboration-and-share-profiles) | `backend/share_decide.py`, `backend/share_filter.py`, `backend/share_contents.py`, `backend/share_items.py`, `backend/share_sorting.py`, `ShareModal.tsx`, `ShareProfile.tsx`, `ShareParts.tsx`, `ShareItems.tsx`, `ShareSorting.tsx`, `ShareMembership.tsx`, `ShareReview.tsx`, `shareRules.ts`, share endpoints in `main.py`, `_redact_persons` and `_keep_only` in `export_utils.py`, `tests/test_share_decide.py`, `tests/test_share_sorting.py`, `tests/test_share_archive.py` |
 | The family hub: the package, publishing, what a relative can read | [Family hub](#family-hub) | `backend/hub_package.py`, `hub/package_format.py`, `hub/packages.py`, `hub/tree.py`, `hub/app.py`, `tests/test_hub_package.py` |
 | Publishing, invitations and the inbox in the app | [The app's side](#the-apps-side) | `backend/hub_client.py`, `backend/hub_sync.py`, *Family hub* section in `main.py`, `HubTab.tsx`, `HubInbox.tsx`, `tests/test_hub_exchange.py` |
 | The connection code, which address the app may send to | [The app's side](#the-apps-side) | `backend/hub_client.py`, `connection_code` in `hub/package_format.py`, `/api/key` in `hub/app.py`, `HubTab.tsx`, `OpenNetworkQuestion.tsx`, `Settle.tsx`, `tests/test_hub_connect.py`, `scripts/hub_guide.mjs` |
+| The first tree of an empty hub | [The live tree](#the-live-tree), [Uploads and matching](#uploads-and-matching) | `first_branch` and `branch_to_fill` in `hub/app.py`, `FirstTree` in `Settle.tsx`, `useHasTree` in `frontend/src/hub/data.ts`, `HubTab.tsx`, `tests/test_hub_connect.py`, `scripts/hub_empty.mjs` |
 | Taking over somebody else's branch | [Pulling somebody else's branch](#pulling-somebody-elses-branch) | `backend/hub_pull.py`, `backend/pull_compare.py`, `backend/merge_import.py`, `HubBranches.tsx`, `tests/test_hub_pull.py`, `tests/test_pull_compare.py` |
 | The hub's live tree and the computer, in both directions | [Taking changes home](#taking-changes-home) | `backend/hub_home.py`, `backend/hub_pull.py`, `HubBranches.tsx`, `tests/test_hub_take_home.py`, `scripts/hub_take_home.mjs`, `scripts/hub_take_home.py` |
 | Comparing two versions of a tree, taking over a part | [Comparing copies of a tree](#comparing-copies-of-a-tree) | `backend/tree_compare.py`, `backend/tree_apply.py`, `tests/test_tree_compare.py` |
@@ -316,12 +325,12 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | A tree sent from somebody's own app, matching, what is asked | [Uploads and matching](#uploads-and-matching) | `hub/uploads.py`, `hub/matching.py`, `hub/outgoing.py`, `frontend/src/hub/Settle.tsx`, `backend/hub_sync.py`, `HubTab.tsx`, `tests/test_hub_upload.py`, `tests/other_family.py`, `scripts/hub_upload.mjs` |
 | Reviewing on the hub, history, going back | [The review](#the-review) | `hub/review.py`, `hub/contributed.py`, `hub/history.py`, `hub/app.py`, `tests/test_hub_review.py`, `frontend/src/hub/` (`Review.tsx`, `change.tsx`, `Sent.tsx`, `SentPhotos.tsx`, `History.tsx`, `DraftPage.tsx`), `scripts/hub_review.mjs` |
 | What relatives and guests send in | [Contributions](#contributions) | `hub/submissions.py`, `hub/app.py`, `frontend/event.html`, `frontend/src/hub/` (`event.tsx`, `SendPhotos.tsx`, `sending.ts`, `Send.tsx`, `Who.tsx`, `Give.tsx`), `frontend/src/fileCopy.ts`, `scripts/hub_photos.mjs`, `scripts/hub_unreadable.mjs`, `tests/test_hub_contributions.py` |
-| The hub's server: setup, update, backup | [The server](#the-server) | `deploy/`, `hub/backup.py`, `docs/hub-server.md`, `tests/test_deploy.py` |
+| The hub's server: setup, update, backup | [The server](#the-server) | `deploy/`, `hub/backup.py`, `hub/sealed.py`, `docs/hub-server.md`, `tests/test_deploy.py` |
 | A hub on the user's own computer, on the home network | [At home](#at-home) | `scripts/hub-local.sh`, `hub/settings.py`, `hub/__main__.py`, `docs/hub-local.md`, `scripts/hub_guide.mjs`, `tests/test_hub_local.py` |
 | The link of a gathering, photos that look alike | [The review](#the-review) | `hub/alike.py`, `hub/contributed.py`, `hub/app.py`, `frontend/src/hub/` (`Gatherings.tsx`, `SentPhotos.tsx`), `tests/test_hub_gathering.py`, `scripts/hub_gathering.mjs` |
 | Who may call what on the hub, and a gathering from start to end | [Contributions](#contributions) | `docs/hub-access.md`, `docs/hub-gathering-checklist.md`, `tests/test_rehearsal.py`, `tests/load_gathering.py` |
 | The hub against an attacker, and the whole story of it in one run | [Receiving](#receiving) | `hub/allowlist.py` (`refuse_unwanted`), `hub/live.py` (`unfit`), `tests/test_hub_attack.py`, `tests/test_hub_whole.py`, `scripts/hub_attack.mjs`, `scripts/hub_whole.mjs` |
-| Signing in to the hub, roles, invitations | [Accounts and roles](#accounts-and-roles) | `hub/roles.py`, `hub/accounts.py`, `authorize` in `hub/app.py`, `docs/hub-access.md`, `tests/test_hub_accounts.py`, `tests/test_hub_roles.py` |
+| Signing in to the hub, roles, invitations | [Accounts and roles](#accounts-and-roles) | `hub/roles.py`, `hub/accounts.py`, `authorize` in `hub/app.py`, `docs/hub-access.md`, `tests/test_hub_accounts.py`, `tests/test_hub_roles.py`, `tests/test_hub_every_route.py` |
 | One code for the whole family, and how much of the tree somebody sees | [One code for the family](#one-code-for-the-family) | `hub/family.py`, `hub/sight.py`, `roles.SIGHT` in `hub/roles.py`, `Access.sight` in `hub/drafts.py`, `frontend/src/hub/` (`Family.tsx`, `Codes.tsx`, `Members.tsx`, `mayOf` in `data.ts`), `docs/hub-access.md`, `tests/test_hub_family.py`, `scripts/hub_family.mjs` |
 | The page relatives see | [The page for relatives](#the-page-for-relatives) | `frontend/hub.html`, `frontend/src/hub/`, `frontend/hub-public/`, `hub/app.py`, `hub/home.py`, `hub/people.py`, `hub/gallery.py`, `frontend/src/abilities.tsx`, `DESIGN.md`, `scripts/hub.mjs`, `scripts/hub_desk.mjs`, `scripts/hub_desk_rest.mjs`, `scripts/hub_phone.mjs`, `scripts/hub_photos.mjs`, `scripts/hub_fits.mjs`, `tests/test_hub_home.py`, `tests/test_hub_people.py`, `tests/test_hub_gallery.py` |
 | A record that must survive a round trip between databases | [Cross-database identity](#cross-database-identity) | `database.py` (`STABLE_ID_TABLES`), `ensure_stable_ids` in `export_utils.py`, `merge_import.py` |
@@ -329,10 +338,12 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | The AI assistant — tools, prompt, providers, models | [AI assistant (implementation detail)](#ai-assistant-implementation-detail) | `backend/ai/`, `AssistantPanel.tsx`, `AssistantSetup.tsx` |
 | Reading scanned documents, triaging a folder of records | [Reading scanned documents](#reading-scanned-documents) | `ai/doc_reader.py`, `transcriber.py`, `ScanReadModal.tsx`, transcript endpoints in `main.py` |
 | Connections between people from shared photos | [Connections graph](#connections-graph) | `ConnectionsTab.tsx`, `graphLayout.ts`, connection endpoints in `main.py` |
+| The occupations and schools of a person | [Several occupations and schools](#several-occupations-and-schools) | `backend/positions.py`, `frontend/src/positions.ts`, `components/PositionsEditor.tsx`, `tests/test_positions.py` |
+| When a photo was taken, a date given by hand | [The date of a photo](#the-date-of-a-photo) | `backend/photo_date.py`, `frontend/src/photoDate.ts`, `components/PhotoDate.tsx`, `tests/test_photo_date.py` |
 | Place names, autocomplete, the place hierarchy | [Places](#places) | `backend/places.py`, `components/PlaceInput.tsx`, `frontend/src/placeKey.ts` |
 | A field that should offer what was typed before | [Suggesting what the project already uses](#suggesting-what-the-project-already-uses) | `backend/field_values.py`, `components/SuggestInput.tsx`, `components/VocabInput.tsx` |
 | Global search, or the relationship finder | [Global Search](#global-search), [Relationship Path Finder](#relationship-path-finder) | `SearchPalette.tsx`, `RelationPathModal.tsx`, `kinshipLayout.ts` |
-| The app's own window, quitting with it | [The app window](#the-app-window) | `backend/app_window.py`, `launcher.py`, `main.tsx`, `/api/app/*` in `main.py`, `tests/test_app_window.py` |
+| The app's own window, quitting with it | [The app window](#the-app-window) | `backend/app_window.py`, `launcher.py`, `main.tsx`, `AppMenus.tsx`, `/api/app/*` in `main.py`, `tests/test_app_window.py` |
 | Updating, packaging, bundled files | [Auto-update](#auto-update-implementation-detail) | `updater.py`, `launcher.py`, `app_window.py`, `mnemosyne.spec`, `build_linux.sh`, `main.py` (`/api/update/*` + the startup `check_install_result()`), `UpdateBanner.tsx`, `types.ts` (`UpdateStatus`) |
 | Buttons, fields, dialogs, menus, the photo gallery, page headers | [Keeping this document up to date](#keeping-this-document-up-to-date) | `frontend/src/ui/`, `DESIGN.md` (*Components*), `scripts/flows.mjs` |
 | The frame around the tabs: navigation, the rail and folding it, settings menu | [Keeping this document up to date](#keeping-this-document-up-to-date) | `Shell.tsx`, `rail.tsx`, `AppMenus.tsx`, `ProjectSwitcher.tsx`, `App.tsx`, `DESIGN.md` (*Layout*, *Album*, *Branches*) |
@@ -356,7 +367,17 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 - DBSCAN clustering with centroid-based person recognition across re-runs
 - HEIC/HEIF support (iPhone photos)
 - Resumable scanning — picks up where it left off after interruption
+- `scan_status = 'pending'` is shown as *Not scanned yet*. A photo waits like that after a scan that was stopped, after its file has changed, or when a duplicate is kept as a photo of its own. The button in that filter (`POST /api/scan/pending`) scans what waits without walking a folder. Files that are not there are left waiting and counted (`not_found`), because an *Error* would stay on them
 - EXIF metadata extraction (date, camera, resolution)
+
+### The date of a photo
+A photo has two dates. `images.exif_date` is what the file says and is read again by every scan; `images.given_date` is what somebody wrote, as text: `1950-03-04`, `1950-03`, `1950` or `1950s`. The one given by hand wins everywhere, the scanner never touches it, and removing it brings the date of the file back. `backend/photo_date.py` is the only place that knows this.
+
+- **As texts the two sort together**, so a query orders by `Image.date` (`COALESCE(given_date, exif_date)`) and a list by `photo_date.order`, without turning a year into a day. A year comes before the days in it and a decade after its first year.
+- **A decade means ten years** (`photo_date.years`): the assistant's year filter, the years of a face group and the period of a share profile each take a photo of the *1950s* for any of them. In a share profile that is the safe way round: it stays at home if one of the ten does.
+- **`POST /api/images/given-date`** writes one or many; the hub answers with the same handler. The answers of the app carry `date` (the one that counts), `given_date` and `exif_date`. The names of the sorts, `exif_date_desc` and `exif_date_asc`, are older than this and mean `date`.
+- **A merge fills it in** on a photo that is here already only if it is the same file (`content_hash`) and has none here; the undo takes it out again.
+- **The burst signal** of a share profile looks at the time of day, so a photo dated by hand is never part of a burst.
 
 ### Gallery maintenance
 Photos can disappear from disk without the app knowing — moved, deleted in the OS, a drive unmounted, or the project opened on another machine. The app **marks** such an image (`images.missing_since`) and never deletes it on its own: an absent file is far more often a drive that is not plugged in than a deleted photo, and a delete takes the faces, their named clusters and person links with it. An earlier version did delete here, and a project opened where its photo folders did not exist lost the face work for every photo outside the project. The mark clears itself when the file is back; removing a missing image is the user's decision, through the normal delete path.
@@ -391,7 +412,7 @@ A scan attaches new images to the deepest reachable root containing the scanned 
 - Rename, merge, and delete clusters
 - Assign unknown faces to existing or new clusters (with similarity suggestions)
 - Link a cluster to a genealogy person (1 person : 1 cluster)
-- Preview of the 4 most recent photos per cluster (sorted by EXIF date)
+- Preview of the 4 most recent photos per cluster (sorted by date)
 - Batch-delete clusters; empty clusters removed automatically after re-clustering (linked person preserved)
 - Export selected clusters to a ZIP archive
 
@@ -442,15 +463,29 @@ The view opens **fitted** rather than at 1:1, because the graph deliberately spr
 **Statistics**
 - A second view next to the tree (`tree.viewStats` toggle in `FamilyTreeTab.tsx`), computed client-side from the same `persons`/`relations` the tree already has — no separate endpoint, and it respects the active family-group filter
 - Every bar, stat card and completeness row in `StatisticsView.tsx` is clickable: it hands `FamilyTreeTab` a set of person ids plus a label, which switches to the tree view, opens the sidebar, and isolates that set — a `personFilter` that composes with the existing search box, shown as a dismissible chip above the person list. "Longest lived" rows skip the filter and jump straight to that one person's profile
-- `StatisticsView.tsx` splits `occupation` by the same three separators as `field_values.py` for a different job — see [Suggesting what the project already uses](#suggesting-what-the-project-already-uses)
+- `StatisticsView.tsx` counts every occupation of a person and splits each by the same three separators as `field_values.py` for a different job — see [Suggesting what the project already uses](#suggesting-what-the-project-already-uses)
 
 **Person profile**
 - Full name: title, given, middle, surname, nickname
 - Birth/death/christening/burial: date and place (partial ISO dates supported)
 - Age calculation: "Lived N years" or "N years old today"
-- Additional biographical fields: occupation, education, religion, nationality, cause of death
+- Occupations and schools, as many as there were: what, where, from, to
+- Additional biographical fields: religion, nationality, cause of death
 - Relations section: parents, children, siblings, spouses — sorted chronologically
 - Duplicate relationship detection
+- One *Edit* button opens the editor: every detail in one panel, one *Save*
+
+**The person editor is one draft with one Save** (`components/PersonEditor.tsx`, opened from `PersonPanel`). It is an `EditWindow` with `side`: the panel at the right edge, made wide, with the page under it covered, so a click on somebody else in the tree asks before a draft is lost. Name, sex, the four dates and places, cause of death, work, education, religion and nationality are in it; relations, notes and documents keep editors of their own. Save sends only the fields that differ, in one `PATCH`; without a difference nothing is sent. That matters for a date: a person who has only `birth_year` shows the year in the date field, and sending it back would turn a year into a `birth_date` nobody typed. Sources wait for *Save* as well, with negative ids until then, and are stored after the person. If that breaks off half way, what did arrive leaves the draft, so the next Save neither repeats nor doubles it.
+
+#### Several occupations and schools
+
+A person has a list of occupations and a list of schools, in `person_positions`: `kind`, `what`, `place`, `date_from`, `date_to` and the order. `backend/positions.py` is the only code that reads or writes the table.
+
+- **The first entry is the main one.** `persons.occupation` and `persons.education` hold its text (its place, if it has no `what`) and follow the list. Every list of people, the assistant's search and an older version of the app read them. `positions.settle` runs at every start: it is the migration, and it also takes over what an older version of the app did: a column it changed or emptied, a person it deleted without the entries. Every copy that is about to leave is settled too (`_vacuum_copy`).
+- **To everything that compares, the list is one value**, not records with ids: nothing, a text (`"miller"`, one entry with only a `what`), or a list of entries. One plain entry looks the same as before the list, so archives, packages and stored snapshots from then compare as equal. A conflict is about the whole list.
+- **What comes in may add, not replace.** A merge-import, a GEDCOM import and a pull fill in when the other side says everything that is here and more (`adds_only`). Merging two persons keeps the entries of both (`joined`).
+- **In the API** `occupations` and `educations` are the lists. A client that sends only `occupation` changes the first entry and leaves the others.
+- **An entry belongs to its person for privacy.** It is deleted wherever the person is deleted or emptied: `_delete_persons`, `_redact_persons` and `strip_private` in `export_utils.py`.
 
 **Notes**
 - Markdown (headings, bold, italic, strikethrough, lists, blockquotes, code)
@@ -466,7 +501,7 @@ The view opens **fitted** rather than at 1:1, because the graph deliberately spr
 - Only sources with at least one citation (or linked to a document/event) appear in the citation picker
 - An event's "use as source" control in `EventDetailView` is a real on/off toggle, not a one-shot button: it reflects `PersonEvent.source_id` (null when the event has no linked `Source`) and calls `POST /api/events/{id}/promote-to-source` to turn on — idempotent like the document version, reusing the existing `Source` via `Event.source` if one is already linked — or `DELETE /api/sources/{id}` to turn off, which cascades to any citations already made from it
 
-**Every document can back a fact, without being promoted first.** `CitationsInline` in `PersonPanel.tsx` — the "Cite source" pill under a person's birth, death, occupation, christening, burial and marriage facts — offers two tabs: the source library, and **all documents**. Picking a document calls `promote-to-source` and cites the resulting `Source` in one step. This matters because the library only ever contained what somebody had already promoted from a text-document editor, so a freshly scanned certificate was invisible to the one screen that most wants to cite it: the fact it proves. Promotion is idempotent, so citing the same document from several facts still yields a single `Source`. Both tabs are searchable lists rather than a `<select>`, since a project accumulates far more of either than a dropdown can be read at.
+**Every document can back a fact, without being promoted first.** `CitationsInline` in `Citations.tsx` — the "Cite source" pill under a person's birth, death, occupation, christening, burial and marriage facts — offers two tabs: the source library, and **all documents**. A document that was picked becomes a source (`promote-to-source`) only when the citation is stored, in `storeCitation`: at once where the person is read, with *Save* in the person editor. The caller decides which by what it passes as `onAdd` and `onRemove`. This matters because the library only ever contained what somebody had already promoted from a text-document editor, so a freshly scanned certificate was invisible to the one screen that most wants to cite it: the fact it proves. Promotion is idempotent, so citing the same document from several facts still yields a single `Source`. Both tabs are searchable lists rather than a `<select>`, since a project accumulates far more of either than a dropdown can be read at.
 
 **A marriage is a fact of the marriage, not of either spouse.** Year, place, divorce year/place and a *Cite source* pill live on the spouse row in `PersonPanel.tsx` — the row that names the husband or wife — and expand under the chip that was clicked. The citation is stored with `citations.relation_id` set (schema v15), and `list_citations` in `main.py` unions a person's own citations with those of every relation they are part of, so `GET /api/persons/{id}/citations` returns the same marriage sources to **both** spouses. Hanging it off one person instead — which is what encoding the relation id into the `fact` string (`marriage_<id>`) did before v15 — meant a source entered on one screen read as a missing source on the other, and a merge import copied the id across verbatim onto whatever local relation happened to carry that number.
 
@@ -475,7 +510,7 @@ The view opens **fitted** rather than at 1:1, because the graph deliberately spr
 `relation_id` is a plain FK with no cascade behind it, so every path that removes a relation removes its citations first: `delete_relation` and `delete_person` in `main.py`, the duplicate-marriage branch of `merge_persons` (which re-points them at the surviving row rather than dropping them), `_delete_relation_citations` in `export_utils.py`, and `execute_rollback` in `gedcom_import.py`. The order is load-bearing in the export copy, where foreign keys are **on** and every relations delete sits inside a bare `except: pass` — delete the marriage first and the constraint fails, the exception is swallowed, and a marriage the user marked private stays in the ZIP.
 
 **GEDCOM interoperability**
-- **Import**: `.ged` file → persons (including occupation, education, religion, nationality, cause of death), relations, events, notes, sources, documents; preview wizard for merge/create/skip decisions per person
+- **Import**: `.ged` file → persons (including every occupation and school, religion, nationality, cause of death), relations, events, notes, sources, documents; preview wizard for merge/create/skip decisions per person
 - **Export**: standards-compliant GEDCOM 5.5.1 with UTF-8 encoding; see [GEDCOM export](#gedcom-export) below
 
 ### Privacy enforcement
@@ -514,7 +549,7 @@ The view opens **fitted** rather than at 1:1, because the graph deliberately spr
 
 2. **GEDCOM export** (`build_gedcom_zip`): reads a `private_copy()` that went through the same functions, so its queries cannot meet a private row. A placeholder is an `INDI` with only `FAMS`/`FAMC`: no `NAME`, and no `SEX`, not even an inferred one.
 
-3. **AI assistant**: `ai/private_view.py` puts the filter on the database session, around every tool call and around the primer, so a new tool is covered without doing anything. Placeholders load as "?", and mentions in results are neutralised. Rows that are private themselves are also dropped by the tools' own `_priv_ok`, which is what lets `get_document` say that a private document exists. `allow_private` in the assistant settings turns both off. Matching scans against the tree leaves private people out as well, since the model reads the matches. The private and non-private primers are different strings and therefore separate prompt-cache entries.
+3. **AI assistant**: `ai/private_view.py` puts the filter on the database session, around every tool call and around the primer, so a new tool is covered without doing anything, as long as it reads tables that `_criteria` names. Notes and files of a document are in it on their own, because the filter on the document does not reach a query that starts from them. Placeholders load as "?", and mentions in results are neutralised. Rows that are private themselves are also dropped by the tools' own `_priv_ok`, which is what lets `get_document` say that a private document exists. `allow_private` in the assistant settings turns both off. Matching scans against the tree leaves private people out as well, since the model reads the matches. The private and non-private primers are different strings and therefore separate prompt-cache entries.
 
 **Receiving a placeholder.** `merge_import.py` compares the incoming id with the `uuid5` of every local `stable_id` (`_placeholder_matches`). If the receiver has the real person, the placeholder lands on them and changes nothing; otherwise a "?" is created, and later merges recognise it. If the real person arrives afterwards, they take the place of the "?". A placeholder that is passed on keeps its id.
 
@@ -531,7 +566,9 @@ The view opens **fitted** rather than at 1:1, because the graph deliberately spr
 
 **Rich event descriptions.** An event's `title` and `description` hold the same markup a document's do: `@[Name](#pid-N)` mentions in both, and Markdown plus `[n]` citations in the description. The editing surface is the *same component* — `DescriptionField` (`components/DescriptionField.tsx`) for the description, `MentionInput` (`frontend/src/mentions.tsx`) for the title — parameterised by an owner (`{ kind: 'document' | 'event', id }`) rather than forked, because an events tab with a plain textarea beside a documents tab with a rich one is precisely the drift that produced the second copy last time. The owner decides which endpoints the two exported helpers call: `persistDescriptionCitations()` writes the citation diff, `linkMentionedPersons()` writes the links.
 
-Both editors that write an event use it: the event editor (`EventEditor` in `EventTimeline.tsx`, shared by the genealogy timeline, the Events tab and the Images tab) and the Events tab's detail page. In the editor the event may not exist yet — a new event has no id until Save — so citations are held optimistically with negative ids and flushed once `POST /api/events` returns, exactly as the document upload modal does; `owner.id` is `null` until then.
+Two places write an event with it: the event editor (`EventEditor.tsx`) and the description on the Events tab's detail page. In the editor the event may not exist yet, so citations are held optimistically with negative ids and flushed once `POST /api/events` returns, exactly as the document upload modal does; `owner.id` is `null` until then.
+
+**The event editor is one window in all three places** (`components/EventEditor.tsx`): the Events tab, a person's timeline and *Add to event* of the photos. The callers only say what a new event begins with (`prefill`, and `personId` on a timeline). Everything in it is a draft, photos and people too, for an event that exists as well as for a new one, so *Cancel* always means that nothing happened. Save writes the difference from the stored event, field by field; a save without a change writes nothing, not even `updated_at`. If it breaks off half way it reads back what did arrive and the next save continues from there. `year` goes together with `date`, or a cleared date would leave the year behind. Whoever is on a photo that was just added is offered as a participant (`GET /api/images/{id}/persons`). The role `primary` can be chosen only while a person is being added: there is no endpoint that changes it later, and a stored primary cannot be taken off here.
 
 **A mention links the person to the event**, as `participant`. This is the same one-way rule the rest of the app uses: naming somebody in the title or the description adds them, and deleting the mention later does not remove them — the participant list's own ✕ is how a link is removed. `primary` is never assigned this way; being written about is not being the subject of the event.
 
@@ -541,10 +578,10 @@ Both editors that write an event use it: the event editor (`EventEditor` in `Eve
 
 `PATCH /api/events/{id}` reads its body with `exclude_unset`, not `exclude_none`: a field sent as `null` is a field the user cleared. Under `exclude_none` clearing a title, a place or a description was dropped server-side and the save silently changed nothing.
 
-**Photo strips are capped, and the caps live in one place.** An event can hold a whole afternoon's reel, and rendering every thumbnail turned a single event into a wall that pushed the rest of a person's life off the screen. `ROW_PHOTO_LIMIT` and `EDITOR_PHOTO_LIMIT` at the top of `EventTimeline.tsx` are the two limits; nothing else should hardcode a number. They differ in kind, not just in value:
+**Photo strips are capped.** An event can hold a whole afternoon's reel, and rendering every thumbnail turned a single event into a wall that pushed the rest of a person's life off the screen. `ROW_PHOTO_LIMIT` in `EventTimeline.tsx` and `PHOTO_LIMIT` in `EventEditor.tsx` are the two limits; nothing else should hardcode a number. They differ in kind, not just in value:
 
 - The **timeline row** (`ManualEventRow`, the person's life in the genealogy panel) cuts to `ROW_PHOTO_LIMIT` and ends with a plain `+N` marker. It is a glance at what the event holds, and the Events tab is one click away for the whole set, so the cut is not expandable
-- The **editor** (`EventEditor`, shared by the genealogy timeline, the Events tab and the Images tab) cuts to `EDITOR_PHOTO_LIMIT` behind a button that expands and collapses. It has to be reversible: each thumbnail carries the ✕ that detaches that photo, so a photo hidden behind a permanent cut would be impossible to remove
+- The **editor** cuts to `PHOTO_LIMIT` behind a button that expands and collapses. It has to be reversible: each thumbnail carries the ✕ that detaches that photo, so a photo hidden behind a permanent cut would be impossible to remove
 
 **`create_all()` wins over the migration block, so events cascade nothing.** `init_db_schema` calls `Base.metadata.create_all()` *first* and only then runs the `CREATE TABLE IF NOT EXISTS … ON DELETE CASCADE` statements, so for `events`, `event_persons` and `event_images` those statements are dead code: the live tables are the ones SQLAlchemy built from the models, and the models declare no `ondelete`. `PRAGMA foreign_keys` is on for every project connection, so **raw SQL that deletes an event must delete its `event_images` rows first** or the statement fails the constraint — and a failed statement takes the whole delete with it, so one participant-less event holding photos was enough to make *every* person deletion return a 500. The ORM path (`delete_event`) is safe on its own, since `Event.event_images` carries `cascade="all, delete-orphan"`; the raw-SQL paths are `delete_person` in `main.py`, `execute_rollback` in `gedcom_import.py` and `build_export_db` in `export_utils.py`, and all three delete the links before the event.
 
@@ -554,7 +591,7 @@ The event's own detail page in `EventsTab.tsx` is deliberately **not** capped �
 
 ### Documents and text documents
 - Types: birth/death/marriage certificates, passports, military records, land records, wills, letters, photographs, audio, video
-- Type labels live in the `document_types` table, seeded in English by the v2→v3 migration, so they cannot be localised at the source. `frontend/src/docTypes.ts` translates them by their stable `key` via `docType.<key>` translation keys — but only while the stored label still equals the original seed, otherwise a user rename in the type manager would be silently ignored. User-created types are never remapped
+- Type labels live in the `document_types` table, seeded in English by the v2→v3 migration, so they cannot be localised at the source. `frontend/src/docTypes.ts` translates them by their stable `key` via `docType.<key>` translation keys — but only while the stored label still equals the original seed, otherwise a user rename in the type manager would be silently ignored. User-created types are never remapped. An export drops a type of the user's whose documents all stay at home, and gives one of the app's own its seeded name back (`_forget_unused_types` in `export_utils.py`, `DEFAULT_DOCUMENT_TYPES` in `database.py`): the name alone would say what was left out. A type no document uses travels as before
 - Image, PDF, audio and video preview, and a full-screen zoomable carousel for a document's photos or its own multiple files, in the document viewer modal
 - Notes with citations and @ mentions attachable to documents
 - Bulk selection, matching the Images tab's floating selection toolbar, with bulk delete and ZIP download; see [Document bulk download](#document-bulk-download)
@@ -603,7 +640,7 @@ Server-side the same split applies, via `_plain_mentions()` and `_plain_markdown
 
 **Selection UI is shared, not duplicated.** The floating bulk toolbar of the Documents, Images and Clusters tabs is one component, `SelectionBar` in `ui/Toolbar.tsx`, so a user who has learned one has learned the others. Only the action set differs (documents have no privacy toggle or add-to-event action; the ZIP-notes checkbox is unique to documents). Use it for the next tab that grows bulk actions.
 
-`documents.date` (schema v9) is a partial ISO date — `YYYY`, `YYYY-MM` or `YYYY-MM-DD` — alongside the pre-existing `documents.year`, mirroring `events.date`/`events.year`. `year` stays in sync automatically: `upload_document`, `create_text_document` and `update_document` all derive it from `date` server-side when `date` is given and `year` is not, so every listing and sort that already reads `year` (`GET /api/documents`'s `ORDER BY year`, the Documents-tab table column) keeps working unchanged. The year/month/day picker itself is `DatePartPicker`, exported from `EventTimeline.tsx` and reused as-is rather than rebuilt — see the checklist entry below.
+`documents.date` (schema v9) is a partial ISO date — `YYYY`, `YYYY-MM` or `YYYY-MM-DD` — alongside the pre-existing `documents.year`, mirroring `events.date`/`events.year`. `year` stays in sync automatically: `upload_document`, `create_text_document` and `update_document` all derive it from `date` server-side when `date` is given and `year` is not, so every listing and sort that already reads `year` (`GET /api/documents`'s `ORDER BY year`, the Documents-tab table column) keeps working unchanged. The year/month/day picker itself is `DatePartPicker` (`components/DatePartPicker.tsx`), reused rather than rebuilt — see the checklist entry below.
 
 **Two ownership columns, and why both exist.** `documents.person_id` is the original single owner; `document_persons` is the many-to-many junction every listing actually joins on. They must be kept in step by hand:
 
@@ -739,8 +776,8 @@ three hand-rolled copies is what made the `@` mention lists disagree with each
 other, and reconciling them cost more than sharing would have.
 
 **Which columns are a vocabulary is decided in `backend/field_values.py`**, in
-`FIELD_SOURCES`. Currently `persons.occupation` (a list column), `religion`,
-`nationality`, `education`, `cause_of_death` and `title`. Adding a row there is
+`FIELD_SOURCES`. Currently `occupation` (a list column), `education` and the places of both,
+from `person_positions`, and `religion`, `nationality`, `cause_of_death` and `title` of `persons`. Adding a row there is
 the whole backend change; the frontend never names a column, it passes the
 registry key to `VocabInput`.
 
@@ -755,7 +792,7 @@ practice almost every one is distinct, so a suggestion list is noise.
 hold several trades separated by `,`, `;` or `/`; each term comes back as its own
 row flagged `is_part`, so somebody with one trade can take a single term out of
 another person's pair without editing it down by hand. A term identical to a whole
-value is not repeated. `StatisticsView.tsx` splits the same column with the same
+value is not repeated. `StatisticsView.tsx` splits the same text with the same
 three separators for a different job — counting terms, not suggesting them — so
 those two rules are alike on purpose and should change together.
 
@@ -1340,7 +1377,9 @@ The app exits via `os._exit(0)` (not `sys.exit`) one second after launching the 
 
 ### The app window
 
-`backend/app_window.py` starts an installed Chrome, Edge or Chromium with `--app=` and a profile folder of its own, `.mnemosyne-window` in the app folder. The own profile is what makes the window watchable: with the user's profile, the browser would pass the window to the process that already runs and return.
+`backend/app_window.py` starts an installed Chrome, Edge, Chromium, Brave or Vivaldi with `--app=` and a profile folder of its own, `.mnemosyne-window/<browser>` in the app folder. One per browser, because a profile written by a newer version may not open in another browser. The own profile is what makes the window watchable: with the user's profile, the browser would pass the window to the process that already runs and return.
+
+`choose()` takes the browser from the settings, then the system's usual one, then the first of `_KNOWN` that is installed; one that was removed counts as not chosen. The choice is `window_browser` in `config.json`, because it belongs to the computer and not to a project (`GET`/`POST /api/app/browser`, `SettingsMenu` in `AppMenus.tsx`). A new browser is one line in `_KNOWN`; its id has to be a word that the system's names for it contain.
 
 | Situation | What decides that the window is closed |
 |---|---|
@@ -1349,7 +1388,7 @@ The app exits via `os._exit(0)` (not `sys.exit`) one second after launching the 
 | macOS, where the browser stays running without windows | The pages as well, or the end of the process |
 | The browser failed within 20 s, before any page loaded | Nothing: a normal tab opens, and only the power button quits |
 
-`_quit_with_window` in `launcher.py` then waits until `_busy()` is false and lets uvicorn shut down. A second launch asks the running app to open the window, so that it can watch it, and that cancels the wait. Quitting and `_exit_app()` in the updater close the window, because the restarted app has another port.
+`_quit_with_window` in `launcher.py` then waits until `_busy()` is false and lets uvicorn shut down. A second launch asks the running app to open the window, so that it can watch it, and that cancels the wait. Quitting and `_exit_app()` in the updater close the window, because the restarted app has another port. On Linux and macOS that ends the browser's whole process group, because the command may be a script that waits for the real program (Brave).
 
 ### Verifying that the update landed
 
@@ -1478,6 +1517,9 @@ mnemosyne/
 │   ├── scanner.py           # Background, resumable file scanner
 │   ├── privacy.py           # What is held back: private rows, placeholders, mentions
 │   ├── share_contents.py    # Lists what a share archive really contains
+│   ├── share_decide.py      # What goes with a share profile, what stays, and why
+│   ├── share_items.py       # The same, object by object, for the editor of a profile
+│   ├── share_sorting.py     # What waits for an answer, in at most 60 groups
 │   ├── hub_package.py       # Builds the package for the family hub and sends it
 │   ├── hub_client.py        # Address and key of the hub, which addresses are allowed, and the calls to it
 │   ├── hub_sync.py          # Review, publish and collect as background jobs
@@ -1491,7 +1533,10 @@ mnemosyne/
 │   ├── clusterer.py         # DBSCAN + centroid-based clustering
 │   ├── database.py          # SQLite schema, SQLAlchemy models, startup migrations
 │   ├── schemas.py           # Pydantic request/response models
+│   ├── positions.py         # Several occupations and schools of a person
+│   ├── photo_date.py        # Which of a photo's two dates counts
 │   ├── project_files.py     # A file's address holds for one project only
+│   ├── own_page.py          # Answers the app's own page and no other site's
 │   ├── open_project.py      # Which project a call is about, when the hub makes it
 │   ├── project_manager.py   # Multi-project management
 │   ├── app_window.py        # The app's own window: finds a browser, decides when it is closed
@@ -1511,7 +1556,7 @@ mnemosyne/
 │       ├── SettingsContext.tsx        # Global settings (name order, language, auto-update toggle)
 │       ├── docTypes.ts                # Built-in document type keys + translated labels
 │       ├── familyContext.tsx          # Close-relative lookup + lines shown in person pickers
-│       ├── shareRules.ts              # Add an item to a profile's exclusions, or take it off
+│       ├── shareRules.ts              # The rules of a share profile: fields, defaults, and what of them is a decision
 │       ├── shareRecords.ts            # Documents, events and notes as pickable rows
 │       ├── markdown.ts                # Shared Markdown renderer (@ mentions, [n] citations)
 │       ├── graphLayout.ts             # Connections graph layout (components, betweenness, packing)
@@ -1535,12 +1580,15 @@ mnemosyne/
 │           ├── ConnectionsTab.tsx
 │           ├── ImagesTab.tsx
 │           ├── EventsTab.tsx
+│           ├── EventEditor.tsx       # The one editor of an event, opened from three places
 │           ├── EventTimeline.tsx
 │           ├── FamilyTreeTab.tsx
 │           ├── TreeView.tsx           # Interactive family tree (layout + pan/zoom)
 │           ├── PhotoViewer.tsx        # An open photo with its facts: full size (Default, Album), as a page beside the gallery (Album)
 │           ├── TreeExportModal.tsx    # PNG export
 │           ├── PersonPanel.tsx        # Person profile (details, relations, docs, notes)
+│           ├── PersonEditor.tsx       # The one editor of a person's details
+│           ├── Citations.tsx          # The sources of one fact: list and picker, stored at once or as a draft
 │           ├── NoteEditor.tsx         # Markdown notes + citations + @ mentions
 │           ├── RelationPathModal.tsx  # Relationship path finder + PNG export
 │           ├── ExportModal.tsx        # ZIP export settings
@@ -1549,7 +1597,14 @@ mnemosyne/
 │           ├── DocumentViewer.tsx     # Document preview modal (renders Markdown bodies)
 │           ├── TextDocumentEditor.tsx # In-app Markdown documents + citations + photos
 │           ├── PersonSelect.tsx       # Shared person pickers (multi-select, filter combobox)
-│           ├── PhotoPicker.tsx        # Tick single photos by thumbnail (share rules)
+│           ├── PhotoPicker.tsx        # Tick single photos by thumbnail (no screen uses it any more)
+│           ├── ShareModal.tsx         # Sharing as a ZIP: profiles, one of them open, the review
+│           ├── ShareProfiles.tsx      # The list of profiles, in the app and on the hub's screen
+│           ├── ShareProfile.tsx       # One profile: saving, its five parts, what goes
+│           ├── ShareParts.tsx         # Who, the living, what goes, what stays at home
+│           ├── ShareItems.tsx         # What goes, waits or stays, and one object large
+│           ├── ShareSorting.tsx       # Answering what waits, group by group, with the keyboard
+│           ├── ShareMembership.tsx    # Always / by the rules / never on one object, and the button for it
 │           ├── ShareReview.tsx        # Last look at an archive, with "Keep at home"
 │           ├── HubTab.tsx             # Family hub: connecting, sending, and what is under Advanced
 │           ├── HubInbox.tsx           # Family hub: accept, edit or reject what was sent in
@@ -1557,6 +1612,7 @@ mnemosyne/
 │           ├── LockIcon.tsx           # The padlock that marks something private
 │           ├── PlaceInput.tsx         # Shared place field with suggestions from the project
 │           ├── SuggestInput.tsx       # The one text-field-with-suggestions implementation
+│           ├── PositionsEditor.tsx    # The occupations or schools in the person editor
 │           ├── VocabInput.tsx         # Vocabulary field (occupation, religion, …) on SuggestInput
 │           ├── GedcomImportModal.tsx  # GEDCOM import wizard
 │           ├── UpdateBanner.tsx       # Auto-update icon + modal
@@ -1598,7 +1654,7 @@ mnemosyne/
 │   ├── dist/                # ← gitignored: the page for relatives, built from frontend/src/hub
 │   ├── backup.py            # Consistent copy of the data, and the check of a copy
 │   └── admin.py             # python3 -m hub.admin create | list | revoke | administrator | password | accounts
-├── deploy/                  # The hub's server: setup, update, backup, restore, systemd units, Caddyfile
+├── deploy/                  # The hub's server: setup, encrypted disk, update, backup, restore, systemd units, Caddyfile
 ├── tests/                   # unittest, against an invented family (sample_family.py); no real data
 ├── scripts/
 │   ├── check.sh             # One command for "green": frontend build, Python byte-compile, tests
@@ -1606,6 +1662,9 @@ mnemosyne/
 │   ├── shots.mjs            # Screenshots of every tab, and the contrast as drawn
 │   ├── layouts.mjs          # Measures the tree and the kinship layout in Node; run by tests/test_layouts.py
 │   ├── lines.mjs            # Checks the grandparent lines and their strands in Node; run by tests/test_layouts.py
+│   ├── event_editor.mjs     # The event editor in its three places, read back from the server; writes, so only on a copy of the invented family
+│   ├── person_editor.mjs    # The same for the person editor and the sources in the panel
+│   ├── editor_hands.mjs     # What those two share
 │   ├── flows.mjs            # Clicks through the main flows of every tab in one look and mode
 │   ├── first_paint.mjs      # Style and mode at the start: stored, unknown, old and missing values
 │   ├── guide.mjs            # Tries every style and mode in the app and the mock-up
@@ -1620,7 +1679,8 @@ mnemosyne/
 │   ├── hub_upload.mjs       # An upload from a second desktop app: the key, settling, submitting, on a phone and with the keyboard
 │   ├── hub_take_home.mjs    # Brings changes of the hub home in the desktop app, and searches every request for private records
 │   ├── hub_take_home.py     # Starts the hub and the desktop backend for it, and keeps the requests
-│   ├── hub_two_apps.py      # Starts a hub and two real desktop backends for it
+│   ├── hub_empty.mjs        # From an empty hub to the tree with one code, and how much an empty hub is asked
+│   ├── hub_two_apps.py      # Starts a hub and two real desktop backends for them
 │   ├── hub_desk.mjs         # The tree and the people on a computer, each role, and every call against docs/hub-access.md
 │   ├── hub_desk_rest.mjs    # The same for photos, events, documents and connections
 │   ├── hub_desk_hands.mjs   # What these two share
@@ -1688,6 +1748,9 @@ Each project has its own directory (`projects/<id>/`) with its own SQLite databa
 | v21→v22 | `persons.is_private`, `persons.is_placeholder`, guarded on the columns; see [Privacy enforcement](#privacy-enforcement) |
 | v22→v23 | `hub_publications`, `hub_submissions` tables; see [The app's side](#the-apps-side) |
 | v23→v24 | `hub_pulls`, `hub_links` tables; see [Pulling somebody else's branch](#pulling-somebody-elses-branch) |
+| v24→v25 | `share_decisions` table. The record numbers in the rules of share profiles move into it (`_share_records_to_decisions`), guarded on the data: rules that name no record are left alone; see [One place that decides](#one-place-that-decides) |
+| v25→v26 | `images.given_date`, the date of a photo written by hand; see [The date of a photo](#the-date-of-a-photo) |
+| v26→v27 | `person_positions` table; `persons.occupation` and `education` become its first entries; see [Several occupations and schools](#several-occupations-and-schools) |
 
 `Base.metadata.create_all()` runs before the migration block, so new *tables* appear on their own; a new *column* on an existing table still needs an explicit `ALTER TABLE` in the version block.
 
@@ -1764,7 +1827,7 @@ Two things happen outside that numbered order. `ensure_stable_ids()` runs first 
 Every document delete goes through `_delete_documents()`, which clears `document_note_citations` → `document_notes`, then `_delete_document_children()`'s `document_citations` / `document_images` / `document_files` / `document_description_citations`, then `document_persons`, and only then the document row. It is one helper rather than a sequence repeated at each call site because the export connection runs with **`PRAGMA foreign_keys=ON`** and the child tables disagree about what that means: `document_persons`, `document_images` and `document_files` cascade, `sources` and `transcript_pages` set null, and the notes and citation tables declare no action at all. A document carrying a note therefore cannot be deleted until the note is gone — the failed statement aborts the export rather than leaving a dangling row, so an ordering mistake here is a 500, not a silent leak. Images are the same shape via `_delete_images_where()`, which also makes a duplicate that stays let go of an original that leaves. The packer collects the files to zip by reading `stored_name` back out of the already-filtered export DB (`documents` **and** `document_files`, unioned), so a document dropped here never gets its bytes packed either.
 
 **A narrowed export does not orphan a shared document.** Before deleting anybody, `_delete_persons()` hands each document owned by a departing person over to a co-linked person who is staying — `documents.person_id` is only the original owner, while `document_persons` is what every listing joins on, so the document is on the kept person's page and must stay in their export. This is the same rule `delete_person` in `main.py` follows when a person is deleted outright. Only a document that nobody in the selection is linked to is deleted.
-6. **Path rewrite**: image paths updated to `images/<id>_<filename>` (absolute → relative). The copy keeps `library_roots` and each image's `root_id` / `rel_path`, so the receiver learns which photo folder each picture belongs to. Like `source_path`, a root's `last_known_path` and an image's `rel_path` describe the **sender's folder layout** (folder names, drive letters) — that leaves the machine with every archive
+6. **Path rewrite**: image paths updated to `images/<id>_<filename>` (absolute → relative). The copy keeps the `library_roots` that a photo in it lies in, and each image's `root_id` / `rel_path`, so the receiver learns which photo folder each picture belongs to. Like `source_path`, a root's `last_known_path` and an image's `rel_path` describe the **sender's folder layout** (folder names, drive letters) — that leaves the machine with every archive
 7. Pack with DEFLATE compression, streamed to the response
 
 **Streaming gotcha (Windows)**: the archive is written into a pipe, and `os.fdopen(pipe_fd, 'wb')` on Windows returns a file object whose `seekable()` answers `True` while `tell()` only reports the buffer offset. `zipfile` trusts that and writes central-directory offsets computed from the wrong position, producing an archive whose EOCD points near the start of the file — it downloads at full size but no tool can open it. `export_utils.py` wraps the pipe in `NonSeekableWriter`, which hides `seek`/`tell` so `zipfile` takes its streaming path with data descriptors. Any new streaming ZIP endpoint must use the same wrapper.
@@ -1854,7 +1917,7 @@ An `exclude` row names people **and what of theirs is left out**:
 
 `content` may hold `persons` — remove them from the tree entirely — or any of `documents`, `images`, `notes`, `events`, which keep the person and hold back that material. The list is `EXCLUDABLE_KINDS` in `share_filter.py`; `PERSONS_KIND` is the odd one out and the others are `CONTENT_KINDS`.
 
-These were two separate sections at first, *who is taken back out* above *whose material is held back*, and that was a worse shape for a reason worth keeping: they are the same question asked with different force, so the user had to decide which section a row belonged in before they could write it, and a row in the wrong one did something they did not mean. Merged, the row says who, and then how much — and ticking `persons` visibly subsumes the rest.
+The rows are one list in the rules, and the editor shows them in two places: whole people under *Who*, a kind of material under *What goes along*. The history of that: these were two separate sections at first, *who is taken back out* above *whose material is held back*, and that was a worse shape for a reason worth keeping: they are the same question asked with different force, so the user had to decide which section a row belonged in before they could write it, and a row in the wrong one did something they did not mean. Merged, the row says who, and then how much — and ticking `persons` visibly subsumes the rest.
 
 The distinction the checkboxes now carry is real and load-bearing: **removing people cuts the line running through them**, so a branch reachable only via someone excluded is severed from the rest, while holding back their documents leaves the tree whole. That is why `persons` is the default tick on a new row (the strongest reading, to be softened) and why the other boxes are shown ticked and disabled while it is on.
 
@@ -1884,7 +1947,35 @@ They work in both lists, except `notes`, which only works in `exclude`: a note i
 
 One consequence needs handling rather than documenting away: **a kept document outlives its owner.** `_delete_persons` hands it to a co-linked person who is staying if there is one, and otherwise nulls `documents.person_id` before deleting the person — without that the delete fails the foreign key, because the archive is keeping a row that points at somebody it is removing. It arrives as a document of the project, which is what an archive holding a document without its owner actually has.
 
-Ids are the sender's own row ids. That is exactly right while the export runs — it is a filtered copy of their database — and meaningless afterwards, which is why they stay in the profile and never travel in `share.json`.
+This is how the present editor and unsaved rules *say* it. What is stored is a row of `share_decisions` for each record, by `stable_id`: SQLite gives the number of a deleted row out again, and the decision would land on another record. Saving a profile turns the ids into rows (`_store_share_rules`), and reading it puts the rows back among the rules (`_share_rules`) with the mark `"records": "all"`. Rules that come back with the mark replace the decisions made by hand; rules without it only add to them.
+
+### One place that decides
+
+`backend/share_decide.py` answers for every person, photo, document, event and note whether it goes, stays or waits, and why. It is pure like `share_filter.py`, which still says who is selected. The counts of the editor, the review, the ZIP and the hub's package all read this answer (`_share_resolve` in `main.py`), so there is no second calculation to disagree with. The order of the rows, and why, is in `docs/specs/2026-12-26-share-profiles.md`; each row has a test in `tests/test_share_decide.py`.
+
+- **An event that is left out takes its photos, its documents and the sources made from them with it.** A photo that also belongs to another event stays too. So do its copies (`duplicate_of`, or the same `content_hash`), because a copy in another folder is the same picture. Only a photo chosen by hand goes in spite of it. An event that merely has nobody of the profile in it holds nothing back.
+- **`rules.stay`** holds what stays for things to come as well: a folder, a period, a place, the photos with somebody. An entry that is unknown, or whose folder or person is gone, refuses the export (`LostStay`): skipping it would send what somebody wanted to keep.
+- **`rules.ask`** says what to do when a signal speaks against a photo. What waits for an answer does not go. A profile without it, or with `null`, asks nothing: that is how a profile from before sends what it always sent, and how *Ask me about doubtful photos* is switched off. `{}` asks about every signal, and the server writes it into each new profile.
+- **A row of `share_decisions` without a profile** is *never, in any profile*, and counts for profiles made later too.
+- **The export gets a list.** `build_export_db(only=…)` deletes every photo, document and event that is not on it, after all other filters, so the list can only take away and an object nobody thought of stays at home. `None` means no list and an empty list means nothing goes. Which source was made from which record is read before the first delete, because those columns become empty when their target goes.
+
+A profile from before this sends the same or less. If it left out events, `options.events_take_photos` is set to `"new"` once, and the editor and the review show the photos that stay from now on until the user has seen them.
+
+### Deciding thousands in groups
+
+What waits is answered in `ShareSorting.tsx`, one group at a time, with the arrow keys. `backend/share_sorting.py` makes the groups out of the same verdicts as everything else (`GET …/{id}/sorting`); the signals themselves are in `share_decide.py`.
+
+- **A group is an event, or a folder in one month.** Small ones are joined by month, year and decade. If there are more than 60 (`MOST_GROUPS`), the size below which a group counts as small grows by a quarter until there are not: nobody goes through more in one sitting. Events keep their name and stand alone as long as there is room.
+- **An answer never does more than what is on the screen.** *These stay* writes *never* on what is in the group. The whole event, the whole folder, or a signal for good are separate, quieter buttons, and only these hold for later photos too.
+- **Sending a group is weaker than sending by hand.** The decision has `source: "group"`, so a photo that was sent among a hundred others still stays when its event is left out later.
+- **Nothing answered is asked again**, except from *Answered*, which lists the decisions by the group they were given in (`batch`).
+- **The answers are stored in the background** (`numbers: false` leaves out the counting), so the next group stands there at once.
+
+### A word on the object itself
+
+A photo, a document, an event and a person each have the button *Who gets it?*, and so do many ticked photos or documents. It shows every profile with *always*, *by the rules* and *never*, and what follows from it (`POST /api/share-profiles/membership`). *Never, in any profile* is a decision without a profile (`…/anywhere`).
+
+It is one component, `ShareButton` in `ShareMembership.tsx`, and the hub must not have it. The hub draws the same gallery, documents, events and people, so these never import it: they take it from `useAbilities().share`, which `main.tsx` fills for the app and `hub/desk/Desk.tsx` leaves empty. The window with the profiles comes to the family tree in the same way (`shareDialog`). A test walks the imports of the hub's page and fails when one of the `Share…` components is reached.
 
 ### Which photographs, as opposed to which people
 
@@ -1926,33 +2017,41 @@ Redaction runs immediately after the person filter, so everything downstream see
 | `GET/POST /api/share-profiles` | list, create |
 | `PATCH/DELETE /api/share-profiles/{id}` | update, remove |
 | `POST /api/share-profiles/preview` | resolve a rule set **that need not be saved** (rules and living policy travel in the body), so the editor can answer while it is being typed |
+| `POST /api/share-profiles/{id}/decide` | say of some records that they go *always*, *never* or by the *rules*; answers the new numbers, what stays all the same and why, and `before` |
+| `POST /api/share-profiles/{id}/restore` | put `before` back, a former *never* included |
+| `GET /api/share-profiles/{id}/items` | the objects of one kind that go, wait or stay, each with its reason; `q` searches people, events, places, folders, years and names, `because` narrows it to one reason (`event:5`, `stay:0`, `reason:never`), `one` is a single object |
+| `GET /api/share-profiles/{id}/sorting` | what waits, in groups, with the signals and their numbers; `signal` narrows it to one |
+| `GET /api/share-profiles/{id}/answered` | the groups answered so far, newest first |
+| `POST /api/share-profiles/membership` | what each profile says of one object or of many |
+| `POST /api/share-profiles/anywhere` | *never, in any profile*, and taking it back |
+| `GET /api/share-profiles/stay-choices` | the folders and places that can be told to stay |
 | `GET /api/share-profiles/{id}/export` | resolve and hand the person set to the same `stream_project_zip` every other export uses |
 
-`POST /api/share-profiles/contents` lists exactly what an archive would hold. It builds the filtered database in a temporary folder, with the options `_share_export_options` gives the export too, and `share_contents.py` reads it: people (placeholders and redacted ones marked), photos, documents, events and notes, the photos that show somebody held back, the free texts where a held-back person's full name still stands, and `splits_tree`: the left-out people without whom the tree falls into separate parts. `tree_splits()` finds those by comparing connected parts of the archive, not by counting neighbours, because leaving out one parent is harmless while the other still joins the children to the rest. The preview's counts (`_share_counts`) are an estimate, because building the archive copies the whole database and is too slow while typing; they use the same `held_back()` and the content switches, and `tests/test_backend.py` compares the two.
+`POST /api/share-profiles/contents` lists exactly what an archive would hold. It builds the filtered database in a temporary folder, with the options `_share_export_options` gives the export too, and `share_contents.py` reads it: people (placeholders and redacted ones marked), photos, documents, events and notes, the photos that show somebody held back, the free texts where a held-back person's full name still stands, and `splits_tree`: the left-out people without whom the tree falls into separate parts. `tree_splits()` finds those by comparing connected parts of the archive, not by counting neighbours, because leaving out one parent is harmless while the other still joins the children to the rest. The preview does not build the archive, which copies the whole database and is too slow while typing; its counts come from `share_decide.py`, whose list the archive is built from, and the tests compare the two. `preview`, `contents` and `/api/hub/review` take the `profile_id` too, so that decisions count for rules that are not saved yet.
 
-The preview's counts describe the archive *after* redaction. A preview that promised a hundred documents and shipped twenty would be worse than no preview, so `_share_counts` scopes documents, events, notes and photos to `selected − redacted`. The client never computes a person set of its own, which is why the preview and the archive cannot disagree.
+The preview's counts describe the archive *after* redaction. A preview that promised a hundred documents and shipped twenty would be worse than no preview, so documents, events, notes and photos are counted over `selected − redacted`. The client never computes a person set of its own, which is why the preview and the archive cannot disagree.
 
 `last_exported_at` is stamped when the archive is *asked for* rather than when the last byte leaves: the stream outlives the request, and a download the user cancelled still tells them what they last sent.
 
 ### `share_profiles` never travels
 
-It is working state, and the one table here whose leak would be a disclosure about **third parties** — it records who else this archive is shared with, and on what terms. `build_export_db` deletes it unconditionally next to the chat tables. An export toggle would be a way to get that wrong.
+Neither does `share_decisions`. They are working state, and the tables here whose leak would be a disclosure about **third parties** — it records who else this archive is shared with, and on what terms. `build_export_db` deletes both unconditionally next to the chat tables. An export toggle would be a way to get that wrong.
 
 ### The archive says what it is
 
-A share-profile export writes `share.json` beside `project.json`: profile name, sender, export timestamp, a per-export `export_id`, the rules used, the living policy, how many people arrived redacted, how many had each kind of material held back (`stripped`), and the table counts. `merge_import.read_zip_db` reads it back into `share_manifest`, `POST /api/import/merge/preview` returns it as `share`, and `MergeModal.tsx` renders it above the review list.
+A share-profile export writes `share.json` beside `project.json`: profile name, sender, export timestamp, a per-export `export_id`, the living policy, how many people arrived redacted, how many had each kind of material held back (`stripped`), and the table counts. The rules are not in it: they would name what was left out. `merge_import.read_zip_db` reads it back into `share_manifest`, `POST /api/import/merge/preview` returns it as `share`, and `MergeModal.tsx` renders it above the review list.
 
 Without it a project ZIP arriving by email says nothing about itself — a filename, and an offer to fold in a few hundred strangers. Its absence is not an error: a plain project export has none, and neither does anything made before share profiles existed.
 
 ### The UI
 
-`components/ShareModal.tsx` — a profile list and a rule editor, reached from the family tree tab's toolbar and from the project switcher's export row. Person fields are `PersonFilterCombobox` from `PersonSelect.tsx`, so every row carries its life summary and relatives; its `emptyLabel` prop exists because "nobody chosen" means *choose somebody* here rather than the filter's *everybody*.
+`components/ShareModal.tsx` is a `Dialog` reached from the family tree's toolbar and from the project switcher; the hub's *Send* shows the same `ShareProfiles` (the list) and `ShareProfile` (one of them) in its page. On the left stand the parts of the profile, each one line that opens in place (`ShareParts.tsx`), on the right what goes because of it (`ShareItems.tsx`), which reads `/items` and works out nothing itself. Leaving people out is in *Who*, holding back something of theirs in *What goes along*; both are rows of the same `exclude` list. Person fields are `PersonFilterCombobox` with `block`, so every row carries its life summary and relatives.
 
-**The panel stops the click bubble itself** (`onClick={e => e.stopPropagation()}` on the inner div), like every other modal here. `useBackdropClose` closes on any click whose mousedown and click share a target and does **not** check that the target is the backdrop, so a panel that forgets this closes on its own buttons — which reads as the app throwing you back to whatever tab was underneath.
+**Everything is saved at once, and the rules are sent without the decisions.** The server hands out the decisions about single records among the rules; `rulesAlone()` in `shareRules.ts` takes them and the mark `records` out before a save. So a change of the rules cannot take back a decision made in the meantime. Decisions go through `decide` and come back through `restore`. All requests of a profile run one after the other (`inTurn`), and closing the window sends what was not saved yet. A new profile is stored when it chooses somebody for the first time.
 
-**Every export of a profile goes through the review** (`components/ShareReview.tsx`), which is separate from the modal so another screen can end in a different action. It lists what `/api/share-profiles/contents` returns and works out nothing about what travels. *Keep at home* adds the item to the profile's `exclude` list through `shareRules.ts` and saves at once, one request after the other, because two saves landing in the wrong order would leave the item in the profile. The action button stays off until the last choice is saved and the list has been read again.
+**Every export of a profile goes through the review** (`components/ShareReview.tsx`), which is separate from the modal so another screen can end in a different action. It lists what `/api/share-profiles/contents` returns and works out nothing about what travels. *Keep at home* is a decision about that record (`decide`), and *Undo* puts back what was there before (`restore`). Both are saved at once, one request after the other, because two saves landing in the wrong order would leave the item in the profile. The action button stays off until the last choice is saved and the list has been read again.
 
-The preview is debounced rather than sitting behind a button: **a selection nobody previewed is a selection nobody checked.** *Show this selection on the tree* hands the resolved ids to `FamilyTreeTab`'s `applySharePreview`, which clears the family-group filter (a shared branch can reach across one) and reuses the same `personFilter` chip the statistics view already feeds.
+The numbers follow every change rather than sitting behind a button: **a selection nobody previewed is a selection nobody checked.** *Show this selection on the tree* hands the resolved ids to `FamilyTreeTab`'s `applySharePreview`, which clears the family-group filter (a shared branch can reach across one) and reuses the same `personFilter` chip the statistics view already feeds.
 
 ---
 
@@ -1971,7 +2070,11 @@ HUB_DATA_DIR=<existing folder> python3 -m hub.admin administrator "Name" # the f
 
 ### The package
 
-A ZIP, format 1. `hub/package_format.py` defines it for both sides, uses the standard library only, and is the one module of the hub that the desktop app imports.
+A ZIP, format 1, 2 or 3. `hub/package_format.py` defines it for both sides, uses the standard library, `backend/photo_date.py` and `backend/positions.py` only, and is the one module of the hub that the desktop app imports.
+
+Format 2 has one column more, `images.given_date`. It is written only when a photo that travels has a date given by hand (`format_of`), so a hub or an app from before still takes every other package; this one it refuses, with the number of the format in its answer. `read_rows` gives the column in both, empty for format 1, and the digest of a package of format 1 is what it always was.
+
+Format 3 has the table `person_positions` as well. It is written only when somebody has more to say than one plain text, and is refused by an older hub in the same way: update the hub before sending such a tree. Below format 3 the column of `persons` says it all.
 
 | Entry | Content |
 |---|---|
@@ -2020,7 +2123,7 @@ An `id` is a `stable_id`; `pid` is there only to resolve `#pid-12` links in text
 
 ### The live tree
 
-The hub also keeps a project database of its own, with the desktop app's schema, and answers with **the desktop app's own handlers**. `PUT /api/publisher/live` takes a package (`hub_package.send(…, to="live")`) while the hub has no tree yet, and it is live at once; after that it answers 409, because an upload never replaces the tree. The app publishes with `PUT /api/publisher/package?first=true` when `GET /api/publisher/branch` said `has_tree: false` during the review, which tells the user so: one upload is then both the hub's tree and the published branch, and it is refused if a tree has appeared since. Every account and whoever has a member link of that branch may read it. Administrators change it directly, editors in a [draft](#drafts). `GET /api/member/tree` gives the title, the id of the tree that is shown, and the ids of live and the own draft.
+The hub also keeps a project database of its own, with the desktop app's schema, and answers with **the desktop app's own handlers**. `PUT /api/publisher/live` takes a package (`hub_package.send(…, to="live")`) while the hub has no tree yet, and it is live at once; after that it answers 409, because an upload never replaces the tree. The app publishes with `PUT /api/publisher/package?first=true` when `GET /api/publisher/branch` said `has_tree: false` during the review, which tells the user so: the upload is then the hub's tree, and it is refused if a tree has appeared since. **The package itself is not kept, and the branch it came from has nothing published** (`is_live_branch` in `hub/app.py`, `packages.forget`): whoever deletes something from the tree would otherwise leave it readable there. A further package for that branch is answered with 409, and what an earlier version kept goes at the next start. Every account and whoever has a member link of that branch may read it. Administrators change it directly, editors in a [draft](#drafts). `GET /api/member/tree` gives the title, the id of the tree that is shown, and the ids of live and the own draft.
 
 - **`hub/allowlist.py` is the whole surface**: handler, method, path, roles (which become rows of `roles.TABLE`). Each handler is added to the hub's own application with `add_api_route`, and `get_db` is replaced there by the trees the caller may use (`drafts.Access`); `_wrapped` opens a session on the right one. Appending the desktop's route objects or mounting its application would keep the desktop's own session. Paths carry `:int`, or `/api/images/missing` would reach the handler of a photo and answer 422 instead of 404. A wrong method is 404 too.
 - **`backend/open_project.py` says which project a call is about.** `_docs_dir()`, the photo files and `library_roots.active_context()` ask it first. The desktop app never sets it, so nothing changes there.
@@ -2057,6 +2160,8 @@ Somebody with a tree of their own sends a part of it from their desktop app. `hu
 | `POST /api/upload/answer`, `/take` | Session | One answer, null takes it back · into the draft, with `submit` on to the review |
 
 - **The key belongs to one account and opens these three doors only.** There is one for each person, stored as a hash. It ends with a new one, a new password or the removal of the account, and works only while the account is editor or administrator.
+- **An empty hub is filled with the code of an administrator.** The tree goes into the one branch there is. If nobody has made one with `hub.admin create`, the code makes it (`first_branch`), without a publisher key; its title comes from the page, in its language. With several branches the hub cannot tell which is meant. Both refusals are texts in `hub/package_format.py`, because the app tells them apart by their words.
+- **While there is no tree, `GET /api/session` says `tree: false`**, and only then. The page asks for nothing that needs a tree (`useHasTree`), offers only *Home* and *Sync*, and asks for the session every 5 seconds, so that the tree appears by itself. `used_at` of the key tells it that the app has connected.
 - **An upload is a tree of its own until it is settled.** Only its sender can open it, and nothing of it is in the draft. A broken or refused package therefore changes nothing. Taking it over makes the draft anew beside the old one, and one transaction switches. An administrator's goes live at once, with an entry in the history.
 - **Certain are only two things**: the same `stable_id`, or a person the same account has said is the same before (`links`). A photo is also known by its file, and a relation by the two people in it. A similar name is a question, and "two" is an answer like "same"; births or deaths more than `YEARS_APART` apart are not even asked about.
 - **Nothing is taken out of the tree.** What is empty there is filled, what differs is asked, and what is only missing in the upload stays. Differences too small to ask about keep the hub's value: orders and what a program sets (`_UNASKED`), a file or a citation that is another one.
@@ -2089,9 +2194,9 @@ An administrator decides about submitted drafts (`hub/review.py`) and about what
 - **After the decision the draft's trees are deleted.** What remains is `drafts.decision`: every change in words, and what became of it. The editor gets it from `GET /api/draft/decided`; what is in their open draft, in the same words, from `GET /api/draft/told`.
 - **A conflict says who made the other value** (`live_by`), as far as the history can tell: names for what was proposed, "an administrator" without a name for what was written straight into the tree, nothing for a deletion or after going back.
 - **A contribution becomes what the app's inbox would make of it**: `_Acceptance` in `backend/main.py` does both. An accepted photo is drawn anew like an upload and its original deleted. A refused one keeps its file and can be reopened.
-- **What is sent for the hub's own tree is decided here and nowhere else.** `is_reviewed_here` answers the app's inbox with an empty list and `reviewed_here`, because the app would take the original away and what it accepts would only be in the project at home. For any other branch the inbox works as before.
+- **What is sent for the hub's own tree is decided here and nowhere else.** `is_live_branch` answers the app's inbox with an empty list and `reviewed_here`, because the app would take the original away and what it accepts would only be in the project at home. For any other branch the inbox works as before.
 - **A photo comes with a proposal of its place.** The event is that of the guests' link (`event_links.event`, a stable id). The day is the camera's own (`submissions.taken`); a photo without one gets the day of the event, if that is a whole day and the administrator leaves it so. A photo that is in the tree already keeps its day.
-- **A corrected day of a photo changes the photo** if it is a whole day; a year alone becomes a text beside it, because `images.exif_date` cannot say how exactly a day is known.
+- **A corrected date of a photo changes the photo** (`images.given_date`) if it is a day, a month, a year or a decade; anything else ("the summer after the war") becomes a text beside it. The app's own inbox, for a branch without a tree of the hub's own, still keeps every such correction as a text.
 - **Alike** (`hub/alike.py`) means the same content, or a fingerprint of 56 bytes that is near: which of two neighbouring spots is brighter, and 16 colours. It is compared with the first of a group and not from one to the next, or a whole evening would be one group. A fingerprint is made once for each file (`looks`), at most two seconds in one request, so the page asks again until `left` is 0. Until then nothing can be accepted "with the rest", and what is alike never is.
 
 ### Accounts and roles
@@ -2192,6 +2297,7 @@ Everything sent in is a row of `submissions` with the status `new`, `accepted` o
 |---|---|
 | `POST /connect` | A code, or an address and a key: tried first, then kept. `open_network` is the yes to a network without encryption |
 | `GET /status`, `PUT /settings`, `POST /test` | Connection, last publication, number waiting |
+| `GET /tree` | Whether the hub has a tree yet; asks the hub. Without one the screen offers only to send it |
 | `POST /review`, `POST /publish`, `GET /publish/status` | Background job; a review answers like the share contents plus `hub` |
 | `GET` / `POST /members`, `/events`, `DELETE …/{id}`, `POST /qr` | Links, and a link as an SVG code |
 | `POST /inbox/fetch`, `GET /inbox/status`, `GET /inbox?status=` | Collect, and list with the present state of what each is about |
@@ -2225,7 +2331,7 @@ On the hub an editor changes a copy of the live tree ([Drafts](#drafts)). `tree_
 
 ### Pulling somebody else's branch
 
-The **link of a branch** is a member link that may download (`can_download`). The app sends its token as a bearer key to `/api/download/branch` and `/api/download/package`, and revoking the link ends it. The hub puts the ZIP together again from the files it checked; the app checks it once more with the same `unpack()` in `hub/package_format.py`. They are stored per project under `hub_branches` in the app config and never leave the backend.
+The **link of a branch** is a member link that may download (`can_download`). The app sends its token as a bearer key to `/api/download/branch` and `/api/download/package`, and revoking the link ends it. The link of the branch the hub's own tree came from gives that tree as it is now (`package_of_live`), so nothing that was deleted is in it; `bytes` is then an estimate from above, because the package is made when it is asked for. For any other branch the hub puts the ZIP together again from the files it checked; the app checks it once more with the same `unpack()` in `hub/package_format.py`. They are stored per project under `hub_branches` in the app config and never leave the backend.
 
 `hub_pull.py` downloads into `<project>/hub-pulls`, `pull_compare.py` works out what is new, and `merge_import.execute_merge(pull=…)` applies the choices, so there is one merge and one undo.
 
@@ -2259,6 +2365,7 @@ With a personal app key, `POST /api/hub/home/compare` runs the pull above agains
 | `gone` | Deleted on the hub | Stays. Deleting here, or sending it back, is a choice |
 
 - **This computer's side is what a share would hold.** `read_side` runs the export filter (`build_export_db`) and compares its result, so there is no second list of what is private. A record of the hub that belongs to something private here is taken out of both versions and only counted (`private`). The text the user sees as theirs is the real one; `hides` says that taking the hub's would remove a private mention from it, `names_private` that a private person's full name stands in it as plain text.
+- **What the profile says of the living holds here too.** `_kept_at_home` in `main.py` reads the profile of the last publication. Of people it sends as a name only (`KeptHome.names`) no detail, marriage or note is offered, a new event or photo goes without them, and somebody new goes as a name. `Parcel._leave_names` empties the tables again before sending, with the columns of `_redact_persons`, so an outdated page cannot send more. With the living set to *Everything* nothing is held back. If that profile is gone, name only is assumed.
 - **The base has a key of its own** (`live:<branch>` in `hub_pulls` and `hub_links`), apart from the published branch of the same hub. The first publication, which becomes the live tree, is remembered as the base (`remember_first`).
 - **Sending is a small package** through the same door as an upload, so it waits on the hub to be settled. `Parcel` leaves in it what was chosen and, as an id with every other field empty, what that points at; the hub takes an empty field for "nothing said". With a person go their notes and their relations to people the hub has; with an event or document its photos, which the screen shows first.
 - **Sending comes before applying.** If the hub cannot be reached, nothing has changed here. While an earlier upload waits, another is refused, because it would replace it.
@@ -2272,12 +2379,18 @@ With a personal app key, `POST /api/hub/home/compare` runs the pull above agains
 
 - **Every version has its own folder and virtual environment** under `/opt/mnemosyne-hub/releases`, and `current` points to one. Going back is therefore a changed link. `update.sh` copies `hub.db` before the switch and puts it back only if the new version raised the schema, which the old one would refuse to open.
 - **`GET /healthz` answers `ok`** when the database can be read. It is public and says nothing else, not even a version.
-- **A backup takes `hub.db` first and then the files it names** (`hub/backup.py`), as hard links, so it needs no space. The hub deletes a file only after its row; if one is missing, the copy starts again.
-- **The transport is only rsync**, so the storage box needs no shell and the tests use a folder. A `COMPLETE` file is sent last; without it a backup is never offered or used as a base. Old ones are deleted only after a new one is complete.
-- **`restore.sh` checks every file before it stops the hub**, against the package's digest and each contribution's SHA-256, and keeps the replaced data. A restore also brings back revoked links; the script says so.
+- **A backup takes `hub.db` first and then the files it names** (`hub/backup.py`), as hard links, so the copy needs no space; it is encrypted and sent in portions of 512 MB. The hub deletes a file only after its row; if one is missing, the copy starts again.
+- **Everything the hub stores is on an encrypted disk** (`deploy/disk.sh`): a LUKS2 file, `/var/lib/mnemosyne-hub.luks`, mounted at `/var/lib/mnemosyne-hub`. The passphrase is nowhere on the server, so after a restart somebody runs `hub-unlock`. The file takes its whole room at once, or the server's disk could fill up under a file system that believes it has space.
+- **Locked means closed, never "a new, empty hub".** The units start only if the folder is a mount point (`ConditionPathIsMountPoint`), the empty folder below is immutable, and every script asks `need_open` first. Caddy answers with a page that says so, and 503.
+- **What would slip past the encrypted disk is switched off:** swap, crash reports, and `/tmp` for larger uploads (`TMPDIR` in the unit). The access log goes to the system's journal, so it names no link and no search.
+- **No restart by itself**, because the hub would stay closed. `GET /api/home` gives an administrator `restart_due` when Ubuntu's `/run/reboot-required` is there.
+- **Backups are encrypted with a public key** (`hub/sealed.py`); the secret half is only at home. Each file is an object of its own, sent once, and a backup is an encrypted manifest that names them. The server cannot read an old manifest, so `COMPLETE` lists the needed objects in the open, as ids that are an HMAC: a plain hash would tell the storage's provider who has a photo that is here. An object goes when no list names it, and nothing is deleted unless every list could be read.
+- **The disk protects a copied or discarded disk, not a running server.** Whoever is root while it is open can read everything.
+- **The transport is only rsync**, so the storage box needs no shell and the tests use a folder. `COMPLETE` is sent last; without it a backup is never offered. Old ones are deleted only after a new one is complete.
+- **`restore.sh` checks every file before it stops the hub**, against the package's digest and each contribution's SHA-256, and keeps the replaced data. The secret key comes on standard input and stays in `/dev/shm` until the script ends. A restore also brings back revoked links; the script says so.
 - **Python runs as the hub's user, never as root**, or a `-wal` file owned by root could lock the hub out of its database.
 - **Caddy writes no access log**, and the request's address is removed from its error log, because the address of a link is its password.
-- `tests/test_deploy.py` runs the scripts with stand-ins for `systemctl` and `pip`. `setup.sh` is only checked for syntax.
+- `tests/test_deploy.py` runs the scripts with stand-ins for `systemctl` and `pip`. `setup.sh` and `disk.sh` need root and are only checked for syntax, so a change to them has to be tried on a server.
 
 ### At home
 
@@ -2308,7 +2421,7 @@ With a personal app key, `POST /api/hub/home/compare` runs the pull above agains
 | `Gatherings.tsx` | The links for guests, and the sheet of paper with the QR code. On both |
 | `Codes.tsx`, `Family.tsx` | The code for the whole family: making and withdrawing it; what whoever scans it sees, and the page of those who wait. On both |
 | `DraftPage.tsx` | The editor's side: what is in the draft, submitting, undoing, what came back and what became of the earlier ones. On both |
-| `Settle.tsx` | What one's own app has sent: the questions with both sides beside each other, and the key for the app. On both |
+| `Settle.tsx` | What one's own app has sent: the questions with both sides beside each other, the key for the app, and the three steps to the first tree. On both |
 | `change.tsx` | One change in words, its values side by side and the choice. The review, the draft and the history draw with it |
 | `Who.tsx`, `Give.tsx` | A name for a face, a story, a correction |
 | `sending.ts`, `SendPhotos.tsx`, `Send.tsx`, `event.tsx` | Photos on their way, what one sees of them, the page of a member and the page of a guest (`event.html`) |
@@ -2376,7 +2489,7 @@ Reused rows are recorded in `doc_id_remap` so their citations and person links s
 
 Produces a ZIP with `family.ged` (GEDCOM 5.5.1, UTF-8, CRLF) and a `media/` folder.
 
-**INDI records** — `NAME` with `/surname/`; `GIVN`, `SURN`, `NICK`, `NPFX`; vital events (`BIRT`, `CHR`, `DEAT`, `BURI`) with `DATE` and `PLAC`; `DEAT > CAUS` (cause of death); `OCCU`; `EDUC`; `RELI`; `NATI`; `NOTE`; `EVEN` (one per event); `OBJE` (documents + photos — a multi-file document's extra files each get their own `OBJE`, numbered in the `TITL`); `FAMS`/`FAMC`
+**INDI records** — `NAME` with `/surname/`; `GIVN`, `SURN`, `NICK`, `NPFX`; vital events (`BIRT`, `CHR`, `DEAT`, `BURI`) with `DATE` and `PLAC`; `DEAT > CAUS` (cause of death); one `OCCU` for every occupation and one `EDUC` for every school, each with `DATE FROM … TO …` and `PLAC`; `RELI`; `NATI`; `NOTE`; `EVEN` (one per event); `OBJE` (documents + photos — a multi-file document's extra files each get their own `OBJE`, numbered in the `TITL`); `FAMS`/`FAMC`
 
 **FAM records** — `HUSB`/`WIFE` (sex-aware); `CHIL`; `MARR` and `DIV` with date and place; `MARR > SOUR` pointing at the marriage's cited sources, with `PAGE` for the citation detail. A marriage known only from a source and carrying no date or place still gets a `MARR Y` to hang its `SOUR` on — that is how 5.5.1 asserts an event whose detail is unknown. Person-level facts (`BIRT`, `DEAT`, …) do **not** yet carry their citations
 
@@ -2403,7 +2516,9 @@ Produces a ZIP with `family.ged` (GEDCOM 5.5.1, UTF-8, CRLF) and a `media/` fold
 
 - The server binds exclusively to `127.0.0.1` — not reachable from the network
 - CORS restricted to `http://localhost` and `http://127.0.0.1`
-- ZIP imports are path-validated (Zip Slip protection)
+- **Only the app's own page is answered.** Any page in the browser can send requests to this computer, and CORS alone keeps it from reading the answer, not from asking. `OwnPage` (`backend/own_page.py`, the outermost middleware) refuses with 403 a `Host` that is not a name of this computer, and a request to `/api` that the browser says comes from another site. A page from another port of this computer counts as the app's, which development needs (`tests/test_other_sites.py`)
+- **A document cannot act as the app.** Documents come from the hub, from branches and from archives too, and say themselves what they are. A type a browser might run as a page (HTML, SVG, XML, anything unknown) is sent with a policy that allows no script, no form and no loading. `own_page.py` lists the types that cannot act; `project_files.py` puts the policy on every answer of `/api`
+- ZIP imports are path-validated (Zip Slip protection), and so are the file names in the rows of a project archive: one that names a file outside the project, or brings triggers, views or computed columns, is refused whole and leaves nothing
 - **Outbound connections — none sends family data by default:**
 
   | | Sends | Default | Off switch |
@@ -2427,12 +2542,15 @@ Produces a ZIP with `family.ged` (GEDCOM 5.5.1, UTF-8, CRLF) and a `media/` fold
 Each entry below is **trigger → the files that must change together**. They exist because these changes have parts in several places at once, and a change that edits only one part compiles, runs, and is wrong. Read the entries matching your change before you start, and again before you call it done.
 
 - **Anything that sets `images.path` on an existing row** → do it through `library_roots.py` (`refresh_paths`), and give a new row a `root_id` and `rel_path` (or leave both NULL for `assign_unrooted` to fill in on the next activation). `path` is a cache of root location + `rel_path`; a second writer makes the two disagree, and the next activation silently overwrites it — see *Library roots*
+- **Anything that shows, sorts or filters photos by date** → `Image.date` in a query, `photo_date.text` / `day` / `years` / `order` for a row, `img.date` through `formatPartialDate()` on a page; never `exif_date` alone. A database from before the column (an archive, a package) goes through `photo_date.sql(conn)`. Another form of the text → `photo_date.read`, `readPhotoDate` in `photoDate.ts`, `formatPartialDate`, and `tests/test_photo_date.py`
+- **Anything that reads or writes an occupation or a school** → through `backend/positions.py` (`read`, `write`, `of`, `give`), never the column alone, which says only the first; on a page `person.occupations` with `usePositionText()`. One more part of an entry → `PARTS` there, the model, a new package format, `gedcom_export.py` and `_parse_position`, `PositionsEditor.tsx`, and `tests/test_positions.py`
 - **New content toggle (ZIP)** → add row to *ZIP export* content table; update `build_export_db` in `export_utils.py`, endpoint in `main.py`, `api.ts`, `ExportModal.tsx`, and all three callers
 - **New content toggle (GEDCOM)** → update *GEDCOM export*; update `build_gedcom_zip` in `gedcom_export.py` and endpoint in `main.py`
-- **A new endpoint that sends a file or a picture** → its address goes through `fileAddress` in `api.ts`, never a string in a component; the server side needs nothing. Add its path to `FILES` in `tests/test_project_files.py`. **State in `App.tsx` or `Shell.tsx` that holds an id** → clear it where the others are cleared when `project` changes. Then run `node scripts/project_files.mjs` — see *Switching projects*
+- **A new endpoint that sends a file or a picture** → its address goes through `fileAddress` in `api.ts`, never a string in a component; the server side needs nothing. Add its path to `FILES` in `tests/test_project_files.py`; a new type that has to open as itself also goes into `NO_PAGE` in `own_page.py`. **State in `App.tsx` or `Shell.tsx` that holds an id** → clear it where the others are cleared when `project` changes. Then run `node scripts/project_files.mjs` — see *Switching projects*
 - **New note syntax** → update *Note serialisation* table; add entry to `_MD_PATTERNS` in `gedcom_export.py`
 - **New colour, or a new surface in the desktop app** → use a token from `index.css`, never a hex value in a component; its value for a style and a mode stands in `looks.css`: colour in the block with `data-mode`, form (font, corner, spacing) in the block of the style alone. A rule that means "on a light page" asks for `[data-mode="light"]`, never for a style. Run `scripts/contrast.py`, and `scripts/shots.mjs --audit` against an invented project (`scripts/try-looks.sh`). A canvas or a saved picture takes its colours from `token()` in `look.ts`
 - **A control, dialog, menu or list state in the desktop app** → take it from `frontend/src/ui/`; do not build a second one in a tab. A new piece, or a new state of one, also goes on the gallery page (`ui/Gallery.tsx`, `/?gallery` on the development server only) and into `DESIGN.md` → *Components*. Then run `scripts/flows.mjs` in every look, and Default in both modes
+- **An editor of a record** (an event, a person) → `EditWindow` (with `side` where it belongs to the panel at the right), or `EditGroup`, `SaveBar` and `useUnsaved` where it is not a dialog, all in `frontend/src/ui/Editing.tsx`: groups of labelled fields, *Save* and *Cancel* in view, a question before unsaved changes are lost. Nothing is written before *Save*. A change to the event editor is tried with `scripts/event_editor.mjs`, and on the hub with `scripts/hub_desk_rest.mjs`; to the person editor with `scripts/person_editor.mjs` and `scripts/hub_desk.mjs`. **A new detail of a person that is typed** goes into `TEXTS` in `PersonEditor.tsx` with a field in its group, and into the *Details* of `PersonPanel.tsx`
 - **New tab, or something that belongs in the header** → `Shell.tsx` (one arrangement for every style; a button of the rail is a `RailButton` from `rail.tsx`, so it also works folded), `App.tsx`, `tab.*` in both dictionaries, `TABS` in `scripts/shots.mjs` and a flow in `scripts/flows.mjs`. The tab writes one `PageHeader` and never asks where it is drawn. A page that stands beside the tab (an open photo in Album) is drawn into the slot of `BesideContext`, from the same file
 - **New look, or one deleted** → `looks.css` (with its mark for the open tab, *The shell*), `LOOKS` in `look.ts`, the head script and font links in `index.html`, `app.look.*` in both dictionaries, `LOOKS` in `scripts/contrast.py`, `DESIGN.md`. Every style has a colour block for dark and one for light; then `node scripts/first_paint.mjs`
 - **A screen of the hub mock-up, or a token it uses** → `node scripts/mockup.mjs` and `node scripts/mockup_shots.mjs --audit` in all six combinations of style and mode, Default, light, at 390 px first; a new step of a reader goes into `mockup.mjs`. A link or button that looks like a shared one takes its class (`ui-secondary`, `ui-search`), or it stays grey by daylight
@@ -2462,7 +2580,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **A text field whose values repeat across the project** (an occupation, a religion, anything with a small vocabulary) → add a `FieldSource` to `FIELD_SOURCES` in `backend/field_values.py` and render the field with `VocabInput` passing that registry key; invalidate `['field-values']` in the mutation that writes it. Do **not** build a second suggestion dropdown — `SuggestInput` is the one implementation, and a wrapper supplies options and row decoration only. Names and event titles do not belong in the registry; see *Suggesting what the project already uses* for why
 - **New field that holds a place** → use `PlaceInput` from `components/PlaceInput.tsx` rather than an `<input>`, add the column to `PLACE_COLUMNS` in `backend/places.py` (nothing else enumerates them, so a column missing there is a place the suggestions and the statistics cannot see), and invalidate `['places']` in the mutation that writes it alongside the resource's own keys. Never split a place string in the browser — the levels arrive already split, and a second heuristic for what a house number is drifts silently. See *Places*
 - **New person picker anywhere in the UI** → build it on `useFamilyContext` + `<FamilyContextLines>` from `familyContext.tsx`, or on `PersonMultiSelect` / `PersonFilterCombobox` from `components/PersonSelect.tsx`. Rolling a fourth hand-written relative lookup is how the pickers drifted apart last time
-- **New year/month/day date input anywhere in the UI** → use `DatePartPicker`, exported from `EventTimeline.tsx` (year field, then a month `<select>` once a year is entered, then a day `<select>` once a month is entered). It produces the same partial-ISO string (`YYYY` | `YYYY-MM` | `YYYY-MM-DD`) that `formatPartialDate()` reads, so a value it writes is a value every other date display already knows how to render
+- **New year/month/day date input anywhere in the UI** → use `DatePartPicker` from `components/DatePartPicker.tsx`, with `size="md"` in a form (year field, then a month `<select>` once a year is entered, then a day `<select>` once a month is entered). It produces the same partial-ISO string (`YYYY` | `YYYY-MM` | `YYYY-MM-DD`) that `formatPartialDate()` reads, so a value it writes is a value every other date display already knows how to render
 - **New dismissible banner or other "I've seen this" UI state** → persist it, in `localStorage` for a per-device preference. `App.tsx` mounts each tab behind a ternary, so a tab is fully **unmounted** when you navigate away and plain `useState` is back to its initial value the moment you come back — a dismiss that only sets component state looks like it works and reappears a click later. Where the thing being dismissed is a *count* that can grow (the Scan tab's duplicate banner), store the count that was dismissed rather than a boolean, so the banner returns when there is genuinely something new to see
 - **New tab that grows bulk selection actions** → use `SelectionBar` from `ui/`, as the Images, Clusters and Documents tabs do: the count, the actions of the tab, and a trailing "Clear"
 - **Any UI that shows a person's name** → render it through `displayPersonName(person, nameOrder)`. The stored `persons.name` is always composed in one fixed order by `_derive_display_name()`, so printing it directly ignores the user's setting. Where an answer carries only an id and the stored name, `useNameOf()` from `PersonSelect.tsx` finds the parts; whoever changes a name calls `refreshNames`. If the payload is a stub rather than a full person, give the stub its name parts server-side (see `_doc_person_dict`)
@@ -2493,16 +2611,18 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **New column with an FK into `relations`** (or into any table whose rows the export copy deletes) → delete the child rows **before** the parent in every path that removes a relation: `delete_relation`, `delete_person` and `merge_persons` in `main.py`, `_delete_relation_citations` in `export_utils.py` (called ahead of both the person-subset delete and the `is_private=1` delete), and `execute_rollback` in `gedcom_import.py`. Carry the column through `read_zip_db` + `execute_merge` in `merge_import.py` as a **remapped** id — an incoming relation id means nothing locally — and read it with the `_has_column` guard so an older ZIP does not lose the whole table. Getting the delete order wrong is silent rather than loud: foreign keys are on in the export copy and its relation deletes sit in `try: … except: pass`, so the failed constraint is swallowed and the row survives into the ZIP
 - **A new kind of file travelling in the project ZIP** → three places, and the third is the one that bites: copy it under its own prefix in **both** `create_project_zip` and `stream_project_zip`, rewrite the absolute path stored in the DB to the archive-relative one *before* `project.db` is written (the streaming builder writes the database first), and add the inverse rewrite to `import_project_zip`. `_stage_scan_files` / `_restore_scan_paths` are the worked pair. Anything large enough to matter also needs an opt-in flag threaded through `build_export_db` → both ZIP builders → the endpoint → `ExportModal`, defaulting to off
 - **New table whose rows travel between databases** (project content, as opposed to working state) → give it a `stable_id`: add the model column with `default=_new_stable_id`, add the table name to `STABLE_ID_TABLES` in `database.py` (the ALTER, the index and both backfills read that tuple, so nothing else enumerates them), carry the column through `read_zip_db` behind the `_sid()` guard in `merge_import.py`, check `_find_by_stable_id` before that section's own dedup, and write `_claim_stable_id` on insert. Without it the row cannot survive a round trip: the merge has to guess which local row it is, and for anything without a name to match on it cannot guess at all. See [Cross-database identity](#cross-database-identity)
-- **New selection rule for share profiles** → add it to `RULES` and `_rule_ids` in `backend/share_filter.py`, to `RULE_FIELDS` and `RULE_ORDER` in `ShareModal.tsx`, to the `ShareRule` union in `types.ts`, to the rules table in *Collaboration and share profiles*, and add `share.rule.<name>` to **both** dictionaries. The rule names are stored inside every profile's `rules_json`, so renaming one silently empties every profile that used it
+- **New selection rule for share profiles** → add it to `RULES` and `_rule_ids` in `backend/share_filter.py`, to `RULE_FIELDS` in `shareRules.ts` (its order is the order on the screen), to the `ShareRule` union in `types.ts`, to the rules table in *Collaboration and share profiles*, and add `share.rule.<name>` to **both** dictionaries. The rule names are stored inside every profile's `rules_json`, so renaming one silently empties every profile that used it
+- **New reason for something to stay at home** → a row in `judge_…` in `backend/share_decide.py`, in the table of `docs/specs/2026-12-26-share-profiles.md` and in `tests/test_share_decide.py`. Never a delete of its own in `build_export_db`: the counts and the review would not know of it. Its words are `share.why.<reason>` in **both** dictionaries (`useReason` in `ShareMembership.tsx`), and `TOLD` in `share_items.py` if the user asked for it. A new signal also goes into `SIGNALS` (its place there says which reason is shown first), `ShareSignal` in `types.ts` and `share.signal.<name>` in both dictionaries; a new standing answer into `_standing`, `ShareStay` in `types.ts`, `useStayName`, `KeepDialog` in `ShareParts.tsx` and `share.kind.<by>`
+- **New place where an object can be put in or kept out of a profile** → `useAbilities().share`, never an import of `ShareMembership.tsx`: the hub draws the same screens
 - **New way to send an archive out** → end it in `ShareReview.tsx` with its own `actionLabel` and `onAction`, never with a direct download from a profile
-- **New kind of item in the review** → `describe()` in `backend/share_contents.py`, `ShareContents` in `types.ts`, `ReviewKind` in `shareRules.ts`, `TABS` in `ShareReview.tsx`, and a record rule of the same name (next entry), or *Keep at home* does nothing
+- **New kind of item in the review** → `describe()` in `backend/share_contents.py`, `ShareContents` in `types.ts`, `ShareKind` in `types.ts`, `KINDS` in `ShareItems.tsx`, a branch in `find()` in `backend/share_items.py`, `TABS` in `ShareReview.tsx`, and a record rule of the same name (next entry), or *Keep at home* does nothing
 - **New screen that shows people** → a placeholder (`is_placeholder`) must not link to a profile. `displayPersonName` already prints "?", and `personMatches` keeps placeholders out of pickers
-- **New rule that selects records rather than people** → add it to `RULES` **and** `RECORD_RULES` in `backend/share_filter.py`, return an empty set for it in `_rule_ids` (or its `ids` are read as person ids by the fallthrough), handle it in `resolve_record_ids`, act on it in `build_export_db` — exemption via `_keep_clause` for the include side, an outright delete for the exclude side — and check what happens to a row it *keeps* whose owner is deleted: a surviving foreign key into `persons` fails the person delete outright. On the front end it needs a `RULE_FIELDS` entry naming its record kind, a place in `RULE_ORDER`, a branch in `useRecordOptions` (`shareRecords.ts`; photos have `PhotoPicker.tsx`), and its `share.rule.<name>` label in **both** dictionaries
+- **New rule that selects records rather than people** → add it to `RULES` **and** `RECORD_RULES` in `backend/share_filter.py`, return an empty set for it in `_rule_ids` (or its `ids` are read as person ids by the fallthrough), handle it in `split_records` and `_marks` in `share_decide.py`, give its kind a table of verdicts there, act on it in `build_export_db` — exemption via `_keep_clause` for the include side, an outright delete for the exclude side — and check what happens to a row it *keeps* whose owner is deleted: a surviving foreign key into `persons` fails the person delete outright. On the front end add it to `RECORD_RULES` in `shareRules.ts`, or `rulesAlone()` sends the decision back as a rule
 - **New way to decide which images travel** → it belongs in the cluster derivation at the top of `build_export_db`, next to `photo_person_ids` and `no_photos`, **not** in `_strip_photos`. The two do different jobs: the derivation decides which images survive at all, `_strip_photos` decides who is still named on the survivors. Wiring a photo filter into the second gives the user fewer *names*, not fewer *pictures*
-- **New kind of material a share profile can hold back** → add it to `CONTENT_KINDS` in `backend/share_filter.py` (which `EXCLUDABLE_KINDS` extends), write its `_strip_*` helper in `export_utils.py` and register it in `_STRIP_HANDLERS`, add it to `CONTENT_KINDS` in `ShareModal.tsx` and to `ShareContentKind` in `types.ts`, give it a `share.content.<kind>` label in **both** dictionaries, and count it in `_share_counts`' `bearers()` call for that kind. A kind added to the rule vocabulary but not to `_STRIP_HANDLERS` is accepted by the editor, shown in the preview, and then silently ignored by the export — the worst of the three outcomes, because the user is told it worked
+- **New kind of material a share profile can hold back** → add it to `CONTENT_KINDS` in `backend/share_filter.py` (which `EXCLUDABLE_KINDS` extends), write its `_strip_*` helper in `export_utils.py` and register it in `_STRIP_HANDLERS`, add it to `CONTENT_KINDS` in `shareRules.ts` and to `ShareContentKind` in `types.ts`, give it a `share.content.<kind>` label in **both** dictionaries, and ask `people.bearers()` for that kind in `share_decide.py`. A kind added to the rule vocabulary but not to `_STRIP_HANDLERS` is accepted by the editor, shown in the preview, and then silently ignored by the export — the worst of the three outcomes, because the user is told it worked
 - **New column on `persons` that is biographical rather than structural** → add it to `_REDACTED_COLUMNS` in `export_utils.py`. A column missed there survives redaction, which is the one place in this feature where a mistake sends a living person's details to somebody who was told they would not get them
-- **New table or column that points at a person, document or source** → `backend/privacy.py` (`held_back()`, and `_SOURCE_REFS` if it cites sources), the matching delete in `strip_private` / `_delete_persons` / `_delete_documents` in `export_utils.py`, and `_criteria` in `ai/private_view.py`. Put a `MARKER` text in `tests/sample_family.py`, or the tests cannot see it leak
-- **New column or table relatives should see on the hub** → `_LAYOUT` in `hub/package_format.py` (what is not listed never leaves), a higher `FORMAT` there if a hub is already in use, the named field in `hub/tree.py`, and the package table in *Family hub*. A text column that can hold a path needs cleaning in `hub_package.py`
+- **New table or column that points at a person, document or source** → `backend/privacy.py` (`held_back()`, and `_SOURCE_REFS` if it cites sources), the matching delete in `strip_private` / `_delete_persons` / `_delete_documents` in `export_utils.py`, and `_criteria` in `ai/private_view.py`. Put a `MARKER` text in `tests/sample_family.py`, or the tests cannot see it leak. `tests/test_markers.py` makes its project from the schema and covers a new column by itself; a new table counts there as one that never leaves, until it gets a line in `ROOTED` or a foreign key says whose its rows are
+- **New column or table relatives should see on the hub** → `_LAYOUT` in `hub/package_format.py` (what is not listed never leaves), a new number in `FORMATS` and `SINCE_…` there if a hub is already in use, as `given_date` has it, the named field in `hub/tree.py`, and the package table in *Family hub*. A text column that can hold a path needs cleaning in `hub_package.py`
 - **New screen or text on the page for relatives** → its place in `frontend/src/hub/places.ts` and `App.tsx`, its URL in `hub/api.ts`, `hub.*` keys in both dictionaries, a step in `scripts/hub.mjs` and in `scripts/hub_fits.mjs`, and a look at 390 px. Its text has one of the four sizes in `hub.css` (`DESIGN.md`, *Typography*); a changed one stands in `scripts/text_scale.mjs` and `hub/static/hub.css` as well. A new kind of resource (a font, a frame, another host) also needs the CSP in `hub/app.py`
 - **Buttons beside each other on the hub** → `className="buttons"` (`frontend/src/hub/pieces.css`), never a bare `flex gap-2`: the shared buttons do not break their words, so a longer language pushes the last one off the screen. A text that shows only its beginning gets `data-excerpt`, and the rest of it has to be one tap away
 - **A changed answer in `hub/home.py`** → `frontend/src/hub/types.ts` and `tests/test_hub_home.py`; in `hub/people.py` → `types.ts`, `tests/test_hub_people.py`; in `hub/gallery.py` → `types.ts`, `tests/test_hub_gallery.py`, `scripts/hub_photos.mjs`
@@ -2515,11 +2635,13 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **New column that accepting fills** → through the same commit-free helper as the ordinary endpoint (`_new_person`, `_change_person`, …); a `commit()` inside one would break the single transaction
 - **Any new table or column** → `TABLES` or `LEFT_OUT` in `backend/tree_compare.py`, compared or left out with a reason; `tests/test_tree_compare.py` fails until it is
 - **New column of a person, relation, document, event, note or source** → if the package carries it, `FIELDS` in `pull_compare.py` (what is missing there is never offered), `read_zip_db` and the insert in `merge_import.py`, and its label in `HubBranches.tsx` or `getFieldLabels` in `MergeModal.tsx`
+- **A new thing that rides along with something sent on the Sync page** → ask `side.kept` in `both_ways` first, or what the user keeps at home goes without a tick
+- **New detail of a person or a marriage that a name-only person must not carry** → `_REDACTED_COLUMNS` or `_REDACTED_MARRIAGE` in `backend/export_utils.py`; the comparison with the hub reads the same lists (`ONLY_NAME` in `backend/hub_home.py`). `tests/test_hub_living.py`.
 - **A new kind of difference with the hub's live tree** → `both_ways` and `ADDED` or `SHOWN` in `backend/hub_home.py`, `Parcel` if it can be sent, `PullChange` / `PullRecord` in `types.ts`, `HubBranches.tsx`, `home.*` in both dictionaries, `tests/test_hub_take_home.py`
 - **New table that `execute_merge` writes** → recorded for the undo (`tie`, `made` or `added_rows`), and compared in `tests/test_hub_pull.py`, which checks that an undone pull leaves no trace
 - **A table or column that relatives with a family code should see** → `SHOWN` in `hub/sight.py`; it is hidden until it is there. Anything told from outside the tree looks at `Access.sight`. `tests/test_hub_family.py` reads every route with every choice.
 - **A page, a sheet or a button of the hub that not everybody may use** → `mayOf` in `frontend/src/hub/data.ts`, `usePlaces` and the redirect in `App.tsx`; a tab or section of the desktop app's components → `sees` in `abilities.tsx`, and what it asks for in `needs` of `desk/calls.ts`. `scripts/hub_family.mjs` opens every page as somebody who sees only the tree
-- **New route on the hub** → its row in `hub/roles.py` (the hub does not start without it) and in `docs/hub-access.md`, with a test. If viewers may call it, also how much they have to see (`roles.SIGHT` or `Entry.sight`). `tests/test_hub_roles.py` calls the route as every role, `tests/test_rehearsal.py` compares the page. One that takes an id, a text or a file also gets a try in `tests/test_hub_attack.py`
+- **New route on the hub** → its row in `hub/roles.py` (the hub does not start without it) and in `docs/hub-access.md`, with a test. If viewers may call it, also how much they have to see (`roles.SIGHT` or `Entry.sight`). If no rule of `STATED` in `tests/test_hub_every_route.py` fits it, or it opens to others than the rule says, that has to be stated there too. `tests/test_hub_roles.py` calls the route as every role, `tests/test_rehearsal.py` compares the page. One that takes an id, a text or a file also gets a try in `tests/test_hub_attack.py`
 - **A column that is not plain text in what the hub takes** (a number, a list, a link) → `unfit` in `hub/live.py`, or a wrong value breaks every page that reads it; `HUB_ATTACK=all` tries all values of `tests/test_hub_attack.py` instead of a few. **A text the hub shows** → `hostile()` in `scripts/hub_sample.py` fills it by itself unless it stands in `NOT_TYPED`
 - **A handler of the desktop app that the hub should answer with too** → an `Entry` with its roles in `hub/allowlist.py`, its row in `docs/hub-access.md`. It must take `db` and reach the project only through it, `_docs_dir()` and `open_project`. **A handler that is listed there and gets a new field** → a field that says where something lies goes into `PATHS`; anything else in it is seen by every member. **One that writes** → a request that uses it in `WRITES` in `tests/test_hub_drafts.py`, which fails until the comparison sees it; stored files only through `open_project.write_text` and `remove_file`, and only `db` for the database. **A new import at the top of `backend/main.py`** → `requirements-hub.txt`, or the hub's server does not start
 - **A new column of a table the package carries, `NOT NULL` without a default in the database** → `FILLED_IN` in `hub/live.py`
@@ -2531,9 +2653,11 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **A new kind of tree on the hub** (a kept version, for example) → `known_trees` in `hub/live.py`, or the next start deletes it and its files
 - **New member endpoint on the hub** → on the `member` router with the `Branch` dependency, and `not_found()` for anything missing, so that a foreign id cannot be told from an unknown one
 - **New file or folder in the hub's data** → `_wanted()` and `problems()` in `hub/backup.py`, or it is missing from every backup without a word
+- **A new question of the hub's page that needs a tree** → `enabled` with `useHasTree()` in `frontend/src/hub/data.ts`; `scripts/hub_empty.mjs` finds it if it is asked on an empty hub
 - **New reason why the app cannot reach or use its hub** → a `code` on the `HubError` in `hub_client.py`, `hubTab.wrong.<code>` in both dictionaries, `tests/test_hub_connect.py`
 - **A browser function on the hub's page that needs a secure context** → a way without it, and a step in `scripts/hub_guide.mjs`: at home there is no HTTPS
 - **A step or a text of `scripts/hub-local.sh`** → `docs/hub-local.md`, which quotes it, and `tests/test_hub_local.py`
+- **Something the hub writes outside its data folder** (a log, a temporary file) → below `/var/lib/mnemosyne-hub`, or it lies unencrypted on the server's disk
 - **New setting, port or folder of the hub's server** → `hub/settings.py`, `hub.env` in `deploy/setup.sh`, `ReadWritePaths` in `deploy/mnemosyne-hub.service`, `docs/hub-server.md`
 - **New `is_private` on a table** → (1) add `ALTER TABLE … ADD COLUMN is_private BOOLEAN NOT NULL DEFAULT 0` in a new version block in `database.py`; (2) include `is_private` in the relevant `_xxx_dict` serialiser in `main.py`; (3) add its rows to `held_back()` in `backend/privacy.py` and delete them in `strip_private` in `export_utils.py`, children first (`verify_private_gone` finds the new column by itself and stops the export until you do); (4) hide them in `_criteria` in `ai/private_view.py`, and add a marked row to `tests/sample_family.py`; (5) add `togglePrivacy` call to `api.ts`; (6) update the TypeScript interface in `types.ts`; (7) add the padlock button to the relevant component
 

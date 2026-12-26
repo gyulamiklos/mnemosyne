@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""A hub and two real desktop backends, for scripts/hub_upload.mjs.
+"""A hub and two real desktop backends, for scripts/hub_upload.mjs and scripts/hub_empty.mjs.
 
-    MNEMOSYNE_APP_DIR=<scratch> scripts/hub_two_apps.py <empty folder>
+    MNEMOSYNE_APP_DIR=<scratch> scripts/hub_two_apps.py <empty folder> [--empty | --empty-branch]
 
 A's app has the invented family of tests/sample_family.py and fills the hub with it. B's has that of
 tests/other_family.py, which overlaps with it. Two editors are there for B, one for each size of screen.
+With --empty nothing is sent and there is no branch, with --empty-branch one made in the terminal: only
+A's app is there, and what the hub has written so far is in `log`.
 Prints one line of JSON when it is ready and runs until it is stopped.
 """
 
@@ -52,14 +54,15 @@ def publish(app: Browser) -> None:
         if state["id"] != job or state["error"]:
             raise SystemExit(f"A cannot publish: {state}")
         return state["result"]
-    selection = {"rules": {"include": [{"rule": "everyone"}]}, "options": {"living_policy": "include"}}
+    selection = {"rules": {"include": [{"rule": "everyone"}], "ask": None}, "options": {"living_policy": "include"}}
     profile = app("/api/share-profiles", {"name": "Everybody", **selection})
     seen = finished(app("/api/hub/review", selection)["job"])["hub"]
     finished(app("/api/hub/publish", {"profile_id": profile["id"], "digest": seen["digest"], "first": seen["first"]})["job"])
 
 
 def main() -> None:
-    if "MNEMOSYNE_APP_DIR" not in os.environ or len(sys.argv) != 2:
+    empty = sys.argv[2:]
+    if "MNEMOSYNE_APP_DIR" not in os.environ or empty not in ([], ["--empty"], ["--empty-branch"]) or len(sys.argv) < 2:
         raise SystemExit(__doc__)
     folder = Path(sys.argv[1]).resolve()
     data, a_dir, b_dir = (folder / name for name in ("data", "a", "b"))
@@ -77,6 +80,15 @@ def main() -> None:
         running.append(hub)
         a, a_address = desktop(a_dir)
         running.append(a)
+        if empty:
+            app_answers(a_address, a)
+            if empty == ["--empty-branch"]:
+                run(data, "create", "Oak family")
+            run(data, "administrator", ADMIN, said=PASSWORD + "\n")
+            print(json.dumps({"address": address, "app": a_address, "password": PASSWORD, "admin": ADMIN,
+                              "secret": sample_family.MARKER, "log": str(data) + ".log"}, ensure_ascii=False), flush=True)
+            hub.wait()
+            return
         b, b_address = desktop(b_dir)
         running.append(b)
         app_answers(a_address, a)

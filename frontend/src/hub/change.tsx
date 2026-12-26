@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { docTypeLabel } from '../docTypes'
 import { personLifeSummary } from '../familyContext'
 import { plainMarkdown } from '../markdown'
+import { isPositions, usePositionText } from '../positions'
 import { useT } from '../SettingsContext'
 import { Button, Icon, Tag, type IconName } from '../ui'
 import { faceUrl, photoUrl } from './api'
@@ -20,7 +21,7 @@ const FIELD: Record<string, string> = {
   marriage_year: 'pull.field.marriageYear', marriage_place: 'pull.field.marriagePlace', divorce_year: 'pull.field.divorceYear', divorce_place: 'pull.field.divorcePlace',
   date: 'pull.field.date', year: 'pull.field.date', place: 'pull.field.place', location: 'pull.field.place', event_type: 'pull.field.type', doc_type: 'pull.field.type', source_type: 'pull.field.type',
   description: 'pull.field.text', body: 'pull.field.text', content: 'pull.field.text', author: 'pull.field.author', publisher: 'pull.field.publisher', url: 'pull.field.url',
-  title: 'merge.fieldTitle', name: 'hub.change.name', exif_date: 'hub.field.date', person: 'hub.change.who', portrait: 'hub.change.portrait', file: 'hub.change.file', filename: 'hub.change.file', caption: 'hub.change.caption', label: 'hub.change.name',
+  title: 'merge.fieldTitle', name: 'hub.change.name', exif_date: 'hub.field.date', given_date: 'hub.field.date', person: 'hub.change.who', portrait: 'hub.change.portrait', file: 'hub.change.file', filename: 'hub.change.file', caption: 'hub.change.caption', label: 'hub.change.name',
   event: 'hub.event', document: 'hub.change.documents', fact: 'hub.change.fact', detail: 'hub.change.detail',
   description_sources: 'hub.change.sources', body_sources: 'hub.change.sources', content_sources: 'hub.change.sources',
 }
@@ -38,7 +39,7 @@ export const lineOfCard = (c: Card): PersonLine => ({ ...c, id: c.number ?? 0, f
 export const CardRow = ({ card, end }: { card: Card; end?: ReactNode }) => <PersonRow project={card.portrait?.project ?? ''} person={lineOfCard(card)} end={end} />
 
 export function useWords() {
-  const t = useT(), nameOf = useNameOf(), date = useDate(), when = useWhen()
+  const t = useT(), positions = usePositionText(), nameOf = useNameOf(), date = useDate(), when = useWhen()
   const fieldName = (field: string) => t(FIELD[field] ?? 'hub.change.other')
   /** The name of a record, with what tells it from a namesake. */
   function nameOfRecord(b: Brief): string {
@@ -46,7 +47,7 @@ export function useWords() {
     switch (b.kind) {
       case 'persons': return [nameOf(b), b.is_placeholder ? null : personLifeSummary({ birth_year: b.birth_year ?? undefined, death_year: b.death_year ?? undefined })].filter(Boolean).join(', ')
       case 'relations': return [b.person_a, b.person_b].filter(isBrief).map(nameOf).join(' – ')
-      case 'images': return date((b.exif_date as string | null)?.slice(0, 10)) ?? t('hub.change.noDate')
+      case 'images': return date((b.given_date ?? b.exif_date) as string | null) ?? t('hub.change.noDate')
       case 'faces': return isBrief(b.person) ? nameOf(b.person) : t('hub.unnamed')
       case 'event_persons': case 'document_persons': return isBrief(b.person) ? nameOf(b.person) : '?'
       case 'event_images': case 'document_images': return isBrief(b.image) ? nameOfRecord(b.image) : ''
@@ -64,6 +65,7 @@ export function useWords() {
   }
   const kindName = (b: Brief, about = '') => b.kind === 'relations' && b.person_a && about ? relation(b, about).word : t(`hub.change.${b.kind}`)
   function value(field: string, v: unknown): ReactNode {
+    if (isPositions(field, v)) return positions.lines(v, ';\n') || null
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) return null
     if (typeof v === 'boolean') return t(v ? 'hub.change.yes' : 'hub.change.no')
     if (isBrief(v)) {
@@ -73,7 +75,7 @@ export function useWords() {
     if (Array.isArray(v)) return v.map(one => typeof one === 'string' ? one : isBrief(one?.source) ? nameOfRecord(one.source) : plainMarkdown(String(one?.label ?? one?.detail ?? '?'))).join(', ')
     if (typeof v === 'object') return String((v as { name?: unknown }).name ?? '')
     const said = String(v)
-    if (field.endsWith('date')) return date(said.slice(0, 10))
+    if (field.endsWith('date')) return date(said)
     if (field === 'sex') return said === 'M' ? t('hub.change.male') : said === 'F' ? t('hub.change.female') : said
     if (field === 'event_type') return t(EVENT_TYPES[said] ?? 'hub.event')
     if (field === 'doc_type') return docTypeLabel(t, said, undefined)
@@ -207,6 +209,7 @@ export function Decide({ said, choice, choose }: { said: Said; choice: Choice | 
   const pick = (c: Choice) => { setWrites(false); choose(choice === c ? null : c) }
   // Only words can be written anew; a day of a photo, a portrait or a source is one of the two.
   const open = conflict && action === 'changed' && WRITABLE.has(said.field ?? '')
+    && ![said.before, said.live, said.after].some(v => isPositions(said.field ?? '', v))        // one text cannot say several occupations
   const about = `${said.record.kind}-${said.id}`
   return (
     <div className={`mt-3 buttons wide:mt-0 wide:shrink-0 ${conflict ? 'flex-col wide:w-56 *:flex-none' : ''}`} role="group" data-open={choice == null || undefined} aria-label={t('hub.review.decision')}>

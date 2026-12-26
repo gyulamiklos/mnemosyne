@@ -14,7 +14,7 @@
  * field. `MentionInput` at the bottom is that wiring for the one-line case, so
  * a title field is a component rather than a copy of the same six callbacks.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import type { PersonFull } from './types'
 import { displayPersonName, useSettings, useT } from './SettingsContext'
@@ -165,7 +165,7 @@ export function useAtMention(onPick: (person: PersonFull, ctx: AtMentionContext)
  * the link it implies. Linking stays one-way everywhere: deleting the mention
  * again does not unlink anybody.
  */
-export function MentionInput({ value, onChange, onMentionPerson, placeholder, title, className, autoFocus }: {
+export function MentionInput({ value, onChange, onMentionPerson, placeholder, title, className, autoFocus, field }: {
   value: string
   onChange: (next: string) => void
   onMentionPerson: (person: PersonFull) => void
@@ -173,6 +173,8 @@ export function MentionInput({ value, onChange, onMentionPerson, placeholder, ti
   title?: string
   className?: string
   autoFocus?: boolean
+  /** Whatever else the input needs, such as the id its label points at. */
+  field?: InputHTMLAttributes<HTMLInputElement>
 }) {
   const { nameOrder } = useSettings()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -195,6 +197,7 @@ export function MentionInput({ value, onChange, onMentionPerson, placeholder, ti
   return (
     <>
       <input
+        {...field}
         ref={inputRef}
         autoFocus={autoFocus}
         value={value}

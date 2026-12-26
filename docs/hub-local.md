@@ -20,9 +20,9 @@ Ezután kiírja a hub címét (**Open**) és a **Publisher key** nevű kulcsot. 
 
 ## 2. A családfa feltöltése
 
-1. Nyisd meg a kiírt címet a böngészőben, és lépj be. **Kapcsolati kódot kérek** → **Kódot kérek** → **Másolom a kódot**.
+1. Nyisd meg a kiírt címet a böngészőben, és lépj be. A kezdőlap három lépést mutat: **Kódot kérek** → **Másolom a kódot**.
 2. A Mnemosyne-ben: **Családi hub**. Illeszd be a kódot, majd **Kapcsolódom**.
-3. **Küldés a hubra** → **Mindenkit**, vagy **Csak egy részt**, ha csak egy ág menjen.
+3. **A családfám küldése** → **Mindenkit**, vagy **Csak egy részt**, ha csak egy ág menjen.
 4. Nézd át: **pontosan ez kerül fel**. Ami privát, itthon marad, de egy szövegben még szerepelhet a neve; erre figyelmeztet. Az a kép és dokumentum is itthon marad, amelyhez senki sincs hozzárendelve. Végül **Küldés**.
 
 A kód olyan, mint egy jelszó: a hub címe és a te kulcsod van benne. Csak egyszer látható. Ha elvész, kérj újat; a régi akkor megszűnik.

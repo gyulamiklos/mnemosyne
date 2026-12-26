@@ -41,7 +41,7 @@ SHOWN = {
     TREE: _TREE,
     PORTRAIT_FILES: {"faces": _FACE, "images": "id path"},
     PHOTOS: _TREE | {
-        "images": "id stable_id path mtime exif_date scan_status scanned_at is_private missing_since",
+        "images": "id stable_id path mtime exif_date given_date scan_status scanned_at is_private missing_since",
         "events": "id stable_id event_type title date year place description created_at updated_at is_private",
         "event_persons": "id event_id person_id role featured",
         "event_images": "id event_id image_id",
@@ -51,7 +51,7 @@ SHOWN = {
 # The one face of each person that stands for them, chosen as `home.faces_of` does.
 _PORTRAITS = """CREATE TEMP VIEW portraits AS SELECT face_id, person_id FROM (
     SELECT f.id AS face_id, c.person_id AS person_id, ROW_NUMBER() OVER (
-        PARTITION BY c.person_id ORDER BY i.exif_date DESC NULLS LAST, f.id) AS place
+        PARTITION BY c.person_id ORDER BY COALESCE(i.given_date, i.exif_date) DESC NULLS LAST, f.id) AS place
     FROM main.faces f JOIN main.clusters c ON c.id = f.cluster_id JOIN main.images i ON i.id = f.image_id
     WHERE c.person_id IS NOT NULL AND NOT f.dismissed) WHERE place = 1"""
 _ONLY = {

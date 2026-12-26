@@ -1,10 +1,10 @@
 /** Who is there decides what is drawn: the door, or the hub with the page the address names. */
-import { lazy, Suspense, useEffect, useLayoutEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../SettingsContext'
 import { SkeletonList } from '../ui'
 import { Head } from './bits'
-import { MeContext, useHome, useForgetAfterwards, useMay, useMe, useOtherMe, useSession } from './data'
+import { MeContext, useHasTree, useHome, useForgetAfterwards, useMay, useMe, useOtherMe, useSession } from './data'
 import { Door } from './Door'
 import { CodeSheet } from './Codes'
 import { DraftPage, SubmitSheet, UndoSheet } from './DraftPage'
@@ -29,13 +29,13 @@ import { PhotoViewer } from './Photo'
 import { Photos } from './Photos'
 import { usePlaces } from './places'
 import { ProposalSheet, ReviewList, ReviewOne } from './Review'
-import { closeOnly, closeTop, href, openOver, useRoute, type Overlay, type Screen } from './route'
+import { closeOnly, closeTop, href, navigate, openOver, useRoute, type Overlay, type Screen } from './route'
 import { SearchSheet } from './Search'
 import { SendPage, useSendingBehind } from './Send'
 import { LookSheet } from './SentPhotos'
 import { Shell } from './Shell'
 import { SignIn } from './SignIn'
-import { Messages, OfflineBar, Problem } from './states'
+import { Messages, OfflineBar, Problem, say } from './states'
 import { Settle, SettlingSheet } from './Settle'
 import { TextSheet } from './Story'
 import { TreeScreen, TreeSearch } from './Tree'
@@ -46,6 +46,8 @@ const Desk = lazy(() => import('./desk/Desk'))
 const DESK: Screen[] = ['tree', 'people', 'person', 'photos', 'events', 'event', 'documents', 'connections'], onDesk = (screen: Screen) => DESK.includes(screen)
 /** What is on photos; and what takes seeing everything. */
 const PICTURES: Screen[] = ['photos', 'events', 'event', 'connections'], ALL: Screen[] = ['documents']
+/** What a hub without a tree has: the way to the first one, and the menu. */
+const TREELESS: Screen[] = ['home', 'settle'], TREELESS_OVER: Overlay[] = ['menu', 'settings', 'leave', 'name']
 
 export function App() {
   // Esc does what the back button does. The pieces that need the key themselves have taken it by then.
@@ -67,12 +69,17 @@ function Hub() {
 }
 
 function Inside() {
-  const t = useT(), nameOf = useNameOf(), me = useMe(), may = useMay(), other = useOtherMode(), { screen: asked, id, over } = useRoute(), wide = useWide()
+  const t = useT(), nameOf = useNameOf(), me = useMe(), may = useMay(), hasTree = useHasTree(), other = useOtherMode(), { screen: asked, id, over } = useRoute(), wide = useWide()
   // An address of what somebody does not see, kept or sent by somebody else, leads home.
-  const screen = PICTURES.includes(asked) && !may.seesPhotos || ALL.includes(asked) && !may.seesAll ? 'home' : asked
+  const screen = !hasTree && !TREELESS.includes(asked) || PICTURES.includes(asked) && !may.seesPhotos || ALL.includes(asked) && !may.seesAll ? 'home' : asked
   useForgetAfterwards()
   useOtherMe()
   useSendingBehind()
+  const had = useRef(hasTree)
+  useEffect(() => {
+    if (hasTree && !had.current) { say(t('hub.first.came')); if (asked === 'settle') navigate(href('home'), { replace: true }) }
+    had.current = hasTree
+  }, [hasTree, asked, t])
   const home = useHome().data, places = usePlaces(), { work } = places
   const mine = home?.me, name = mine ? nameOf(mine) : me.name
   const later = (place: { icon: Parameters<typeof Later>[0]['icon']; label: string }) => <Later icon={place.icon} title={place.label} />
@@ -127,7 +134,7 @@ function Inside() {
       default: return null
     }
   }
-  const layers = [...over].flatMap(([overlay, value]) => { const drawn = layer(overlay, value); return drawn ? [{ overlay, drawn }] : [] })
+  const layers = [...over].flatMap(([overlay, value]) => { const drawn = (hasTree || TREELESS_OVER.includes(overlay)) && layer(overlay, value); return drawn ? [{ overlay, drawn }] : [] })
   useEffect(() => { document.title = here ? `${here} – ${BRAND}` : BRAND }, [here])
   const drawn = layers.map(({ overlay, drawn }, i) => <div key={overlay} inert={i < layers.length - 1} className="absolute inset-0 isolate overflow-clip" style={{ zIndex: 40 + i }}>{drawn}</div>)
   return (
@@ -135,8 +142,8 @@ function Inside() {
       <div className="flex h-full flex-col" inert={layers.length > 0}>
         <OfflineBar />
         <div className="min-h-0 flex-1">
-          <Shell fills={wide ? onDesk(screen) : screen === 'tree'} foot={[places.home, places.tree, places.people, ...places.pictures.filter(p => p.to === 'photos' || p.to === 'events')]} waiting={work.some(p => !!p.count)}
-            groups={[{ title: t('hub.nav.family'), places: [places.home, places.tree, places.people] }, { title: t('hub.nav.pictures'), places: places.pictures }, { title: t('hub.nav.work'), places: work }].filter(g => g.places.length)}
+          <Shell fills={wide ? onDesk(screen) : screen === 'tree'} foot={!hasTree ? [places.home, ...work] : [places.home, places.tree, places.people, ...places.pictures.filter(p => p.to === 'photos' || p.to === 'events')]} waiting={work.some(p => !!p.count)}
+            groups={[{ title: t('hub.nav.family'), places: hasTree ? [places.home, places.tree, places.people] : [places.home] }, { title: t('hub.nav.pictures'), places: hasTree ? places.pictures : [] }, { title: t('hub.nav.work'), places: work }].filter(g => g.places.length)}
             me={mine && { href: href('person', mine.id), name, face: <Portrait project={home!.tree} face={mine.face} name={mine} className="size-9!" /> }}
             actions={[{ icon: 'settings', label: t('hub.set.title'), onClick: () => openOver('settings') }, other, { icon: 'power', label: t('hub.leave.title'), onClick: () => openOver('leave') }]}>
             {page()}

@@ -97,28 +97,33 @@ class HomeCase(unittest.TestCase):
         browser("/api/session", {"name": NAME, "password": PASSWORD})
         return browser
 
-    def published(self, key: str) -> dict:
-        """The desktop app connects, reviews and publishes. Answers what the review said."""
+    def published(self, key: str, refused: str | None = None) -> dict:
+        """The desktop app connects, reviews and publishes. Answers what the review said. `refused`: what
+        the hub says instead of taking it."""
         app = self.root / "app"
         if not app.exists():
             app.mkdir()
             project = sample.build(app) / "project.json"
             project.write_text(json.dumps(json.loads(project.read_text(encoding="utf-8")) | {"default_proband_id": 13}), encoding="utf-8")
         with Server(app) as local:
-            def finished(job):
+            def finished(job, refused=None):
                 deadline = time.monotonic() + 60
                 while (state := local("/api/hub/publish/status"))["running"]:
                     self.assertLess(time.monotonic(), deadline)
                     time.sleep(0.05)
-                self.assertEqual((state["id"], state["error"]), (job, None))
+                self.assertEqual(state["id"], job)
+                if refused:
+                    self.assertIn(refused, state["error"]["message"])
+                else:
+                    self.assertIsNone(state["error"])
                 return state["result"]
             local("/api/hub/settings", {"url": self.here, "key": key}, "PUT")
             self.assertEqual(local("/api/hub/test", method="POST"), {"title": "Oak family"})
-            rules, options = {"include": [{"rule": "everyone"}]}, {"living_policy": "include"}
+            rules, options = {"include": [{"rule": "everyone"}], "ask": None}, {"living_policy": "include"}
             profile = local("/api/share-profiles", {"name": "Relatives", "rules": rules, "options": options})
             seen = finished(local("/api/hub/review", {"rules": rules, "options": options})["job"])["hub"]
             finished(local("/api/hub/publish", {"profile_id": profile["id"], "digest": seen["digest"],
-                                                "first": seen["first"]})["job"])
+                                                "first": seen["first"]})["job"], refused)
             week = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
             self.links = [local("/api/hub/members", {"name": "Somebody"})["link"],
                           local("/api/hub/events", {"name": "Garden party", "expires_at": week})["link"]]
@@ -175,8 +180,8 @@ class AtHome(HomeCase):
         self.assertEqual(len(viewer("/api/persons")), len(people))
         self.assertEqual(len(admin("/api/review")["items"]), waiting)
 
-        # A second upload changes nothing of the hub's tree, and the review says so.
-        self.assertFalse(self.published(key)["first"])
+        # A second upload is refused, because nobody could read it, and changes nothing of the hub's tree.
+        self.assertFalse(self.published(key, refused="keeps this tree itself")["first"])
         self.assertEqual({p["id"]: p["occupation"] for p in admin("/api/persons")}[4], "astronaut")
 
         # Put back.

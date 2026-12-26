@@ -36,7 +36,8 @@ class PrivateView:
         """Take held-back names out of the mentions in a tool result."""
         if isinstance(value, str):
             return neutralise_mentions(
-                value, lambda i: i in self.held.persons, lambda i: i in self.held.documents)
+                value, lambda i: i in self.held.persons, lambda i: i in self.held.documents,
+                lambda i: i in self.held.images)
         if isinstance(value, dict):
             return {k: self.scrub(v) for k, v in value.items()}
         if isinstance(value, list):
@@ -57,10 +58,14 @@ def _criteria(v: PrivateView, private_documents: set[int]) -> list:
         hide(d.PersonNote, d.PersonNote.id, v.held.notes),
         hide(d.Citation, d.Citation.id, v.held.citations),
         hide(d.PersonSubcluster, d.PersonSubcluster.person_id, people),
+        hide(d.PersonPosition, d.PersonPosition.person_id, people),
         hide(d.Cluster, d.Cluster.id, v.held.clusters),
         hide(d.EventPerson, d.EventPerson.person_id, people),
         hide(d.DocumentPerson, d.DocumentPerson.person_id, people),
         hide(d.Document, d.Document.id, v.held.documents - private_documents),
+        # A document that is private itself is hidden by the tools; what hangs on it goes here too.
+        hide(d.DocumentNote, d.DocumentNote.document_id, v.held.documents),
+        hide(d.DocumentFile, d.DocumentFile.document_id, v.held.documents),
         hide(d.Event, d.Event.id, v.held.events),
         hide(d.Image, d.Image.id, v.held.images),
         hide(d.Source, d.Source.id, v.held.sources),
@@ -124,7 +129,8 @@ def private_view(db: Session, allow_private: bool = False):
                 continue
             if isinstance(obj, (d.Person, d.Relation, d.Document, d.Event, d.Image, d.Source,
                                 d.PersonNote, d.Citation, d.Cluster, d.EventPerson,
-                                d.DocumentPerson, d.PersonSubcluster)):
+                                d.DocumentPerson, d.DocumentNote, d.DocumentFile, d.PersonSubcluster,
+                                d.PersonPosition)):
                 db.expunge(obj)
 
     forget()

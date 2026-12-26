@@ -4,7 +4,15 @@ export interface ScanStatus {
   total: number
   errors: number
   dupes_skipped: number
+  /** Waiting photos whose file was not there, in a scan of the waiting ones. */
+  not_found: number
   current_path: string | null
+}
+
+/** What opens the app window; `choice` is the id of a browser or 'tab'. */
+export interface WindowBrowser {
+  choice: string
+  browsers: { id: string; name: string }[]
 }
 
 export interface MaintenanceStatus {
@@ -23,7 +31,7 @@ export interface DuplicateImageInfo {
   hamming_distance: number | null
   width: number | null
   height: number | null
-  exif_date: string | null
+  date: string | null
 }
 
 export interface DuplicateGroup {
@@ -62,7 +70,7 @@ export interface FaceInfo {
   image_path: string
   bbox: number[]
   det_score: number
-  exif_date?: string | null
+  date?: string | null
   dismissed?: boolean
 }
 
@@ -102,6 +110,10 @@ export interface ImageItem {
   scan_status: 'pending' | 'done' | 'no_face' | 'error'
   error_msg: string | null
   scanned_at: string | null
+  /** The date that counts: the one given by hand, or that of the file. */
+  date: string | null
+  /** `1950s`, `1950`, `1950-03` or `1950-03-04`, written by hand. */
+  given_date: string | null
   exif_date: string | null
   meta_json: string | null
   face_count: number
@@ -177,6 +189,9 @@ export interface LinkedCluster {
   preview_face_ids?: number[]
 }
 
+/** One occupation or one school; what is not known is not there. Dates may be a year, or a year and a month. */
+export interface Position { what?: string; place?: string; date_from?: string; date_to?: string }
+
 export interface PersonFull {
   id: number
   name: string | null
@@ -201,7 +216,10 @@ export interface PersonFull {
   burial_year: number | null
   burial_place: string | null
   burial_date: string | null
+  /** The first of `occupations`, in words; `education` the same. Sending the list sets both. */
   occupation: string | null
+  occupations: Position[]
+  educations: Position[]
   religion: string | null
   nationality: string | null
   cause_of_death: string | null
@@ -928,6 +946,99 @@ export interface ShareRules {
    *  against the older shape still resolves. */
   strip?: ShareRule[]
   closure?: { spouses?: boolean; parents_of_included?: boolean }
+  /** What stays at home for things to come as well, see `share_decide.py`. */
+  stay?: ShareStay[]
+  /** What to do when a signal speaks against a photo; one that is not named is asked about. Absent
+   *  or null on a profile that asks nothing. */
+  ask?: Partial<Record<ShareSignal, 'ask' | 'send' | 'stay'>> | null
+  /** Set by the server: the rules that name records are all the decisions made by hand, so one
+   *  that is missing when they come back is taken back. Never drop it. */
+  records?: 'all'
+}
+
+/** A standing answer: it also holds for what comes later. */
+export type ShareStay =
+  /** With a `batch` it was said while sorting, and stands among the answers there. */
+  | { by: 'folder'; root: string; path: string; batch?: string }
+  | { by: 'period'; from: number | null; to: number | null; kinds?: ('images' | 'documents' | 'events')[] }
+  | { by: 'place'; value: string }
+  /** By `stable_id`, so that a deleted person's number cannot point at somebody else. */
+  | { by: 'photos_with'; person: string }
+
+/** What can speak against a photo or a document: SIGNALS in `share_decide.py`. */
+export type ShareSignal = 'outsider' | 'private_event' | 'household' | 'unknown' | 'burst' | 'screenshot' | 'undated'
+
+export interface ShareSortItem {
+  id: number
+  date: string | null
+  signals: ShareSignal[]
+  /** Who is on it and not in the profile. */
+  people: number[]
+  /** Only of a document. */
+  label?: string | null
+  mime?: string | null
+}
+
+/** Some of what waits, to be answered together. */
+export interface ShareSortGroup {
+  key: string
+  kind: 'images' | 'documents'
+  by: 'event' | 'folder' | 'time' | 'person'
+  /** Nobody is named on these. They stay unless they are sent from here. */
+  offer: boolean
+  title: string | null
+  person_id: number | null
+  from: string | null
+  to: string | null
+  /** The events and folders in a group that is one only by its time, and how many more there are. */
+  names: string[]
+  more: number
+  whole: ({ images: number; documents: number } & ({ by: 'event'; id: number } | { by: 'folder'; root: string; path: string })) | null
+  cover: number[]
+  items: ShareSortItem[]
+}
+
+export interface ShareSortingList {
+  waiting: { images: number; documents: number }
+  signals: { signal: ShareSignal; images: number; documents: number }[]
+  groups: ShareSortGroup[]
+}
+
+export type ShareAnswered =
+  | { signal: ShareSignal }
+  | { stay: number; entry: ShareStay }
+  | { kind: ShareKind; answer: 'always' | 'never'; label: string; at: string | null; ids: number[] }
+
+/** What the profiles do with some objects, wherever in the app they were chosen. */
+export interface ShareMembershipList {
+  count: number
+  private: number
+  /** How many of them are never sent, in any profile. */
+  anywhere: number
+  profiles: {
+    id: number
+    name: string
+    /** Something it should keep at home is gone, so nothing of it can be sent. */
+    lost: boolean
+    set: Record<'always' | 'never' | 'rules', number>
+    answers: Record<ShareAnswer, number> | null
+    /** For one object. */
+    item: Omit<ShareItem, 'set'> | null
+  }[]
+}
+
+/** Which single records a decision can be about. */
+export type ShareKind = 'persons' | 'images' | 'documents' | 'events' | 'notes'
+
+/** What `decide` found, for `restore`. Handed back as it came. */
+export type ShareBefore = { kind: ShareKind; decisions: unknown[]; standing: unknown }
+
+/** Why things stay, in numbers: part of every answer about a profile. */
+export interface ShareSummary {
+  waiting: { images: number; documents: number }
+  stay_reasons: Record<ShareKind, Record<string, number>>
+  /** Photos that went until events began to take theirs along. Only for a profile the user was not told about yet. */
+  newly_home: number[]
 }
 
 export type LivingPolicy = 'include' | 'redact' | 'exclude'
@@ -954,6 +1065,10 @@ export interface ShareOptions {
   hub_everybody?: boolean
   /** Records from somebody else's branch that may be passed on, by table. */
   pulled?: Partial<Record<PullKind, number[]>>
+  /** On an old profile that leaves out events, until the user has seen that their photos now stay too. */
+  events_take_photos?: 'new'
+  /** The highest number of each kind at the last sending. Written by the server alone. */
+  last_sent?: { images: number; documents: number; events: number }
 }
 
 export interface ShareCounts {
@@ -980,7 +1095,7 @@ export interface ShareProfile {
   updated_at: string | null
 }
 
-export interface SharePreview {
+export interface SharePreview extends ShareSummary {
   person_ids: number[]
   redact_ids: number[]
   /** kind -> the people whose material of that kind is held back. */
@@ -989,6 +1104,46 @@ export interface SharePreview {
   photo_person_ids: number[] | null
   living_policy: LivingPolicy
   counts: ShareCounts
+  /** How many of the chosen people may be alive. */
+  living: number
+  at_home: ShareAtHome
+}
+
+/** What the user said should stay, and what stays with each of it. */
+export interface ShareAtHome {
+  events: { id: number; label: string; date: string | null; images: number; documents: number; cover: number | null
+    /** Its photos that were chosen one by one, so they go in spite of it. */
+    still_go: number[] }[]
+  /** One for each entry of `rules.stay`, in the same order. */
+  stay: { images: number; documents: number; events: number; cover: number | null }[]
+  /** Kept at home one by one. */
+  singles: { images: number; documents: number; notes: number }
+  images: number
+}
+
+export type ShareAnswer = 'go' | 'wait' | 'stay'
+
+/** One object, whether it goes with a profile, and why. */
+export interface ShareItem {
+  id: number
+  label: string
+  hint: string | null
+  date: string | null
+  person_ids: number[]
+  answer: ShareAnswer
+  reason: string
+  /** The person, event, document or standing answer of the reason, or the people of a signal. */
+  ref: { kind: string; id: number } | ShareStay | number[] | null
+  ref_label: string | null
+  /** What was said on the object itself. */
+  set: 'always' | 'rules' | 'never'
+}
+
+export interface ShareStayChoices {
+  folders: { root: string; name: string; path: string; images: number }[]
+  places: { value: string; events: number }[]
+  /** The `stable_id` of everybody, by number. */
+  people: Record<number, string>
 }
 
 /** A held-back person's name still standing in a text that travels. */
@@ -1001,10 +1156,10 @@ export interface ShareNameInText {
 }
 
 /** What an archive really holds, read out of the filtered database itself. */
-export interface ShareContents {
+export interface ShareContents extends ShareSummary {
   counts: ShareCounts
   people: (Pick<PersonFull, 'id' | 'name' | 'nickname' | 'is_placeholder'> & { redacted: boolean })[]
-  photos: { id: number; exif_date: string | null; filename: string }[]
+  photos: { id: number; date: string | null; filename: string }[]
   documents: { id: number; title: string | null; filename: string; year: number | null; person_id: number | null }[]
   events: { id: number; title: string | null; date: string | null; year: number | null }[]
   notes: { id: number; person_id: number; title: string | null }[]
@@ -1091,9 +1246,9 @@ export interface HubBranch {
 
 export interface PullChange {
   field: string
-  base: string | number | string[] | null
-  mine: string | number | string[] | null
-  theirs: string | number | string[] | null
+  base: string | number | string[] | Position[] | null
+  mine: string | number | string[] | Position[] | null
+  theirs: string | number | string[] | Position[] | null
   conflict: boolean
   /** The rest only with the hub's live tree: who changed it, and what sending it would mean. */
   side?: 'theirs' | 'both' | 'mine'
@@ -1120,6 +1275,10 @@ export interface PullRecord {
   blocked?: boolean
   changed_here?: boolean
   names_private?: boolean
+  /** The profile of the last publication does not send it. */
+  kept_home?: boolean
+  /** The profile sends this person as a name only. */
+  name_only?: boolean
 }
 
 /** A downloaded branch compared with the project (`hub_pull.py`). People are named by id. */
@@ -1130,6 +1289,11 @@ export interface PullPreview {
   published_at: string
   first: boolean
   last_pulled_at: string | null
+  /** Only with the hub's live tree: whose choice `kept_home` is, and whether that profile is gone. */
+  kept_by?: string | null
+  kept_lost?: boolean
+  /** How many people that profile sends as a name only. What is known of them here is not offered. */
+  kept_names?: number
   names: Record<string, Pick<PersonFull, 'name' | 'title' | 'last_name' | 'first_name' | 'middle_name'
     | 'birth_date' | 'birth_place' | 'death_date' | 'occupation' | 'is_placeholder'>>
   family: [Relation['type'], string, string][]
@@ -1211,7 +1375,6 @@ export interface ShareManifest {
   redacted_persons: number
   /** kind -> how many people had that material held back. */
   stripped?: Record<string, number>
-  photo_kinship?: PhotoKinship | null
-  rules: ShareRules | null
+  photo_kinship?: Omit<PhotoKinship, 'person_id'> | null
   counts: Record<string, number>
 }

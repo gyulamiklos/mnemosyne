@@ -10,6 +10,8 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
+from backend import photo_date, positions
+
 from .package_format import DATABASE
 
 NAME_FIELDS = ("name", "title", "last_name", "first_name", "middle_name", "nickname")
@@ -45,6 +47,9 @@ class Tree:
         self.conn = sqlite3.connect(f"{(folder / DATABASE).absolute().as_uri()}?mode=ro&immutable=1",
                                     uri=True, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
+        # A package from before the dates given by hand, or without one, has no such column.
+        self.taken = photo_date.sql(self.conn)
+        self._listed: dict[int, dict[str, positions.Value]] | None = None
         self._persons: dict[int, sqlite3.Row] | None = None
         self._family: dict[int, dict] = {}
 
@@ -68,6 +73,12 @@ class Tree:
         if self._persons is None:
             self._persons = {r["id"]: r for r in self.rows("SELECT * FROM persons")}
         return self._persons
+
+    def positions_of(self, person_id: int) -> dict[str, list[dict]]:
+        """The lists of occupations and schools, where one text does not say it all."""
+        if self._listed is None:
+            self._listed = positions.read(self.conn)
+        return {positions.LISTS[k]: v for k, v in self._listed[person_id].items() if isinstance(v, list)}
 
     def brief(self, person_id: int) -> dict:
         """Enough to show somebody in a list and tell them from a namesake."""
@@ -161,7 +172,7 @@ class Tree:
         return {
             **out,
             "portrait": self._portraits().get(p["id"]),
-            "life": {**pick(p, LIFE_FIELDS), "hidden_auto_events": self._hidden_events(p)},
+            "life": {**pick(p, LIFE_FIELDS), **self.positions_of(p["id"]), "hidden_auto_events": self._hidden_events(p)},
             "events": [self._event(e) for e in events],
             "notes": [{"id": n["stable_id"], "title": n["title"], "content": n["content"],
                        "citations": self._cited("note_citations", "note_id", n["id"])} for n in notes],
@@ -248,7 +259,7 @@ class Tree:
     def _photo(self, i: sqlite3.Row) -> dict:
         faces = self.rows("""SELECT f.bbox_json, c.person_id FROM faces f
                              LEFT JOIN clusters c ON c.id = f.cluster_id WHERE f.image_id = ? ORDER BY f.id""", i["id"])
-        return {"id": i["stable_id"], "date": i["exif_date"], "width": i["width"], "height": i["height"],
+        return {"id": i["stable_id"], "date": i["taken"], "width": i["width"], "height": i["height"],
                 "faces": [{"box": json.loads(f["bbox_json"]),
                            "person": None if f["person_id"] is None else self.brief(f["person_id"])} for f in faces]}
 
@@ -262,11 +273,11 @@ class Tree:
                                     WHERE c.person_id = ?)""", [row["id"]]
         return {"total": self.one(f"SELECT COUNT(*) FROM images WHERE {where}", *args)[0],
                 "items": [self._photo(i) for i in self.rows(
-                    f"""SELECT * FROM images WHERE {where}
-                        ORDER BY exif_date IS NULL, exif_date DESC, id DESC LIMIT ? OFFSET ?""", *args, limit, offset)]}
+                    f"""SELECT *, {self.taken} AS taken FROM images WHERE {where}
+                        ORDER BY taken IS NULL, taken DESC, id DESC LIMIT ? OFFSET ?""", *args, limit, offset)]}
 
     def _photo_row(self, stable_id: str) -> sqlite3.Row | None:
-        return self.one("SELECT * FROM images WHERE stable_id = ?", stable_id)
+        return self.one(f"SELECT *, {self.taken} AS taken FROM images WHERE stable_id = ?", stable_id)
 
     def photo(self, stable_id: str) -> dict | None:
         row = self._photo_row(stable_id)
@@ -288,9 +299,9 @@ class Tree:
 
     def unnamed_faces(self, offset: int, limit: int) -> dict:
         rows = self.rows(
-            """SELECT f.bbox_json, i.stable_id, i.width, i.height, i.exif_date
+            f"""SELECT f.bbox_json, i.stable_id, i.width, i.height, {self.taken} AS taken
                FROM faces f JOIN images i ON i.id = f.image_id WHERE f.cluster_id IS NULL
                ORDER BY f.det_score DESC, f.id LIMIT ? OFFSET ?""", limit, offset)
         return {"total": self.one("SELECT COUNT(*) FROM faces WHERE cluster_id IS NULL")[0],
-                "items": [{"photo_id": r["stable_id"], "date": r["exif_date"], "width": r["width"],
+                "items": [{"photo_id": r["stable_id"], "date": r["taken"], "width": r["width"],
                            "height": r["height"], "box": json.loads(r["bbox_json"])} for r in rows]}

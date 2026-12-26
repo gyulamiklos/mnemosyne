@@ -1,11 +1,16 @@
+import json
 import re
 import uuid
+from datetime import datetime
 
 from sqlalchemy import (
     Column, Integer, String, Float, LargeBinary, Boolean,
-    ForeignKey, DateTime, UniqueConstraint, event, text,
+    ForeignKey, DateTime, Index, UniqueConstraint, event, func, text,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, relationship
+
+from . import photo_date, positions
 
 
 class Base(DeclarativeBase):
@@ -48,7 +53,8 @@ class Image(Base):
     id = Column(Integer, primary_key=True, index=True)
     path = Column(String, unique=True, nullable=False, index=True)
     mtime = Column(Float, nullable=False)
-    exif_date = Column(DateTime, nullable=True)
+    exif_date = Column(DateTime, nullable=True)      # what the file says; read again by every scan
+    given_date = Column(String, nullable=True)       # written by hand, and it wins: see photo_date.py
     scan_status = Column(String, default="pending", index=True)  # pending/done/no_face/error
     error_msg = Column(String, nullable=True)
     scanned_at = Column(DateTime, nullable=True)
@@ -67,6 +73,16 @@ class Image(Base):
     root_id  = Column(Integer, ForeignKey("library_roots.id"), nullable=True, index=True)
     rel_path = Column(String, nullable=True)
     faces = relationship("Face", back_populates="image", cascade="all, delete-orphan")
+
+    @hybrid_property
+    def date(self) -> str | None:
+        """The date that counts. In a query it sorts as `photo_date.order` does."""
+        return photo_date.text(self)
+
+    @date.inplace.expression
+    @classmethod
+    def _date(cls):
+        return func.coalesce(cls.given_date, cls.exif_date)
 
 
 class Face(Base):
@@ -149,6 +165,22 @@ class Person(Base):
     documents = relationship("Document", back_populates="person", cascade="all, delete-orphan")
     citations = relationship("Citation", back_populates="person", cascade="all, delete-orphan")
     person_notes = relationship("PersonNote", back_populates="person", cascade="all, delete-orphan")
+    # Several occupations and schools. `occupation` and `education` above say the first; see positions.py.
+    positions = relationship("PersonPosition", cascade="all, delete-orphan",
+                             order_by="PersonPosition.sort_order, PersonPosition.id")
+
+
+class PersonPosition(Base):
+    """One occupation or one school of a person. Read and written by `positions.py` only."""
+    __tablename__ = "person_positions"
+    id = Column(Integer, primary_key=True)
+    person_id = Column(Integer, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String, nullable=False)             # occupation | education
+    what = Column(String, nullable=True)
+    place = Column(String, nullable=True)             # where, or for whom
+    date_from = Column(String, nullable=True)         # "YYYY" | "YYYY-MM" | "YYYY-MM-DD"
+    date_to = Column(String, nullable=True)
+    sort_order = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class Relation(Base):
@@ -281,6 +313,23 @@ class DocumentPerson(Base):
     role        = Column(String, nullable=True)
     document    = relationship("Document", back_populates="linked_persons")
     person      = relationship("Person")
+
+
+# What a new project starts with: key, label, order.
+DEFAULT_DOCUMENT_TYPES = (
+    ("birth_cert",    "Birth certificate",    0),
+    ("death_cert",    "Death certificate",    1),
+    ("marriage_cert", "Marriage certificate", 2),
+    ("baptism",       "Baptism record",       3),
+    ("burial_record", "Burial record",        4),
+    ("passport",      "Passport",             5),
+    ("military",      "Military record",      6),
+    ("land_record",   "Land record",          7),
+    ("will",          "Will / Testament",     8),
+    ("letter",        "Letter",               9),
+    ("photo",         "Photograph",           10),
+    ("other",         "Document",             11),
+)
 
 
 class DocumentType(Base):
@@ -633,6 +682,31 @@ class ShareProfile(Base):
     last_export_counts_json = Column(String, nullable=True)
     created_at = Column(String, nullable=True)
     updated_at = Column(String, nullable=True)
+
+
+class ShareDecision(Base):
+    """A word on one record: it goes with a profile always, or never. No row means by the rules.
+
+    By `stable_id` and not by row number, which SQLite gives out again after a delete. Without a
+    `profile_id` it is a "never" that counts for every profile, also those made later. What it
+    does is decided in `share_decide.py`. Deleted from every export like the profiles.
+    """
+    __tablename__ = "share_decisions"
+    id = Column(Integer, primary_key=True, index=True)
+    profile_id = Column(Integer, ForeignKey("share_profiles.id", ondelete="CASCADE"), nullable=True, index=True)
+    kind = Column(String, nullable=False)                         # persons / images / documents / events / notes
+    stable_id = Column(String, nullable=False)
+    content_hash = Column(String, nullable=True)                  # of a photo, so that "never" finds its copies
+    answer = Column(String, nullable=False)                       # always / never
+    source = Column(String, nullable=False, default="hand")       # hand / group
+    batch = Column(String, nullable=True)                         # which answer it came from
+    batch_label = Column(String, nullable=True)
+    decided_at = Column(String, nullable=True)
+    __table_args__ = (
+        UniqueConstraint("profile_id", "kind", "stable_id", name="uq_share_decision"),
+        # Two empty profile ids do not count as equal in the one above.
+        Index("uq_share_decision_any", "kind", "stable_id", unique=True, sqlite_where=text("profile_id IS NULL")),
+    )
 
 
 class HubPublication(Base):
@@ -1029,21 +1103,7 @@ def init_db_schema(engine):
             """))
             conn.commit()
             # Pre-populate default document types
-            default_types = [
-                ("birth_cert",    "Birth certificate",    0),
-                ("death_cert",    "Death certificate",    1),
-                ("marriage_cert", "Marriage certificate", 2),
-                ("baptism",       "Baptism record",       3),
-                ("burial_record", "Burial record",        4),
-                ("passport",      "Passport",             5),
-                ("military",      "Military record",      6),
-                ("land_record",   "Land record",          7),
-                ("will",          "Will / Testament",     8),
-                ("letter",        "Letter",               9),
-                ("photo",         "Photograph",           10),
-                ("other",         "Document",             11),
-            ]
-            for key, label, order in default_types:
+            for key, label, order in DEFAULT_DOCUMENT_TYPES:
                 try:
                     conn.execute(text(
                         "INSERT OR IGNORE INTO document_types (key, label, sort_order) VALUES (:k, :l, :o)"
@@ -1442,6 +1502,70 @@ def init_db_schema(engine):
             conn.execute(text("UPDATE schema_version SET version = 24"))
             conn.commit()
 
+        # v24 -> v25: `share_decisions`, a whole table. What a profile's rules said about
+        # single records moves into it, guarded on the data: rules that name none are left alone.
+        _share_records_to_decisions(conn)
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 25:
+            conn.execute(text("UPDATE schema_version SET version = 25"))
+            conn.commit()
+
+        # v25 -> v26: `images.given_date`, the date of a photo written by hand.
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(images)")).fetchall()}
+        if "given_date" not in cols:
+            conn.execute(text("ALTER TABLE images ADD COLUMN given_date TEXT"))
+            conn.commit()
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 26:
+            conn.execute(text("UPDATE schema_version SET version = 26"))
+            conn.commit()
+
+        # v26 -> v27: `person_positions`, a whole table. What a person had as one text becomes the
+        # first entry, guarded on the data.
+        positions.settle(conn.connection.driver_connection)
+        conn.commit()
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 27:
+            conn.execute(text("UPDATE schema_version SET version = 27"))
+            conn.commit()
+
+
+# The table of each kind a share decision can be about.
+SHARE_DECISION_TABLES = {"persons": "persons", "images": "images", "documents": "documents",
+                         "events": "events", "notes": "person_notes"}
+
+
+def _share_records_to_decisions(conn) -> None:
+    """Turn the record numbers in the rules of share profiles into `share_decisions`. Idempotent.
+
+    A number that names nothing any more is dropped: the next record to get it would be decided
+    about by accident. Rules and rows change in one transaction.
+    """
+    from .share_decide import split_records     # plain rows only, imports nothing from here
+    for profile, rules_json, options_json in conn.execute(
+            text("SELECT id, rules_json, options_json FROM share_profiles")).fetchall():
+        try:
+            rules, options = json.loads(rules_json or "{}"), json.loads(options_json or "{}")
+            rest, always, never = split_records(rules)
+        except (ValueError, TypeError, AttributeError):
+            continue                            # not readable: the export refuses it, nothing to convert
+        if rest == rules:
+            continue
+        for answer, decided in (("never", never), ("always", always)):      # "never" first, and it stays
+            for kind, ids in decided.items():
+                content_hash = "content_hash" if kind == "images" else "NULL"
+                for number in ids:
+                    conn.execute(text(
+                        "INSERT OR IGNORE INTO share_decisions (profile_id, kind, stable_id, content_hash, answer, source, decided_at) "
+                        f"SELECT :profile, :kind, stable_id, {content_hash}, :answer, 'hand', :now "
+                        f"FROM {SHARE_DECISION_TABLES[kind]} WHERE id = :id AND stable_id IS NOT NULL"),
+                        {"profile": profile, "kind": kind, "answer": answer, "now": datetime.now().isoformat(), "id": number})
+        if never.get("events") and isinstance(options, dict):
+            # Its photos stay from now on, and the user is told once.
+            options["events_take_photos"] = "new"
+        conn.execute(text("UPDATE share_profiles SET rules_json = :rules, options_json = :options WHERE id = :id"), {
+            "rules": json.dumps(rest, ensure_ascii=False), "options": json.dumps(options, ensure_ascii=False), "id": profile})
+    conn.commit()
 
 
 def _backfill_stable_ids(conn) -> int:

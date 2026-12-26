@@ -3,6 +3,11 @@ import { createRoot } from 'react-dom/client'
 import './app.css'
 import App from './App'
 import { api } from './api'
+import { AbilitiesContext, DESKTOP } from './abilities'
+import { ShareButton } from './components/ShareMembership'
+import ShareModal from './components/ShareModal'
+
+const ABILITIES = { ...DESKTOP, share: ShareButton, shareDialog: ShareModal }
 
 // The launcher quits the app with its window. Where the browser process does not tell it
 // that the window is closed, these two do (backend/app_window.py).
@@ -16,6 +21,6 @@ const Gallery = import.meta.env.DEV && new URLSearchParams(location.search).has(
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {Gallery ? <Suspense><Gallery /></Suspense> : <App />}
+    {Gallery ? <Suspense><Gallery /></Suspense> : <AbilitiesContext value={ABILITIES}><App /></AbilitiesContext>}
   </StrictMode>,
 )

@@ -7,7 +7,9 @@ import type { Cluster, ClusterConnection, FaceInfo, ImageItem, ImagePerson, Pers
 import ExportModal from './ExportModal'
 import NameEditor, { NameParts, namePartsFromPerson, deriveDisplayName } from './NameEditor'
 import { refreshNames, useNameOf } from './PersonSelect'
-import { useSettings, displayPersonName, displayInitials, useT, useDateLocale } from '../SettingsContext'
+import { useSettings, displayPersonName, displayInitials, useT, useDateLocale, formatPartialDate } from '../SettingsContext'
+import { usePositionText } from '../positions'
+import { photoTime } from '../photoDate'
 import { plainMentions } from '../markdown'
 
 type ModalTab = 'faces' | 'photos' | 'merge' | 'connections' | 'genealogy'
@@ -909,6 +911,7 @@ function GenealogyTab({
   onNavToGenealogy?: (personId: number) => void
 }) {
   const t = useT()
+  const positionText = usePositionText()
   const { data: persons = [], isLoading: personsLoading } = useQuery<PersonFull[]>({
     queryKey: ['persons'],
     queryFn: api.persons.list,
@@ -1033,7 +1036,7 @@ function GenealogyTab({
     if (christY || mainPerson.christening_place) bioRows.push({ label: 'Christening', value: [christY, mainPerson.christening_place].filter(Boolean).join(', ') })
     if (deathY || mainPerson.death_place) bioRows.push({ label: 'Death', value: [deathY, mainPerson.death_place].filter(Boolean).join(', ') })
     if (burialY || mainPerson.burial_place) bioRows.push({ label: 'Burial', value: [burialY, mainPerson.burial_place].filter(Boolean).join(', ') })
-    if (mainPerson.occupation) bioRows.push({ label: 'Occupation', value: mainPerson.occupation })
+    if (mainPerson.occupations.length) bioRows.push({ label: 'Occupation', value: mainPerson.occupations.map(positionText.line).join('; ') })
     if (mainPerson.sex) bioRows.push({ label: 'Sex', value: mainPerson.sex === 'M' ? 'Male' : 'Female' })
   }
 
@@ -1194,10 +1197,10 @@ function FaceGrid({
                 )}
               </div>
               {/* Date overlay on hover */}
-              {f.exif_date && (
+              {f.date && (
                 <div className="absolute bottom-0 left-0 right-0 on-photo bg-black/70 px-1 py-0.5 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
                   <p className="text-[8px] text-zinc-300 text-center leading-tight tabular-nums">
-                    {new Date(f.exif_date).toLocaleDateString(dateLocale)}
+                    {formatPartialDate(f.date, dateLocale, 'short')}
                   </p>
                 </div>
               )}
@@ -1218,9 +1221,9 @@ function FaceGrid({
               alt=""
               className="w-full rounded-xl shadow-2xl"
             />
-            {enlarged.exif_date && (
+            {enlarged.date && (
               <p className="text-sm text-zinc-300 font-medium text-center">
-                {new Date(enlarged.exif_date).toLocaleDateString(dateLocale, { year: 'numeric', month: 'long', day: 'numeric' })}
+                {formatPartialDate(enlarged.date, dateLocale)}
               </p>
             )}
             <p className="text-xs text-zinc-500 font-mono break-all text-center">
@@ -1576,9 +1579,9 @@ function NoiseFaceGrid({
               alt=""
               className="w-full rounded-xl shadow-2xl"
             />
-            {enlarged.exif_date && (
+            {enlarged.date && (
               <p className="text-sm text-zinc-300 font-medium text-center">
-                {new Date(enlarged.exif_date).toLocaleDateString(dateLocale, { year: 'numeric', month: 'long', day: 'numeric' })}
+                {formatPartialDate(enlarged.date, dateLocale)}
               </p>
             )}
             <p className="text-xs text-zinc-500 font-mono break-all text-center">{enlarged.image_path}</p>
@@ -1700,12 +1703,12 @@ function NoiseImageModal({ imageId, onBack, onClose, onNavToCluster }: {
                   <p className="text-xs text-zinc-500 truncate mt-0.5" title={img.path}>{img.path}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500">
-                  {img.exif_date && (
+                  {img.date && (
                     <span className="flex items-center gap-1 text-zinc-300 font-medium">
                       <svg className="w-3 h-3 text-zinc-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                       </svg>
-                      {new Date(img.exif_date).toLocaleString(dateLocale)}
+                      {[formatPartialDate(img.date, dateLocale), photoTime(img.date, dateLocale)].filter(Boolean).join(' ')}
                     </span>
                   )}
                   {(exifMeta.make || exifMeta.model) && (

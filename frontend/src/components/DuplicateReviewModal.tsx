@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import type { DuplicateGroup, DuplicateImageInfo } from '../types'
-import { useT } from '../SettingsContext'
+import { formatPartialDate, useDateLocale, useT } from '../SettingsContext'
 import { useBackdropClose } from '../modalBackdrop'
 
 function basename(path: string) {
@@ -57,6 +57,7 @@ function ImageCard({
   t: TFn
 }) {
   const thumbUrl = api.imageViewUrl(img.id, 320)
+  const dateLocale = useDateLocale()
 
   return (
     <div className="flex flex-col rounded-xl overflow-hidden bg-tile border border-veil/7">
@@ -77,10 +78,10 @@ function ImageCard({
           {img.path}
         </p>
         <div className="flex items-center gap-2 text-xs text-zinc-500">
-          {img.exif_date && <span>{img.exif_date.slice(0, 10)}</span>}
+          {img.date && <span>{formatPartialDate(img.date, dateLocale, 'short')}</span>}
           {formatDims(img.width, img.height) && (
             <>
-              {img.exif_date && <span className="text-zinc-700">·</span>}
+              {img.date && <span className="text-zinc-700">·</span>}
               <span>{formatDims(img.width, img.height)}</span>
             </>
           )}

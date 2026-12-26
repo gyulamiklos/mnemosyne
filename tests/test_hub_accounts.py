@@ -96,7 +96,7 @@ class SigningIn(WithAccounts, HubCase):
     def test_the_administrator_signs_in_and_out(self):
         answer = self.try_password("  ada   ADMIN ", ADA[1])
         self.assertEqual((answer.status, answer.json()),
-                         (200, {"name": "Ada Admin", "role": "administrator", "person_id": None}))
+                         (200, {"name": "Ada Admin", "role": "administrator", "person_id": None, "tree": False}))
         for flags in answer.headers.get_all("Set-Cookie"):
             for flag in ("__host-", "httponly", "secure", "samesite=lax", "path=/"):
                 self.assertIn(flag, flags.lower())

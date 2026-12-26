@@ -3,9 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
 import { LOOKS, MODES, type Look, type Mode } from './look'
 import { displayPersonName, useSettings, useT, type Lang, type NameOrder } from './SettingsContext'
-import type { AiSettings } from './types'
+import type { AiSettings, WindowBrowser } from './types'
 import { RailButton } from './rail'
-import { Popover, Segmented, Switch } from './ui'
+import { Popover, Segmented, Select, Switch } from './ui'
 
 // Author credit in the About popover. Stored structured rather than as one
 // string so it follows the name-order setting like every other person name:
@@ -35,6 +35,11 @@ export function SettingsMenu() {
       qc.invalidateQueries({ queryKey: ['ai-settings'] })
     },
   })
+  const { data: browser } = useQuery<WindowBrowser>({ queryKey: ['app-browser'], queryFn: api.app.browser, enabled: open })
+  const chooseBrowser = useMutation({
+    mutationFn: api.app.chooseBrowser,
+    onSuccess: b => qc.setQueryData(['app-browser'], b),
+  })
   return (
     <>
       <RailButton ref={button} icon="settings" label={t('app.settings')}
@@ -59,6 +64,15 @@ export function SettingsMenu() {
               <Segmented<Mode> label={t('app.mode')} value={mode} onChange={setMode} className="w-full *:flex-1"
                 options={MODES.map(m => ({ value: m, label: t(`app.mode.${m}`) }))} />
             </Choice>
+            {!!browser?.browsers.length && (
+              <Choice label={t('app.browser')} hint={chooseBrowser.isSuccess ? t('app.browser.next') : undefined}>
+                <Select size="md" className="w-full" aria-label={t('app.browser')} value={chooseBrowser.isPending ? chooseBrowser.variables : browser.choice} onChange={e => chooseBrowser.mutate(e.target.value)}>
+                  {browser.browsers.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  <option value="tab">{t('app.browser.tab')}</option>
+                </Select>
+                {chooseBrowser.isError && <p role="alert" className="mt-1 text-xs text-red-400">{(chooseBrowser.error as Error).message}</p>}
+              </Choice>
+            )}
             <div className="pt-3 border-t border-line">
               <Switch checked={aiEnabled} onChange={v => toggleAi.mutate(v)} label={t('app.aiEnabled')} className="justify-between" />
               {!aiEnabled && <p className="mt-1 text-xs text-soft">{t('app.aiEnabled.off')}</p>}

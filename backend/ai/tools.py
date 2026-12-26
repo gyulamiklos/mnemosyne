@@ -50,6 +50,7 @@ from ..database import (
     Relation as DBRelation,
     Source as DBSource,
 )
+from .. import photo_date, positions
 from .pdf_text import has_text_layer, is_pdf, text_layer as pdf_text_layer
 from .primer import PROFILE_FIELDS
 from .private_view import private_view
@@ -165,6 +166,8 @@ def _person_stub(p: DBPerson) -> dict[str, Any]:
 def _person_full(p: DBPerson) -> dict[str, Any]:
     d = _person_stub(p)
     d.update({f: getattr(p, f, None) for f in PROFILE_FIELDS})
+    # `occupation` and `education` say the first; the lists are told where there is more to say.
+    d.update({name: said for kind, name in positions.LISTS.items() if isinstance(said := positions.of(p, kind), list)})
     return {k: v for k, v in d.items() if v is not None}
 
 
@@ -494,7 +497,7 @@ def _t_search_persons(ctx: ToolContext, a: dict[str, Any]) -> Any:
             ))
             if place not in places:
                 continue
-        if occ and occ not in _norm(p.occupation):
+        if occ and occ not in _norm(positions.told(positions.of(p, "occupation"))):
             continue
         if missing and any(str(getattr(p, f, "") or "").strip() for f in missing):
             continue
@@ -1454,6 +1457,12 @@ def _person_image_ids(ctx: ToolContext, pid: int) -> set[int]:
     return {f.image_id for f in ctx.db.query(DBFace).filter(DBFace.cluster_id.in_(cids)).all()}
 
 
+def _photo_when(i: DBImage) -> dict[str, Any]:
+    """`date` may be a year or a decade (`1950s`), as somebody wrote it; a decade has no `year`."""
+    years = photo_date.years(i.date)
+    return {"year": years[0] if len(years) == 1 else None, "date": i.date}
+
+
 def _t_find_shared_photos(ctx: ToolContext, a: dict[str, Any]) -> Any:
     """Photos containing *all* of the given people.
 
@@ -1480,7 +1489,7 @@ def _t_find_shared_photos(ctx: ToolContext, a: dict[str, Any]) -> Any:
     common = common or set()
 
     imgs = [i for i in ctx.db.query(DBImage).filter(DBImage.id.in_(common)).all() if _priv_ok(ctx, i)] if common else []
-    imgs.sort(key=lambda i: (i.exif_date is None, i.exif_date, i.id))
+    imgs.sort(key=photo_date.order)
 
     return {
         "person_ids": ids,
@@ -1490,8 +1499,7 @@ def _t_find_shared_photos(ctx: ToolContext, a: dict[str, Any]) -> Any:
         "photos": [
             {
                 "image_id": i.id,
-                "year": i.exif_date.year if i.exif_date else None,
-                "date": i.exif_date.isoformat() if i.exif_date else None,
+                **_photo_when(i),
                 "filename": Path(i.path).name,
             }
             for i in imgs[:limit]
@@ -1554,16 +1562,15 @@ def _t_find_photos(ctx: ToolContext, a: dict[str, Any]) -> Any:
         ]
 
     out = []
-    for i in sorted(imgs, key=lambda i: (i.exif_date is None, i.exif_date, i.id)):
-        year = i.exif_date.year if i.exif_date else None
-        if y_from is not None and (year is None or year < int(y_from)):
+    for i in sorted(imgs, key=photo_date.order):
+        years = photo_date.years(i.date)        # ten of them for a decade: one in the range is enough
+        if y_from is not None and (not years or years[-1] < int(y_from)):
             continue
-        if y_to is not None and (year is None or year > int(y_to)):
+        if y_to is not None and (not years or years[0] > int(y_to)):
             continue
         out.append({
             "image_id": i.id,
-            "year": year,
-            "date": i.exif_date.isoformat() if i.exif_date else None,
+            **_photo_when(i),
             "filename": Path(i.path).name,
         })
 
@@ -1601,8 +1608,9 @@ def _t_get_photo_stats(ctx: ToolContext, a: dict[str, Any]) -> Any:
     by_decade: dict[str, int] = {}
     undated = 0
     for i in images:
-        if i.exif_date:
-            by_decade[f"{(i.exif_date.year // 10) * 10}s"] = by_decade.get(f"{(i.exif_date.year // 10) * 10}s", 0) + 1
+        if years := photo_date.years(i.date):
+            decade = f"{years[0] // 10 * 10}s"
+            by_decade[decade] = by_decade.get(decade, 0) + 1
         else:
             undated += 1
 
@@ -1649,16 +1657,15 @@ def _t_list_photos_of(ctx: ToolContext, a: dict[str, Any]) -> Any:
 
     y_from, y_to = a.get("year_from"), a.get("year_to")
     out = []
-    for i in sorted(imgs, key=lambda i: (i.exif_date is None, i.exif_date, i.id)):
-        year = i.exif_date.year if i.exif_date else None
-        if y_from is not None and (year is None or year < int(y_from)):
+    for i in sorted(imgs, key=photo_date.order):
+        years = photo_date.years(i.date)        # ten of them for a decade: one in the range is enough
+        if y_from is not None and (not years or years[-1] < int(y_from)):
             continue
-        if y_to is not None and (year is None or year > int(y_to)):
+        if y_to is not None and (not years or years[0] > int(y_to)):
             continue
         out.append({
             "image_id": i.id,
-            "year": year,
-            "date": i.exif_date.isoformat() if i.exif_date else None,
+            **_photo_when(i),
             "filename": Path(i.path).name,
         })
     result = _capped({"photos": out}, "photos", limit)
@@ -1690,7 +1697,7 @@ def build_registry() -> ToolRegistry:
                 "birth_year_from": {"type": "integer"},
                 "birth_year_to": {"type": "integer"},
                 "place": {"type": "string", "description": "Matches any of birth/death/christening/burial place."},
-                "occupation": {"type": "string"},
+                "occupation": {"type": "string", "description": "Matches any of a person's occupations, or where it was."},
                 "missing": {
                     "type": "array",
                     "items": {"type": "string"},
