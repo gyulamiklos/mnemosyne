@@ -21,6 +21,11 @@ const PANEL = '.person-panel'
 /** The parts of the panel have no names of their own: each is found by its heading. */
 const part = async (h, heading) => { const at = `[data-part="${heading}"]`; await h.until(`no part “${heading}”`, `(() => { for (const s of document.querySelectorAll('.person-panel section')) s.dataset.part = s.querySelector('h3')?.textContent.replace(/ \\(.*/, '') ?? ''; return !!document.querySelector('${at}') })()`); return at }
 const press = async (h, heading, text) => h.tap({ in: await part(h, heading), text })
+/** Another occupation, in the editor of the person. */
+async function work(h, occupation) {
+  await h.tap({ in: `${PANEL} header`, text: 'Szerkesztés' }); await h.type('[role=dialog] input[placeholder^="pl. tanár"]', occupation)
+  await h.tap({ in: '[role=dialog]', text: 'Mentés' }); await h.gone('[role=dialog]')
+}
 async function newPerson(h, first, last) {
   await h.tap({ in: '.picker-scrim', text: 'Új személy létrehozása' })
   await h.type('.picker-scrim input[placeholder="pl. Béla"]', first); await h.type('.picker-scrim input[placeholder="pl. Nagy"]', last)
@@ -35,8 +40,7 @@ async function editor(sample) {
   await h.go(`#/tree/${gabor}`); await h.sees(PANEL); await h.see('tree', { shot: false })
 
   steps.editor = 'somebody is changed'
-  await press(h, 'Adatok', 'Szerkesztés'); await h.type(`${PANEL} input[placeholder^="pl. tanár"]`, 'méhész')
-  await press(h, 'Adatok', 'Mentés'); await strip(h, 'A vázlatodban egy változás van')
+  await work(h, 'méhész'); await strip(h, 'A vázlatodban egy változás van')
   await h.until('the change is not in the panel', `document.querySelector('${PANEL}').textContent.includes('méhész')`)
   check(await h.run('location.hash') === `#/tree/${gabor}`, 'the page has lost its place')
 
@@ -97,7 +101,7 @@ async function administrator(sample) {
   const h = await enter(sample, 'administrator'), gabor = (await ask(h, '/persons')).find(p => p.first_name === 'Vilma' || p.first_name === 'Gábor').id
   steps.administrator = 'told before the first change'
   await h.go(`#/person/${gabor}`); await strip(h, 'azonnal bekerül a fába'); await h.sees(PANEL); await h.see('live')
-  await press(h, 'Adatok', 'Szerkesztés'); await h.type(`${PANEL} input[placeholder^="pl. tanár"]`, 'tanító'); await press(h, 'Adatok', 'Mentés')
+  await work(h, 'tanító')
   await h.until('not in the panel', `document.querySelector('${PANEL}').textContent.includes('tanító') && !document.querySelector('${PANEL} input')`)
   check((await ask(h, '/persons')).find(p => p.id === gabor).occupation === 'tanító', 'it is not live')
   await h.tap({ in: '[data-strip]', text: 'Értem' }); await h.gone('[data-strip]'); await h.reload(); await h.sees(PANEL); await h.gone('[data-strip]')

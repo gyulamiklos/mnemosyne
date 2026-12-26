@@ -1,7 +1,7 @@
 /**
  * What an editor of a record is made of: groups of fields, a bar with Save that stays in view, and
- * a question before unsaved changes are lost. `EditWindow` puts them in a Dialog; a side panel
- * takes `useUnsaved`, `EditGroup` and `SaveBar` itself.
+ * a question before unsaved changes are lost. `EditWindow` puts them in a Dialog, in the middle or
+ * with `side` at the edge.
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useT } from '../SettingsContext'
@@ -83,16 +83,19 @@ export function SaveBar({ guard, busy, error, onSave, onDelete, deleteQuestion }
 }
 
 /** The window of an editor. `aside` stands beside the fields, and under them where it is narrow. */
-export function EditWindow({ title, dirty, aside, onClose, children, ...bar }: {
+export function EditWindow({ title, description, dirty, aside, side, onClose, children, ...bar }: {
   title: string
+  description?: string
   dirty: boolean
   aside?: ReactNode
+  /** At the right edge of the page instead of in the middle: the wide form of a side panel. */
+  side?: boolean
   onClose: () => void
   children: ReactNode
 } & Omit<Parameters<typeof SaveBar>[0], 'guard'>) {
   const guard = useUnsaved(dirty, onClose)
   return (
-    <Dialog title={title} size={aside ? 'xl' : 'md'} onClose={() => { if (!bar.busy) guard.leave() }} footer={<SaveBar guard={guard} {...bar} />}>
+    <Dialog title={title} description={description} side={side} size={side ? 'lg' : aside ? 'xl' : 'md'} onClose={() => { if (!bar.busy) guard.leave() }} footer={<SaveBar guard={guard} {...bar} />}>
       <div className={aside ? 'grid gap-x-10 gap-y-7 md:grid-cols-2' : ''}>
         <div className="min-w-0 space-y-7">{children}</div>
         {aside && <div className="min-w-0 space-y-7">{aside}</div>}

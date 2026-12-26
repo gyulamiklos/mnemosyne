@@ -16,6 +16,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
 import { useT } from '../SettingsContext'
 import SuggestInput from './SuggestInput'
+import type { FieldIds } from '../ui/Field'
 import { foldPlace } from '../placeKey'
 
 /**
@@ -46,9 +47,11 @@ export interface VocabInputProps {
    * with no count, so a project value always outranks them.
    */
   seed?: readonly string[]
+  /** From the Field around it. */
+  ids?: FieldIds
 }
 
-export default function VocabInput({ field, seed, ...rest }: VocabInputProps) {
+export default function VocabInput({ field, seed, ids, ...rest }: VocabInputProps) {
   const t = useT()
   const { data: all } = useFieldValues()
   const rows = all?.[field]
@@ -72,5 +75,5 @@ export default function VocabInput({ field, seed, ...rest }: VocabInputProps) {
     return [...used, ...extra]
   }, [rows, seed, partLabel])
 
-  return <SuggestInput {...rest} options={options} />
+  return <SuggestInput {...rest} field={ids} options={options} />
 }

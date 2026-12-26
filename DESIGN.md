@@ -210,7 +210,7 @@ Small corners: 6 px for controls and prints, 8 px for groups, 12 px for dialogs 
 - **Fields whose values repeat** are `VocabInput` or `PlaceInput`; people are picked with `PersonSelect`.
 - **People:** never a name alone. Years, place and close relatives stand under it on every row.
 - **Reference chips** in rendered Markdown are bordered `raised` chips that turn violet on hover.
-- **An editor** is an `EditWindow`: `EditGroup`s of labelled fields named as questions (*Mi történt?*, *Mikor és hol?*), at the right what is looked at (photos, people), under them when narrow. The bar with *Mégse* and the one violet *Mentés* stays in view; deleting is at its left. Unsaved changes ask in the same bar, not in another window. Where there is nothing yet, the button to add is the place itself, large and dashed.
+- **An editor** is an `EditWindow`: `EditGroup`s of labelled fields named as questions (*Mi történt?*, *Mikor és hol?*), at the right what is looked at (photos, people), under them when narrow. The bar with *Mégse* and the one violet *Mentés* stays in view; deleting is at its left. Unsaved changes ask in the same bar, not in another window. Where there is nothing yet, the button to add is the place itself, large and dashed. The editor of a person is the same with `side`: at the right edge, as high as the page and 48 rem wide, in pairs of groups (birth beside christening, death beside burial) that stand under each other when narrow.
 - **A new window is a `Dialog`.** `full` is for a window with two sides (a share profile); in a narrow one the sides become two pages. The older ones stop click propagation themselves (`modalBackdrop.ts`).
 
 ## The tree

@@ -136,7 +136,7 @@ export function EventEditor({ event, prefill, personId, onSaved, onDeleted, onCl
       refresh()
       onSaved(saved)
     } catch (e) {
-      setError(t('eventEdit.failed', { why: e instanceof Error ? e.message : String(e) }))
+      setError(t('edit.failed', { why: e instanceof Error ? e.message : String(e) }))
       const now = stored.current && await read(stored.current.id).catch(() => null)
       if (now) {
         stored.current = now
@@ -235,7 +235,7 @@ export function EventEditor({ event, prefill, personId, onSaved, onDeleted, onCl
       </EditGroup>
 
       <EditGroup title={t('eventEdit.whenWhere')}>
-        <Field label={t('eventEdit.date')} error={tried && wrongYear ? t('eventEdit.wrongYear') : undefined}>
+        <Field label={t('eventEdit.date')} error={tried && wrongYear ? t('edit.wrongYear') : undefined}>
           {ids => <DatePartPicker size="md" field={ids} value={draft.date} onChange={date => change({ date })} />}
         </Field>
         <Field label={t('eventEdit.place')}>

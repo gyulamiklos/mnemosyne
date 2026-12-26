@@ -39,6 +39,7 @@ const HEIGHT: Record<ControlSize, string> = { sm: 'h-control-sm text-xs', md: 'h
 
 /** For a field with a list or mentions of its own, to look as the others do. */
 export const FIELD = `${CONTROL} ${HEIGHT.md} px-2.5`
+export const FIELD_SM = `${CONTROL} ${HEIGHT.sm} px-2.5`
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & { size?: ControlSize; ref?: Ref<HTMLInputElement> }
 

@@ -1,4 +1,7 @@
 import { useT } from '../SettingsContext'
+import { Field, Input } from '../ui'
+import type { ControlSize } from '../ui/Button'
+import { FIELD, FIELD_SM } from '../ui/Field'
 import VocabInput from './VocabInput'
 
 export interface NameParts {
@@ -36,92 +39,33 @@ export function namePartsFromPerson(p: {
 // here outranks them, because it carries a count and these do not.
 const TITLE_SUGGESTIONS = ['Dr.', 'Prof.', 'Sr.', 'Jr.', 'Rev.', 'PhD', 'MD', 'Esq.'] as const
 
-const SIZES = {
-  sm: {
-    input: 'w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-xs text-zinc-100 placeholder-zinc-600 outline-none focus:border-brand-400',
-    label: 'text-xs text-zinc-500 block mb-0.5',
-    gap: 'space-y-1.5',
-    grid: 'grid grid-cols-2 gap-1.5',
-  },
-  md: {
-    input: 'w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 outline-none focus:border-brand-400',
-    label: 'text-xs text-zinc-400 block mb-1',
-    gap: 'space-y-3',
-    grid: 'grid grid-cols-2 gap-3',
-  },
-}
-
-export default function NameEditor({
-  value,
-  onChange,
-  autoFocus = false,
-  size = 'sm',
-}: {
+export default function NameEditor({ value, onChange, autoFocus = false, size = 'sm' }: {
   value: NameParts
   onChange: (v: NameParts) => void
   autoFocus?: boolean
-  size?: 'sm' | 'md'
+  size?: ControlSize
 }) {
-  const s = SIZES[size]
   const t = useT()
-
-  function set(field: keyof NameParts) {
-    return (e: React.ChangeEvent<HTMLInputElement>) =>
-      onChange({ ...value, [field]: e.target.value })
-  }
+  const text = (part: keyof NameParts, label: string, placeholder?: string, focus = false) => (
+    <Field label={label}>
+      {ids => <Input {...ids} size={size} name={part} autoFocus={focus} autoComplete="off" value={value[part]} placeholder={placeholder} onChange={e => onChange({ ...value, [part]: e.target.value })} />}
+    </Field>
+  )
 
   return (
-    <div className={s.gap}>
-      <div className={s.grid}>
-        <div>
-          <label className={s.label}>{t('nameEditor.firstName')}</label>
-          <input
-            autoFocus={autoFocus}
-            value={value.first_name}
-            onChange={set('first_name')}
-            placeholder={t('nameEditor.firstName')}
-            className={s.input}
-          />
-        </div>
-        <div>
-          <label className={s.label}>{t('nameEditor.lastName')}</label>
-          <input
-            value={value.last_name}
-            onChange={set('last_name')}
-            placeholder={t('nameEditor.lastName')}
-            className={s.input}
-          />
-        </div>
-        <div>
-          <label className={s.label}>{t('nameEditor.middleName')}</label>
-          <input
-            value={value.middle_name}
-            onChange={set('middle_name')}
-            placeholder={t('nameEditor.middleName')}
-            className={s.input}
-          />
-        </div>
-        <div>
-          <label className={s.label}>{t('nameEditor.nickname')}</label>
-          <input
-            value={value.nickname}
-            onChange={set('nickname')}
-            placeholder={t('nameEditor.nicknamePh')}
-            className={s.input}
-          />
-        </div>
+    <div className={size === 'md' ? 'space-y-3.5' : 'space-y-1.5'}>
+      <div className={`grid grid-cols-2 ${size === 'md' ? 'gap-x-6 gap-y-3.5' : 'gap-1.5'}`}>
+        {text('first_name', t('nameEditor.firstName'), undefined, autoFocus)}
+        {text('last_name', t('nameEditor.lastName'))}
+        {text('middle_name', t('nameEditor.middleName'))}
+        {text('nickname', t('nameEditor.nickname'), t('nameEditor.nicknamePh'))}
       </div>
-      <div>
-        <label className={s.label}>{t('nameEditor.titleSuffix')}</label>
-        <VocabInput
-          field="title"
-          seed={TITLE_SUGGESTIONS}
-          value={value.title}
-          onChange={v => onChange({ ...value, title: v })}
-          placeholder={t('nameEditor.titlePh')}
-          className={s.input}
-        />
-      </div>
+      <Field label={t('nameEditor.titleSuffix')}>
+        {ids => (
+          <VocabInput field="title" ids={ids} seed={TITLE_SUGGESTIONS} value={value.title} onChange={title => onChange({ ...value, title })}
+            placeholder={t('nameEditor.titlePh')} className={size === 'md' ? FIELD : FIELD_SM} />
+        )}
+      </Field>
     </div>
   )
 }

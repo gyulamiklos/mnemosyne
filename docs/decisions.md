@@ -2,6 +2,15 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · One panel for editing a person (unattended decision, awaiting the user's approval)
+- **Decision:** *Edit* in the header of a person opens every detail in one wide panel at the side, with one *Save*. See *Person profile* in `README.md`.
+- **Mine:**
+  1. **The page beside the panel is covered while editing.** The tree stays visible but cannot be used; a click on it is *Cancel*, which asks if something changed. Otherwise choosing somebody else would lose the draft.
+  2. **Sources wait for *Save* too.** They used to be written at once, so *Cancel* could not take them back. Where a person is only read they are still written at once.
+  3. **A year alone stays a year.** Before, saving the details also stored it as a date.
+  4. **The *Edit* links of the name and of the details are gone;** *Relations* keeps its own.
+- **Affects:** `PersonEditor.tsx`, `Citations.tsx`, `PersonPanel.tsx`, `NameEditor.tsx` (also in the cluster dialogs, now with the shared fields).
+
 ## 2026-12-26 · One window for editing an event (unattended decision, awaiting the user's approval)
 - **Decision:** `EventEditor` is a window with two columns, the same from the Events tab, a timeline and the photos: the fields at the left, photos and people at the right. Nothing is written before *Save*.
 - **Mine:**

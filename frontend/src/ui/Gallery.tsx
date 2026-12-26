@@ -29,7 +29,7 @@ function Pieces() {
   const [filter, setFilter] = useState('all')
   const [dialog, setDialog] = useState(false)
   const [second, setSecond] = useState(false)
-  const [editor, setEditor] = useState(false)
+  const [editor, setEditor] = useState<'middle' | 'side' | false>(false)
   const [popover, setPopover] = useState(false)
   const [picked, setPicked] = useState(new Set([3]))
   const anchor = useRef<HTMLButtonElement>(null)
@@ -101,9 +101,10 @@ function Pieces() {
             <Button ref={anchor} onClick={() => setPopover(p => !p)}>Popover</Button>
             {popover && <Popover anchor={anchor} align="start" label="Popover" onClose={() => setPopover(false)} className="w-56 p-3 text-sm">Egy rövid magyarázat.</Popover>}
             <Button onClick={() => setDialog(true)}>Dialog</Button>
-            <Button onClick={() => setEditor(true)}>EditWindow</Button>
+            <Button onClick={() => setEditor('middle')}>EditWindow</Button>
+            <Button onClick={() => setEditor('side')}>EditWindow side</Button>
             {editor && (
-              <EditWindow title="Esemény szerkesztése" dirty busy={false} error="Nem sikerült menteni." onSave={() => setEditor(false)} onDelete={() => setEditor(false)} deleteQuestion="Törlöd?" onClose={() => setEditor(false)}
+              <EditWindow side={editor === 'side'} title="Esemény szerkesztése" dirty busy={false} error="Nem sikerült menteni." onSave={() => setEditor(false)} onDelete={() => setEditor(false)} deleteQuestion="Törlöd?" onClose={() => setEditor(false)}
                 aside={<EditGroup title="Fotók" action={<Button size="md" icon="plus">Hozzáadás</Button>}><p className="text-sm text-soft">Ami a mezők mellett áll.</p></EditGroup>}>
                 <EditGroup title="Mi történt?"><Field label="Cím">{ids => <Input {...ids} defaultValue="Szüret" />}</Field></EditGroup>
               </EditWindow>
