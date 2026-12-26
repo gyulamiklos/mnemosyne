@@ -41,6 +41,9 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 5. `mnemosyne.spec` still lists `httpx`/`httpcore`/`distro` as hidden imports, which the build no longer finds. Harmless.
 6. The other tabs of the app follow in the new styles.
 
+## The unattended run
+- `01-access` (2026-12-26): every route of the hub checked against its role, `tests/test_hub_every_route.py`; one high finding waits for the user's decision, in `unattended/notes/01-access.md`.
+
 ## Testing a branch locally
 - Build into the scratchpad with `~/.venvs/mnemosyne/bin/python -m PyInstaller mnemosyne.spec --clean --noconfirm --distpath <scratch>/dist --workpath <scratch>/work`, about 2 minutes.
 - Stop the installed app, then replace only `_internal/` and `Mnemosyne` in `/opt/mnemosyne`. Never copy `projects/` or `config.json` from the build folder.
