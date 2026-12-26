@@ -1243,7 +1243,7 @@ def execute_import(
                 )
                 ev_id = cur2.lastrowid
                 conn.execute(
-                    "INSERT INTO event_persons (event_id, person_id, role) VALUES (?, ?, 'primary')",
+                    "INSERT INTO event_persons (event_id, person_id, role, featured) VALUES (?, ?, 'primary', 0)",
                     (ev_id, db_id),
                 )
                 conn.commit()
