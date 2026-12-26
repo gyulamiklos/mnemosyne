@@ -2,6 +2,15 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · One window for editing an event (unattended decision, awaiting the user's approval)
+- **Decision:** `EventEditor` is a window with two columns, the same from the Events tab, a timeline and the photos: the fields at the left, photos and people at the right. Nothing is written before *Save*.
+- **Mine:**
+  1. **A window everywhere**, also on the Events tab, where the editor was a page. Only so are the three really the same.
+  2. **Photos and people wait for *Save* on an existing event too.** They used to be written at once, so there was nothing to cancel.
+  3. **After saving, the window closes.** A new event made on the Events tab opens; before, the editor stayed open so that photos could be added.
+  4. **People on a photo just added are offered**, not ticked beforehand.
+- **Affects:** `EventEditor.tsx`, `ui/Editing.tsx`, which the person editor uses as well.
+
 ## 2026-12-26 · A date given by hand to a photo (unattended decision, awaiting the user's approval)
 - **Decision:** a column of its own, `images.given_date`, holds a day, a month, a year or a decade as text and wins over the date of the file. A decade is included, because it is one more form of the same text and sorts by itself. See *The date of a photo* in `README.md`.
 - **Mine:**

@@ -2,7 +2,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, downloadViaBrowser } from '../api'
 import type { Cluster, ImageItem, ImagePerson, PersonEvent, PersonFull } from '../types'
-import { EventEditor, EventIcon, EVENT_TYPE_OPTIONS, formatEventDate } from './EventTimeline'
+import { EVENT_TYPE_OPTIONS } from '../eventTypes'
+import { EventEditor } from './EventEditor'
+import { EventIcon, formatEventDate } from './EventTimeline'
 import { useT, useDateLocale, useSettings, displayPersonName, formatPartialDate } from '../SettingsContext'
 import { useNameOf } from './PersonSelect'
 import { useAbilities, useArrangement } from '../abilities'
@@ -1049,10 +1051,13 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
   }
 
   function handleCreated(ev: PersonEvent) {
+    // The photos were in the editor, and so were the people on them.
     setShowCreate(false)
-    setSearch('')
     setSelectedEventId(ev.id)
+    setAttachedCount(ev.images.length)
     refetchEvents()
+    setStep('success')
+    setTimeout(onDone, 1400)
   }
 
   const footer = step === 'persons' ? (
@@ -1062,7 +1067,7 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
         {attaching ? t('images.adding') : includedPersonIds.size > 0 ? t('images.addParticipants', { n: includedPersonIds.size }) : t('images.confirmNone')}
       </Button>
     </>
-  ) : step === 'select' && !showCreate ? (
+  ) : step === 'select' ? (
     <>
       <Button size="md" onClick={onClose}>{t('common.cancel')}</Button>
       <Button size="md" variant="primary" onClick={handleAttach} busy={attaching} disabled={!selectedEventId}>
@@ -1070,6 +1075,10 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
       </Button>
     </>
   ) : undefined
+
+  if (showCreate) return (
+    <EventEditor event={null} prefill={{ title: search.trim(), photos: imageIds }} onSaved={handleCreated} onClose={() => setShowCreate(false)} />
+  )
 
   return (
     <Dialog title={step === 'persons' ? t('images.whoElse') : t('images.addToEvent')} onClose={onClose} footer={footer} padded={false}
@@ -1172,18 +1181,6 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
 
         {/* ── Select event ── */}
         {step === 'select' && (
-          showCreate ? (
-            <div className="px-5 pb-4">
-              <p className="text-xs text-zinc-500 mb-2">{t('images.createSelectEvent')}</p>
-              <EventEditor
-                event={null}
-                prefill={search.trim() ? { title: search.trim() } : undefined}
-                persons={[]}
-                onSaved={handleCreated}
-                onCancel={() => setShowCreate(false)}
-              />
-            </div>
-          ) : (
             <>
               <div className="sticky top-0 z-10 px-5 pt-1 pb-3 bg-sheet">
                 <div className="flex gap-2">
@@ -1235,7 +1232,6 @@ function AttachToEventModal({ imageIds, onClose, onDone }: {
               </div>
 
             </>
-          )
         )}
     </Dialog>
   )

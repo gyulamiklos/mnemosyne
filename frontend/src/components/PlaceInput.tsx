@@ -15,7 +15,7 @@
  * heuristic in the browser is how the tree card sizes drifted from the PNG
  * export, and a house number is a subtler judgement than a card width.
  */
-import { useMemo } from 'react'
+import { useMemo, type InputHTMLAttributes } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
 import { useT } from '../SettingsContext'
@@ -38,6 +38,7 @@ export interface PlaceInputProps {
   limit?: number
   autoFocus?: boolean
   onBlur?: () => void
+  field?: InputHTMLAttributes<HTMLInputElement>
 }
 
 export default function PlaceInput(props: PlaceInputProps) {

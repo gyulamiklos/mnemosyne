@@ -5,7 +5,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { LOOKS, type Look } from '../look'
 import { SettingsProvider, useSettings } from '../SettingsContext'
-import { Avatar, Button, Checkbox, Dialog, EmptyState, Field, Icon, IconButton, Input, Menu, PageHeader, PhotoGrid, Popover, SearchField, Segmented, Select, SidePanel, SkeletonList, Switch, Tag, Toast, Toolbar } from './index'
+import { Avatar, Button, Checkbox, Dialog, EditGroup, EditWindow, EmptyState, Field, Icon, IconButton, Input, Menu, PageHeader, PhotoGrid, Popover, SearchField, Segmented, Select, SidePanel, SkeletonList, Switch, Tag, Toast, Toolbar } from './index'
 import { ICON_NAMES } from './Icon'
 import type { ButtonVariant, ControlSize } from './Button'
 import type { Tone } from './Tag'
@@ -29,6 +29,7 @@ function Pieces() {
   const [filter, setFilter] = useState('all')
   const [dialog, setDialog] = useState(false)
   const [second, setSecond] = useState(false)
+  const [editor, setEditor] = useState(false)
   const [popover, setPopover] = useState(false)
   const [picked, setPicked] = useState(new Set([3]))
   const anchor = useRef<HTMLButtonElement>(null)
@@ -100,6 +101,13 @@ function Pieces() {
             <Button ref={anchor} onClick={() => setPopover(p => !p)}>Popover</Button>
             {popover && <Popover anchor={anchor} align="start" label="Popover" onClose={() => setPopover(false)} className="w-56 p-3 text-sm">Egy rövid magyarázat.</Popover>}
             <Button onClick={() => setDialog(true)}>Dialog</Button>
+            <Button onClick={() => setEditor(true)}>EditWindow</Button>
+            {editor && (
+              <EditWindow title="Esemény szerkesztése" dirty busy={false} error="Nem sikerült menteni." onSave={() => setEditor(false)} onDelete={() => setEditor(false)} deleteQuestion="Törlöd?" onClose={() => setEditor(false)}
+                aside={<EditGroup title="Fotók" action={<Button size="md" icon="plus">Hozzáadás</Button>}><p className="text-sm text-soft">Ami a mezők mellett áll.</p></EditGroup>}>
+                <EditGroup title="Mi történt?"><Field label="Cím">{ids => <Input {...ids} defaultValue="Szüret" />}</Field></EditGroup>
+              </EditWindow>
+            )}
           </Row>
         </Part>
         <Part name="Toast">

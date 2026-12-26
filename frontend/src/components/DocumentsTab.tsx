@@ -6,7 +6,7 @@ import type { PersonDocument, PersonFull, DocumentType, DocumentPersonRef, NoteC
 import DocumentViewer from './DocumentViewer'
 import TextDocumentEditor from './TextDocumentEditor'
 import { PersonMultiSelect, PersonFilterCombobox, usePersonDirectory } from './PersonSelect'
-import { DatePartPicker } from './EventTimeline'
+import { DatePartPicker } from './DatePartPicker'
 import { useAbilities } from '../abilities'
 import { useT, useSettings, displayPersonName } from '../SettingsContext'
 import { type useFamilyContext } from '../familyContext'

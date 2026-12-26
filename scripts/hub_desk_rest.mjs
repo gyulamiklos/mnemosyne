@@ -74,8 +74,9 @@ async function editor(sample) {
 
   steps.editor = 'an event with the photo'
   await h.tap('#rail a[href="#/events"]'); await h.sees({ in: '.desk', text: 'Új esemény' }); await h.see('events', { shot: false }); await h.tap({ in: '.desk', text: 'Új esemény' })
-  await h.type('main input[placeholder="Cím (opcionális)"]', 'Kirándulás a tóhoz'); await h.type('main input[placeholder="Év"]', '1963'); await h.tap({ in: 'main', text: 'Mentés' })
-  await h.tap({ in: 'main', text: 'Fotó hozzáadása' }); await h.tap(`body > .fixed .grid button:has(img[src*="/images/${photo}/"])`); await h.tap({ in: 'body > .fixed', text: 'Fotó hozzáadása' }); await h.gone('body > .fixed')
+  await h.type('[role=dialog] input[data-autofocus]', 'Kirándulás a tóhoz'); await h.type('[role=dialog] input[placeholder="Év"]', '1963')
+  await h.tap({ in: '[role=dialog]', text: 'Fotók hozzáadása' }); await h.tap(`[role=dialog] button[aria-pressed]:has(img[src*="/images/${photo}/"])`); await h.tap({ in: '[role=dialog]', text: '1 hozzáadása' }); await h.see('event-editor')
+  await h.tap({ in: '[role=dialog]', text: 'Mentés' }); await h.gone('[role=dialog]')
   await h.until('the photo is not at the event', `!!document.querySelector('main img[src*="/images/${photo}/"]')`)
   const event = (await ask(h, '/events')).find(e => e.title === 'Kirándulás a tóhoz'); check(event?.images.length === 1 && event.year === 1963, `the event came as ${JSON.stringify(event)}`)
   await h.go('#/events'); await h.go(`#/event/${event.id}`); await says(h, 'main', 'Fotók (1)'); await h.see('event')

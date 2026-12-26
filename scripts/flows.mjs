@@ -130,7 +130,7 @@ const FLOWS = {
     await h.click('main .grid img'); await h.sees('.ui-back'); await h.see('one')
     await h.click('main .grid button'); await h.sees('.fixed img'); await h.press('Escape'); await h.gone('.fixed img')
     await h.click('.ui-back')
-    await h.click({ text: tr('Új esemény', 'New event') }); await h.sees('.ui-back'); await h.click('.ui-back')
+    await h.dialog({ text: tr('Új esemény', 'New event') })
   },
   async genealogy(h) {
     await h.click(tab('genealogy')); await h.sees('main [data-node]')

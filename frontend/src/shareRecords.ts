@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 import { displayPersonName, formatPartialDate, useDateLocale, useSettings, useT } from './SettingsContext'
-import { EVENT_TYPE_OPTIONS } from './components/EventTimeline'
+import { EVENT_TYPE_OPTIONS } from './eventTypes'
 import { plainMarkdown, plainMentions } from './markdown'
 import type { PersonDocument, PersonEvent, PersonFull } from './types'
 
