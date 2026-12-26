@@ -2,6 +2,15 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · An administrator's code makes the first branch (unattended decision, awaiting the user's approval)
+- **Decision:** on a hub with no branch in use, the connection code of an administrator makes one, so nobody needs the terminal. A branch that was made there is used as it is.
+- **Mine:**
+  1. **It is called *Családfa* or *Family tree***, by the language of the page, and there is no way yet to rename it. Whoever wants another name makes the branch in the terminal first.
+  2. **It has no publisher key.** Those who want links of a published branch make the branch in the terminal.
+  3. **A hub whose branches were all revoked counts as one without a branch.** Nothing that was revoked opens again.
+  4. **An empty hub offers an administrator only *Home* and *Sync***, not *Members*: invitations wait until there is a tree.
+- **Undo:** `first_branch` in `hub/app.py`.
+
 ## 2026-12-26 · The server's disk and the backups are encrypted
 - **Decision (the user, in the hub's spec):** an encrypted disk unlocked by hand, no restart by itself, backups encrypted with a key whose secret half is only at home. Built before any real data went on the server.
 - **Mine:**

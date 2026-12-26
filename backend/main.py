@@ -4662,6 +4662,12 @@ def hub_connect(body: HubConnect):
     return hub_client.set_up(project_id, url, key)
 
 
+@app.get("/api/hub/tree")
+def hub_tree():
+    """Whether the hub has a tree yet. Asks the hub, so it is not part of the status."""
+    return {"has_tree": _hub().call("/branch").get("has_tree") is not False}
+
+
 @app.post("/api/hub/test")
 def hub_test():
     return {"title": _hub().call("/branch")["title"]}

@@ -30,6 +30,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 
 ## Next step
 0. **The unattended run** of 2026-12-26 builds `docs/specs/2026-12-26-app-wishes.md` without the quiz, on the local branch `unattended/2026-12-26` in its own worktree, `~/.cache/mnemosyne-run`. There: `python3 unattended/run.py status`, `pause`, `resume` then `start`. Afterwards: review, then one pull request per wish. It starts from PR #5.
+   - 01-empty-hub: done. One code of an administrator fills an empty hub, without the terminal; Sync is one short centred column.
 1. The user updates the app from its own banner. Faults go into small PRs.
 2. Proposed: a looser threshold for matching faces to known people (`eps * 0.7` in `clusterer.py`). It looked much too strict in a trial; test it with strangers' faces first, or it names unknown people as relatives.
 3. Click through the library-roots UI, not yet tested in a browser: the "folder not available" banner and Locate; the Missing filter, Recheck and Remove; the Photo folders panel on the Scan tab.

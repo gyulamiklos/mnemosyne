@@ -33,7 +33,7 @@ from starlette.datastructures import Headers, MutableHeaders
 
 from . import (access, accounts, alike, allowlist, contributed, database, desktop, drafts, editing, family, gallery, history, home, live,
                media, outgoing, packages, pages, people, review, roles, sight, submissions, uploads)
-from .package_format import connection_code
+from .package_format import ONLY_AN_ADMINISTRATOR, SEVERAL_BRANCHES, connection_code
 from .settings import LOOPBACK, Settings, load_settings
 from .tree import Tree
 
@@ -738,11 +738,18 @@ def show_key(account: SignedIn, conn: Db):
     return {"created_at": iso(key and key["created_at"]), "used_at": iso(key and key["used_at"])}
 
 
+class NewKey(Strict):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] = "Mnemosyne"
+
+
 @root.post("/api/key", status_code=201)
-def make_key(account: SignedIn, request: Request, conn: Db):
+def make_key(account: SignedIn, request: Request, conn: Db, body: NewKey | None = None):
     """`key` is never shown again, and the one before stops working. `code` is the same key together
-    with the address this page was opened at, which `Gate` has compared with the page's origin."""
+    with the address this page was opened at, which `Gate` has compared with the page's origin.
+    `title` is what the tree is called if this is the code that fills a new hub."""
     settings: Settings = request.app.state.settings
+    if account.role == roles.ADMIN and live.current(conn) is None:
+        first_branch(conn, (body or NewKey()).title)
     key = uploads.make_key(conn, account.id)
     return {"key": key, "code": connection_code(f"{'https' if settings.secure else 'http'}://{request.headers['host']}", key)}
 
@@ -1107,7 +1114,9 @@ def person_chosen(request: Request, conn: sqlite3.Connection, number: int | None
 
 
 def who(request: Request, conn: sqlite3.Connection, name: str, role: str, person: str | None) -> dict:
-    return {"name": name, "role": role, "person_id": person_number(request, conn, person)}
+    """`tree`: false while the hub has none, and nowhere else: then the page asks for nothing that needs one."""
+    said = {"name": name, "role": role, "person_id": person_number(request, conn, person)}
+    return said if live.current(conn) else said | {"tree": False}
 
 
 def start_member_session(request: Request, conn: sqlite3.Connection, member_id: str, status: int = 200) -> Response | None:
@@ -1860,14 +1869,24 @@ AppAccess = Annotated[drafts.Access, Depends(app_access)]
 Start = Annotated[str | None, Query(max_length=64)]        # a person's stable id
 
 
+def first_branch(conn: sqlite3.Connection, title: str) -> list[sqlite3.Row]:
+    """The branches in use. If there is none, one is made first. It has no publisher key: who wants
+    one makes the branch with `hub.admin create`."""
+    with database.transaction(conn):
+        open_ones = "SELECT id, title FROM branches WHERE revoked_at IS NULL"
+        if not conn.execute(open_ones).fetchone():
+            conn.execute("INSERT INTO branches (id, title, created_at) VALUES (?, ?, ?)", (access.new_id(), title, access.now()))
+        return conn.execute(open_ones).fetchall()
+
+
 def branch_to_fill(conn: sqlite3.Connection, account: accounts.Account) -> sqlite3.Row:
     """The branch whose tree becomes that of the empty hub. Only an administrator sends that one: it
     is live at once. With several branches nobody can tell which is meant, but a publisher key can."""
     if account.role != roles.ADMIN:
-        raise HTTPException(409, "The hub has no tree yet. An administrator sends the first one")
-    rows = conn.execute("SELECT id, title FROM branches WHERE revoked_at IS NULL").fetchall()
+        raise HTTPException(409, ONLY_AN_ADMINISTRATOR)
+    rows = first_branch(conn, NewKey().title)
     if len(rows) != 1:
-        raise HTTPException(409, "The first tree of this hub has to be sent with a publisher key")
+        raise HTTPException(409, SEVERAL_BRANCHES)
     return rows[0]
 
 

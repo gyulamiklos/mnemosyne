@@ -61,16 +61,14 @@ Prices change, so look at the provider's page, for example [Hetzner Cloud](https
 
 ## The first invitation
 
-11. Make a branch. The **publisher key is shown once**; put it into your password manager. You need it only for links of a published branch:
-    ```bash
-    sudo hub-admin create "Oak family"
-    ```
-    Make yourself administrator. It asks for a password of at least 8 characters; with this name and password you sign in at `https://hub.example.com`:
+11. On the server, make yourself administrator. It asks for a password of at least 8 characters; with this name and password you sign in at `https://hub.example.com`:
     ```bash
     sudo hub-admin administrator "Your name"
     ```
-12. Sign in there. **Get a connection code** (Kapcsolati kódot kérek) → **Get a code** → **Copy the code**. In Mnemosyne open **Family hub** (Családi hub), paste it and press **Connect**.
-13. **Send to the hub** (Küldés a hubra) → **Everybody** or **Only a part**. Look through everything: this is what relatives will see. Then **Send**. The first tree becomes the family tree of the hub. What you send later waits under **Sync** until you have settled it.
+12. Sign in there. The first page shows three steps: **Get a code** (Kódot kérek) → **Copy the code**. In Mnemosyne open **Family hub** (Családi hub), paste it and press **Connect**. The page of the hub notices it by itself.
+13. In the app, **Send your tree** (A családfám küldése) → **Everybody** or **Only a part**. Look through everything: this is what relatives will see. Then **Send**. This becomes the family tree of the hub, and its page opens. What you send later waits under **Sync** until you have settled it.
+
+    The tree is called *Family tree* (Családfa). For another name, run `sudo hub-admin create "Oak family"` before step 12. It also shows a publisher key, once, which is needed only for links of a published branch. Make **one** branch: with several the hub cannot tell which one the first tree belongs to.
 14. On the hub open **Members** (Tagok) → **Invite somebody** (Meghívok valakit). Make a link with your own name first, and open it on your phone. If all is well, make one link for each relative. A link is a password: send it only to its owner.
 
 ## Later

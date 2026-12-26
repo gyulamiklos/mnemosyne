@@ -25,6 +25,9 @@ WEB_EDGE = 2560
 THUMB_EDGE = 480
 APP_KEY = "app-"        # how the key of one person begins; that of a branch does not
 CODE = "mnemosyne1-"    # how a connection code begins
+# Why an app cannot fill an empty hub. The app tells the two apart by these words.
+ONLY_AN_ADMINISTRATOR = "The hub has no tree yet, and only an administrator can send the first one"
+SEVERAL_BRANCHES = "The hub has several branches, so it cannot tell which one the first tree belongs to"
 MAX_ENTRIES = 200_000
 MAX_DATABASE_BYTES = 512 * 2**20
 

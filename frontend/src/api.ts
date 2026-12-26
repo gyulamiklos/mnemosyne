@@ -359,6 +359,7 @@ export const api = {
   },
   hub: {
     status: () => fetchJson<HubStatus>(`${BASE}/hub/status`),
+    tree: () => fetchJson<{ has_tree: boolean }>(`${BASE}/hub/tree`),
     saveSettings: (body: { url?: string; key?: string }) => put<HubSettings>(`${BASE}/hub/settings`, body),
     /** The code of the hub's page, or an address and a key. `open_network` is the yes to a connection without encryption. */
     connect: (body: { code?: string; url?: string; key?: string; open_network?: boolean }) => post<HubSettings>(`${BASE}/hub/connect`, body),

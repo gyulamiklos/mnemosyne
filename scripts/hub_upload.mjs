@@ -52,7 +52,7 @@ async function journey(sample, size, inTurn) {
   const b = await enter(sample.editors[size], 'editor'), before = await people(b)
 
   step('a code for the app')
-  await b.go('#/settle'); await b.sees({ text: 'Nincs rendezésre váró feltöltés' }); await b.see('nothing')
+  await b.go('#/settle'); await b.sees({ text: 'Kódot kérek' }); await b.see('nothing')
   await act(b, { text: 'Kódot kérek' }); await b.sees('input[name=app-code]'); await b.see('code')
   const code = await b.run(`document.querySelector('input[name=app-code]').value`), key = await b.run(`document.querySelector('input[name=app-key]').value`)
   await b.reload(); await b.sees({ text: 'Új kódot kérek' }); check(!await b.run(`[${JSON.stringify(code)}, ${JSON.stringify(key)}].some(s => document.body.innerHTML.includes(s))`), 'the code is shown again')

@@ -13,6 +13,8 @@ export interface Me {
   claims_id?: number | null
   /** Of a viewer who came with a family code. `choose`: they need a new one before anything else. */
   password?: 'set' | 'choose'
+  /** False while the hub has no tree; then nothing that needs one is asked for. */
+  tree?: false
 }
 
 export interface NameParts {

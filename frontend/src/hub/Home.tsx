@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import { displayInitials, useSettings, useT } from '../SettingsContext'
 import { EmptyState, Icon, Skeleton, type IconName } from '../ui'
 import { ApiError, photoUrl } from './api'
-import { Head, Part, PRIMARY } from './bits'
-import { useHome, useMay, useMe, useWork } from './data'
+import { Column, Head, Part, PRIMARY } from './bits'
+import { useHasTree, useHome, useMay, useMe, useWork } from './data'
 import { useWide } from './frame'
 import { Mark } from './Mark'
 import { PersonRow, Portrait, shortName, useAgo, useNameOf, useWhen } from './people'
@@ -11,6 +11,7 @@ import { PhotoRows } from './PhotoRows'
 import { href, navigate, openOver, useOverlay } from './route'
 import { counted } from './Review'
 import { useSending } from './sending'
+import { FirstTree } from './Settle'
 import { Problem } from './states'
 import type { Day, Home as Shown, News as Item } from './types'
 
@@ -18,12 +19,14 @@ export function Home() {
   const t = useT(), wide = useWide(), me = useMe()
   const home = useHome(), menu = useOverlay('menu'), search = useOverlay('search')
   const mine = home.data?.me ?? null, hello = t('hub.start.hello', { name: mine ? shortName(mine) : me.name })
-  const { seesPhotos } = useMay()
+  const { seesPhotos } = useMay(), empty = !useHasTree()
+  // There is a tree, but not for this link: it is of another branch.
   const missing = home.error instanceof ApiError && home.error.status === 404
   const trouble: ReactNode = home.data ? null
-    : missing ? <EmptyState icon="tree" title={t('hub.emptyTitle')} hint={t(me.role === 'administrator' ? 'hub.start.emptyAdmin' : 'hub.empty')} action={me.role === 'administrator' && <a href={href('settle')} className={PRIMARY}>{t('hub.start.toCode')}</a>} />
+    : empty && me.role === 'administrator' ? <Column className="pb-10"><FirstTree /></Column>
+    : empty || missing ? <EmptyState icon="tree" title={t('hub.emptyTitle')} hint={t('hub.empty')} />
       : home.error ? <Problem error={home.error} retry={() => home.refetch()} /> : null
-  const loading = home.isPending && !home.error
+  const loading = !empty && home.isPending && !home.error
 
   const opening = home.data ? <Lead home={home.data} /> : loading && <Opening />
   if (wide) return (

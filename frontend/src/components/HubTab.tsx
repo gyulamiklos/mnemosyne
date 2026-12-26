@@ -66,7 +66,7 @@ function Connect({ status, onConnected, onClose }: { status: HubStatus; onConnec
     setAsked(null)
     try { await work() } catch (e) { setWrong(errorText(e, t)) } finally {
       setBusy(false)
-      for (const key of ['hub-status', 'hub-links', 'hub-home']) qc.invalidateQueries({ queryKey: [key] })
+      for (const key of ['hub-status', 'hub-tree', 'hub-links', 'hub-home']) qc.invalidateQueries({ queryKey: [key] })
     }
   }
   const connect = (way: { code: string } | { url: string; key: string }, agreed = false) => run(async () => {
@@ -284,7 +284,7 @@ function Send({ status }: { status: HubStatus }) {
       setMessage({ ok: false, text: errorText(e, t) })
     } finally {
       setSending(false)
-      qc.invalidateQueries({ queryKey: ['hub-status'] })
+      for (const key of ['hub-status', 'hub-tree']) qc.invalidateQueries({ queryKey: [key] })
     }
   }
 
@@ -530,6 +530,8 @@ export default function HubTab() {
   const locale = useDateLocale()
   const { data: status, error } = useQuery({ queryKey: ['hub-status'], queryFn: api.hub.status })
   const { data: home } = useQuery({ queryKey: ['hub-home'], queryFn: api.hub.home, enabled: !!status?.configured && status.personal })
+  // Only the hub knows, so it is asked. If it does not answer, the usual page is there.
+  const { data: there, isLoading: asking } = useQuery({ queryKey: ['hub-tree'], queryFn: api.hub.tree, enabled: !!status?.configured, retry: false, refetchOnMount: 'always' })
   // Where something was left running, its end is told.
   const [part, setPart] = useState(() => partLeft() as Screen | null)
   const [connecting, setConnecting] = useState(false)
@@ -580,12 +582,14 @@ export default function HubTab() {
             <a href={status.url} target="_blank" rel="noreferrer" className={QUIET}>{t('hubTab.openHub')}</a>
             <button onClick={() => setConnecting(true)} className={QUIET}>{t('hubTab.settings')}</button>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          {there?.has_tree === false ? <Choice icon="upload" title={t('hubTab.firstSend')} about={t('hubTab.firstSendAbout')} onClick={() => open('send')} />
+          : asking && !last ? <p className="text-sm text-zinc-400">{t('common.loading')}</p>
+          : <div className="grid gap-3 sm:grid-cols-2">
             <Choice icon="upload" title={t('hubTab.sendTitle')} about={t('hubTab.sendAbout')} onClick={() => open('send')}
               more={last ? t('hubTab.lastSent', { date: moment(last.published_at), people: last.counts.persons ?? 0, photos: last.counts.images ?? 0 }) : t('hubTab.neverSent')} />
             <Choice icon="download" title={t('hubTab.homeTitle')} about={t('hubTab.homeAbout')} onClick={() => open('home')}
               more={status.personal && (home?.pulled_at ? t('home.last', { date: moment(home.pulled_at) }) : t('home.never'))} />
-          </div>
+          </div>}
         </>
       )}
       {(connecting || !status.configured) && <Connect status={status} onConnected={() => setConnecting(false)} onClose={() => setConnecting(false)} />}
