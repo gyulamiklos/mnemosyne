@@ -38,8 +38,11 @@ export function SearchButton() {
   return hasTree && <button type="button" onClick={() => search.open()} className="ui-search flex h-control w-[clamp(9rem,17vw,15rem)] shrink-0 items-center gap-2 rounded-lg border border-edge bg-raised px-3 text-sm text-soft hover:text-ink"><Icon name="search" />{t('hub.find')}</button>
 }
 
-/** One column in the middle of the page. `Head` and `Foot` get the same width, so that they line up with it. */
-export const Column = ({ width = 'reading', className = '', children }: { width?: Middle; className?: string; children: ReactNode }) => <div className={`mx-auto w-full px-4 wide:px-6 ${MIDDLE[width]} ${className}`}>{children}</div>
+/** One column in the middle of the page. `Head` and `Foot` get the same width, so that they line up with it. `bleed`: on a phone the content reaches the edges. */
+export const Column = ({ width = 'reading', bleed, className = '', children }: { width?: Middle; bleed?: boolean; className?: string; children: ReactNode }) => <div className={`mx-auto w-full ${bleed ? '' : 'px-4'} wide:px-6 ${MIDDLE[width]} ${className}`}>{children}</div>
+
+/** On a computer what is to be done on a page that is otherwise empty lies on a card; on a phone it is the page. */
+export const CARD = 'wide:rounded-xl wide:bg-sheet wide:p-5'
 
 /** On a phone: what is done on this page, above the navigation and under the thumb. */
 export const Foot = ({ column, className = '', children }: { column?: Middle; className?: string; children: ReactNode }) =>

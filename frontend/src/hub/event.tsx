@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { SettingsProvider, useSettings, useT } from '../SettingsContext'
 import { Button, EmptyState, Field, Input } from '../ui'
 import { api, ApiError } from './api'
+import { Column } from './bits'
 import { HubFrame } from './HubFrame'
 import './language'
 import { Mark } from './Mark'
@@ -36,10 +37,10 @@ function EventPage() {
     <SendPhotos note ready={ready} make={note => api.sendPhoto.guest(who, note)} about={t('hub.send.intro')}
       thanks={t('hub.send.thanksName', { name: who })} arrived={n => `${t(n === 1 ? 'hub.send.arrivedOne' : 'hub.send.arrived', { n })} ${t('hub.send.afterViewer')}`}
       head={
-        <header className="flex items-start gap-3 px-4 pt-[calc(0.875rem+var(--safe-top))] pb-3 wide:px-6">
+        <Column><header className="flex items-start gap-3 pt-[calc(0.875rem+var(--safe-top))] pb-3 wide:pt-10">
           <div className="min-w-0 flex-1 pt-1.5"><Mark /><h1 className="mt-4 text-title font-semibold leading-tight tracking-[-0.01em] text-balance [overflow-wrap:anywhere]">{event}</h1></div>
-          {phase === 'choose' && <Button size="md" variant="quiet" className="-mr-2" lang={lang === 'hu' ? 'en' : 'hu'} onClick={() => setLang(lang === 'hu' ? 'en' : 'hu')}>{t('hub.otherLang')}</Button>}
-        </header>
+          {phase === 'choose' && <Button size="md" variant="quiet" className="-mr-2 wide:-mr-3.5" lang={lang === 'hu' ? 'en' : 'hu'} onClick={() => setLang(lang === 'hu' ? 'en' : 'hu')}>{t('hub.otherLang')}</Button>}
+        </header></Column>
       }>
       <Field label={t('hub.send.name')} error={missing ? t('hub.send.nameMissing') : null}>
         {ids => <Input {...ids} ref={field} name="guest" autoComplete="name" maxLength={100} value={name}

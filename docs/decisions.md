@@ -2,6 +2,11 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-27 · Sending photos to the hub has the width of what is read (unattended decision, awaiting the user's approval)
+- **Decision:** on a computer sending photos, the page of a guest, Sync and the first page without a tree are 42 rem wide in the middle. Chosen photos stand four in a row there, not six across the screen; the buttons of the foot end where the page ends.
+- **Why:** two chosen photos at the left edge of a wide screen, with the button below them, looked like a page that had not finished loading. The photos of the family still use the whole width.
+- **To undo:** `SendPhotos.tsx`, `Send.tsx` and `event.tsx` in `frontend/src/hub/`.
+
 ## 2026-12-27 · The review pages of the hub share one width in the middle (unattended decision, awaiting the user's approval)
 - **Decision:** Review, one proposal, what somebody has sent, History, Members and the draft are 64 rem wide in the middle; what is only read, like Sync, stays at 42 rem. The title and the buttons stand in line with the page.
 - **Why:** going from the list to a proposal and back, nothing jumps sideways, and a change has its two buttons beside it.

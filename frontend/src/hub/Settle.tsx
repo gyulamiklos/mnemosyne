@@ -21,12 +21,12 @@ type Given = string | Record<string, string>
 
 export function Settle() {
   const t = useT(), found = useUpload(true), upload = found.data
-  if (!useHasTree()) return <><Head title={t('hub.nav.sync')} /><Column className="pb-10"><FirstTree /></Column></>
-  if (upload === undefined) return <><Head title={t('hub.nav.sync')} /><Column>{found.error ? <Problem error={found.error} retry={() => found.refetch()} /> : <LoadingRows />}</Column></>
+  if (!useHasTree()) return <><Head column="reading" title={t('hub.nav.sync')} /><Column className="pb-10"><FirstTree /></Column></>
+  if (upload === undefined) return <><Head column="reading" title={t('hub.nav.sync')} /><Column>{found.error ? <Problem error={found.error} retry={() => found.refetch()} /> : <LoadingRows />}</Column></>
   if (upload) return <Questions upload={upload} />
   return (
     <>
-      <Head title={t('hub.nav.sync')} />
+      <Head column="reading" title={t('hub.nav.sync')} />
       <Column className="pb-10 wide:pt-4"><Connection /></Column>
     </>
   )
@@ -60,7 +60,7 @@ function Questions({ upload }: { upload: Upload }) {
   }
   return (
     <>
-      <Head title={t('hub.settle.title')} />
+      <Head column="reading" title={t('hub.settle.title')} />
       <Column className="pb-8 wide:pt-4">
         <div className="mb-6 text-soft">
           <p className="[overflow-wrap:anywhere]">{t(questions.length || taken ? 'hub.settle.about' : 'hub.settle.nothing', { people: upload.people, photos: upload.photos, certain: upload.certain })}</p>
@@ -72,12 +72,12 @@ function Questions({ upload }: { upload: Upload }) {
         <Button size="md" variant="quiet" icon="trash" className="mt-6 -ml-3.5" onClick={() => openOver('settling', 'drop')}>{t('hub.settle.drop')}</Button>
         <div className="mt-8"><Connection /></div>
       </Column>
-      <Foot><div className="buttons mx-auto w-full max-w-2xl items-center wide:px-6">
+      <Foot column="reading" className="buttons items-center">
         <span className="min-w-0 flex-1 basis-32 text-soft tabular-nums" aria-live="polite">{open ? counted(t, 'hub.settle.left', open) : questions.length ? t('hub.settle.ready') : ''}</span>
         <Button size="md" variant="primary" disabled={open > 0 || sending != null} busy={busy} onClick={taken ? () => openOver('settling', 'send') : close}>
           {t(!taken && !open ? 'hub.settle.finish' : upload.at_once ? 'hub.settle.atOnceGo' : 'hub.draft.submit')}
         </Button>
-      </div></Foot>
+      </Foot>
     </>
   )
 }

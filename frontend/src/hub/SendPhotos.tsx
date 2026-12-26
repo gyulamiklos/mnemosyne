@@ -2,7 +2,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useT } from '../SettingsContext'
 import { Button, Field, Icon, IconButton } from '../ui'
-import { Foot } from './bits'
+import { CARD, Column, Foot } from './bits'
 import { useWide } from './frame'
 import { HOPELESS, sending, useSending, type Item, type Send } from './sending'
 
@@ -33,7 +33,7 @@ export function SendPhotos({ head, about, make, note, ready = () => true, thanks
   const unread = items.filter(i => i.trouble === 'unreadable'), onlyUnread = phase === 'failed' && unread.length === failed
   const why = failed ? items.find(i => i.trouble && ['expired', 'full', 'frozen'].includes(i.trouble))?.trouble : undefined
   const canRetry = items.some(i => i.state === 'failed' && !HOPELESS.includes(i.trouble!))
-  const main = 'w-full wide:w-auto', body = 'px-4 wide:px-6'
+  const main = 'w-full wide:w-auto'
   const first = <Button size="md" variant="primary" icon="photo" className={main} onClick={() => choose()}>{t('hub.send.choose')}</Button>
 
   return (
@@ -45,44 +45,47 @@ export function SendPhotos({ head, about, make, note, ready = () => true, thanks
           onChange={e => { sending.add(e.target.files ?? [], place.current); e.target.value = '' }} />
       ))}
       <div ref={top} role="status">{done && (
-        <div className={`${body} pt-[calc(1.5rem+var(--safe-top))] pb-6`}>
+        <Column className="pt-[calc(1.5rem+var(--safe-top))] pb-6">
           <h1 className="text-title font-semibold leading-tight tracking-[-0.01em]">{thanks}</h1>
           <p className="mt-2 max-w-[50ch] text-soft">{arrived(sent)}</p>
-        </div>
+        </Column>
       )}</div>
       {!done && head}
       {phase === 'choose' && (
         <>
-          <p className={`${body} max-w-[50ch] text-soft`}>{about}</p>
-          {children && <div className={`${body} max-w-xl pt-6`}>{children}</div>}
-          {wide ? <div className={`${body} pt-6`}>{first}</div> : <div aria-hidden="true" className="grid flex-1 place-items-center py-8 text-edge"><Icon name="photo" className="size-40 [stroke-width:0.5]" /></div>}
+          <Column><div className={CARD}>
+            <p className="max-w-[50ch] text-soft">{about}</p>
+            {children && <div className="pt-6">{children}</div>}
+            {wide && <div className="pt-6">{first}</div>}
+          </div></Column>
+          {!wide && <div aria-hidden="true" className="grid flex-1 place-items-center py-8 text-edge"><Icon name="photo" className="size-40 [stroke-width:0.5]" /></div>}
         </>
       )}
       <div role="alert">{unread.length > 0 && (
-        <div className={`${body} max-w-3xl pb-4`}>
+        <Column className="pb-4">
           <p>{t(unread.length === 1 ? 'hub.send.oneUnread' : 'hub.send.someUnread', { n: unread.length })}<span className="block text-sm text-soft">{t('hub.send.unreadHint')}</span></p>
           <div className="buttons mt-3">
             {!onlyUnread && <Button size="md" icon="photo" onClick={() => choose(input, unread[0].id)}>{t('hub.send.chooseAgain')}</Button>}
             <Button size="md" onClick={() => choose(fromFiles, unread[0].id)}>{t('hub.send.fromFiles')}</Button>
           </div>
-        </div>
+        </Column>
       )}</div>
       {items.length > 0 && (
-        <ul aria-label={t('hub.nav.photos')} className={`grid gap-0.5 wide:grid-cols-6 ${items.length > 6 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        <Column bleed><ul aria-label={t('hub.nav.photos')} className={`grid gap-0.5 wide:grid-cols-4 ${items.length > 6 ? 'grid-cols-3' : 'grid-cols-2'}`}>
           {items.map(i => <Tile key={i.id} item={i} again={() => choose(input, i.id)} />)}
-        </ul>
+        </ul></Column>
       )}
       {(phase === 'chosen' || phase === 'sending' || phase === 'failed') && (
-        <div className={`${body} max-w-3xl pt-2 pb-6`}>
+        <Column className="pt-2 pb-6">
           <Button size="md" variant="quiet" icon="plus" className="-ml-3.5" onClick={() => choose()}>{t('hub.send.more')}</Button>
           {phase === 'chosen' && note && (
             <Field label={t('hub.send.note')} hint={t('hub.send.noteHint')} className="mt-3">
               {ids => <textarea {...ids} name="note" rows={3} maxLength={500} value={said} onChange={e => sending.say(e.target.value)} className="w-full rounded-lg border border-edge bg-raised px-3 py-2 focus:outline-2 focus:-outline-offset-1 focus:outline-focus" />}
             </Field>
           )}
-        </div>
+        </Column>
       )}
-      {!(wide && phase === 'choose') && <Foot className={done ? 'buttons' : ''}>
+      {!(wide && phase === 'choose') && <Foot column="reading" className={done ? 'buttons wide:justify-end' : phase === 'sending' ? '' : 'wide:flex wide:items-center wide:justify-end wide:gap-3'}>
         {phase === 'choose' && first}
         {phase === 'chosen' && <Button size="md" variant="primary" className={main} onClick={() => sending.start(make(said))}>{t(chosen === 1 ? 'hub.send.goOne' : 'hub.send.go', { n: chosen })}</Button>}
         {phase === 'sending' && (
@@ -98,7 +101,7 @@ export function SendPhotos({ head, about, make, note, ready = () => true, thanks
         )}
         {onlyUnread ? <Button size="md" variant="primary" icon="photo" className={main} onClick={() => choose(input, unread[0].id)}>{t('hub.send.chooseAgain')}</Button> : phase === 'failed' && (
           <>
-            <p role="alert" className={canRetry ? 'mb-2' : 'py-2'}>{t(failed === 1 ? 'hub.send.oneFailed' : 'hub.send.someFailed', { n: failed })}<span className="block text-sm text-soft empty:hidden">{why === 'expired' ? t('hub.expired') : why === 'full' ? t('hub.send.full') : why === 'frozen' ? t('hub.edit.frozen') : ''}</span></p>
+            <p role="alert" className={`min-w-0 flex-1 ${canRetry ? 'mb-2 wide:mb-0' : 'py-2'}`}>{t(failed === 1 ? 'hub.send.oneFailed' : 'hub.send.someFailed', { n: failed })}<span className="block text-sm text-soft empty:hidden">{why === 'expired' ? t('hub.expired') : why === 'full' ? t('hub.send.full') : why === 'frozen' ? t('hub.edit.frozen') : ''}</span></p>
             {canRetry && <Button size="md" variant="primary" icon="refresh" className={main} onClick={() => sending.retry(make(said))}>{t('hub.send.again')}</Button>}
           </>
         )}

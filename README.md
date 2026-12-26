@@ -1681,7 +1681,7 @@ mnemosyne/
 │   ├── hub_unreadable.mjs   # Photos and documents a phone takes back after they were chosen, and 30 large ones at once
 │   ├── hub_photos.mjs       # Photos, events and sending with fingers, each role and a guest, a cut connection, and the memory with 2000 photos
 │   ├── hub_review.mjs       # A proposal from both sides: fingers on a phone, the keyboard alone on a computer
-│   ├── hub_middle.mjs       # The review, history, members and draft at 1440 and 1920 px: the same margin left and right, the title and the buttons in line with the page
+│   ├── hub_middle.mjs       # Every page of the hub that is a column, at 1440 and 1920 px: the same margin left and right, the title and the buttons in line with the page
 │   ├── hub_upload.mjs       # An upload from a second desktop app: the key, settling, submitting, on a phone and with the keyboard
 │   ├── hub_take_home.mjs    # Brings changes of the hub home in the desktop app, and searches every request for private records
 │   ├── hub_take_home.py     # Starts the hub and the desktop backend for it, and keeps the requests
