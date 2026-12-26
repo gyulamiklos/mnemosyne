@@ -2,6 +2,17 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · Share profiles: rules, questions, and a word on the object (unattended decision, awaiting the user's approval)
+- **Decision:** the rules decide the clear cases, doubtful photos wait and are answered in groups, and any object can be *always* or *never* in a profile. The whole of it, with the table of which rule wins and the questions, is in `docs/specs/2026-12-26-share-profiles.md`. Not built yet: tasks 03 to 05.
+- **Mine:**
+  1. **An event left out takes its photos, documents and sources with it**, also in profiles made before. A photo in two events stays if one of them does. Only a photo chosen by hand goes in spite of it.
+  2. **Doubt stays at home:** what waits does not go. Old profiles ask nothing until the user switches it on.
+  3. **Staying also holds for what comes later, sending only for what was seen.**
+  4. ***Never, in any profile*** exists beside *private*, which also shuts out the user's own exports and the assistant.
+  5. **Decisions are kept by `stable_id`** in a table that never leaves. An older version of the app does not know the table and would send what was decided there.
+  6. **No help from the assistant**: the faces of living people would go to a provider.
+- **Undo:** nothing is built; change the spec before task 03.
+
 ## 2026-12-26 · An administrator's code makes the first branch (unattended decision, awaiting the user's approval)
 - **Decision:** on a hub with no branch in use, the connection code of an administrator makes one, so nobody needs the terminal. A branch that was made there is used as it is.
 - **Mine:**
