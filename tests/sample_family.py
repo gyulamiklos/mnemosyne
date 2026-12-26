@@ -85,6 +85,10 @@ def build(app_dir: Path) -> Path:
             person(pid, f"{MARKER}first{pid}", f"{MARKER}last{pid}", birth, None, sex,
                    nickname=f"{MARKER}nick", birth_place=f"{MARKER}place",
                    occupation=f"{MARKER}work", notes=f"{MARKER} profile note", is_private=True)
+            for number, (kind, what) in enumerate((("occupation", "work"), ("occupation", "work2"), ("education", None))):
+                add(d.PersonPosition(person_id=pid, kind=kind, what=what and f"{MARKER}{what}", sort_order=number,
+                                     place=f"{MARKER}{kind}", date_from="1900", date_to="1905"))
+            s.get(d.Person, pid).education = f"{MARKER}education"
 
         person(1, "Otto", "Sample", 1850, 1920, "M", birth_place="Exampleville")
         person(2, "Hilda", "Sample", 1855, 1930, "F")

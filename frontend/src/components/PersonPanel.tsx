@@ -4,7 +4,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { useAbilities, useArrangement } from '../abilities'
 import { useBackdropClose } from '../modalBackdrop'
-import type { LinkedCluster, PersonFull, Relation, ImageItem, ImagePerson, PersonDocument, DocumentType } from '../types'
+import { usePositionText } from '../positions'
+import type { LinkedCluster, PersonFull, Position, Relation, ImageItem, ImagePerson, PersonDocument, DocumentType } from '../types'
 import NameEditor, { NameParts, deriveDisplayName } from './NameEditor'
 import PlaceInput from './PlaceInput'
 import { BookIcon, CitationsInline, storeCitation } from './Citations'
@@ -34,6 +35,16 @@ const PHOTOS_CAP = 6
 function formatDate(date: string | null | undefined, fallbackYear: number | null | undefined, locale: string): string | null {
   if (date) return formatPartialDate(date, locale)
   return fallbackYear != null ? String(fallbackYear) : null
+}
+
+/** Occupations or schools under each other, each with where and when it was. */
+function PositionLines({ said }: { said: Position[] }) {
+  const { parts } = usePositionText()
+  return (
+    <ul className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+      {said.map(parts).map(({ main, more }, i) => <li key={i} className="text-zinc-300">{main}{more && <span className="block text-zinc-400">{more}</span>}</li>)}
+    </ul>
+  )
 }
 
 function calcAge(p: PersonFull): { age: number; alive: boolean } | null {
@@ -1877,21 +1888,21 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
                     <span className="text-zinc-300">{SEX_LABEL[person.sex]}</span>
                   </div>
                 )}
-                {person.occupation && (
+                {person.occupations.length > 0 && (
                   <div>
                     <div className="flex gap-2 text-xs">
                       <span className="text-zinc-500 w-20 shrink-0">{t('person.occupation')}</span>
-                      <span className="text-zinc-300">{person.occupation}</span>
+                      <PositionLines said={person.occupations} />
                     </div>
                     <div className="ml-0">
                       {cited('occupation')}
                     </div>
                   </div>
                 )}
-                {person.education && (
+                {person.educations.length > 0 && (
                   <div className="flex gap-2 text-xs">
                     <span className="text-zinc-500 w-20 shrink-0">{t('person.education')}</span>
-                    <span className="text-zinc-300">{person.education}</span>
+                    <PositionLines said={person.educations} />
                   </div>
                 )}
                 {person.religion && (

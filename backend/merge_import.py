@@ -31,6 +31,7 @@ from .gedcom_import import (
 )
 from .image_utils import load_image_bgr
 from .privacy import placeholder_stable_id, remap_mentions
+from . import positions
 
 # ── Fields ────────────────────────────────────────────────────────────────────
 
@@ -265,6 +266,7 @@ def read_zip_db(zip_data: bytes | Path) -> dict:
         later = "".join(f", {c}" for c in _LATER_FIELDS if _has_column(conn, "persons", c))
         persons = _safe_rows(
             conn, f"SELECT {', '.join(_READ_FIELDS)}{later}{_sid('persons')}{placeholder} FROM persons")
+        positions.told_by(conn, persons)        # several occupations and schools, see positions.py
 
         relations = _safe_rows(conn,
             "SELECT id, type, person_a_id, person_b_id, "
@@ -494,6 +496,24 @@ def _extract_orig_filename(zip_path: str) -> str:
 
 
 # ── Match heuristic ───────────────────────────────────────────────────────────
+
+def _fills(field: str, mine, theirs) -> bool:
+    """Whether taking a field over loses nothing: it is empty here, or a list with more in it."""
+    if mine is None:
+        return theirs is not None
+    return field in positions.KINDS and positions.adds_only(mine, theirs)
+
+
+def _update_person(conn: sqlite3.Connection, person_id: int, updates: dict, before: dict, rollback: dict) -> None:
+    rollback['merged_snapshots'].append({'id': person_id, 'before': before})
+    columns = {k: v for k, v in updates.items() if k not in positions.KINDS}
+    if columns:
+        conn.execute(f"UPDATE persons SET {', '.join(f'{k} = ?' for k in columns)} WHERE id = ?",
+                     [*columns.values(), person_id])
+    for kind in updates.keys() & set(positions.KINDS):
+        positions.write(conn, person_id, kind, updates[kind])
+    conn.commit()
+
 
 def _suggest_match(
     incoming: dict, existing: list[dict], skip_ids: Optional[set[int]] = None,
@@ -756,8 +776,9 @@ def build_merge_preview(
             new_fields = {
                 f: p[f]
                 for f in _MERGE_FIELDS
-                if ex.get(f) is None and p.get(f) is not None
+                if _fills(f, ex.get(f), p.get(f))
             }
+            new_fields |= {k: positions.told(new_fields[k]) for k in positions.KINDS if k in new_fields}
         else:
             default_action   = 'create'
             default_merge_id = None
@@ -772,7 +793,7 @@ def build_merge_preview(
             'birth_year':      p.get('birth_year'),
             'death_year':      p.get('death_year'),
             'sex':             p.get('sex'),
-            'occupation':      p.get('occupation'),
+            'occupation':      positions.main(p.get('occupation')),
             'birth_place':     p.get('birth_place'),
             'suggested_match': match,
             'action':          default_action,
@@ -897,6 +918,7 @@ def execute_merge(
     via_placeholder = _placeholder_matches(
         incoming_data['persons'],
         [dict(r) for r in conn.execute("SELECT id, stable_id FROM persons")])
+    listed = positions.read(conn)
     for p in incoming_data['persons']:
         inc_id = p['id']
         dec    = dec_map.get(inc_id, {})
@@ -935,12 +957,8 @@ def execute_merge(
         if stand_in is not None and dec.get('merge_with_id') in (None, stand_in):
             updates = {f: p.get(f) for f in _MERGE_FIELDS if p.get(f) is not None}
             updates.update(name=p.get('name'), stable_id=p.get('stable_id'), is_placeholder=0)
-            old = conn.execute("SELECT * FROM persons WHERE id = ?", (stand_in,)).fetchone()
-            rollback['merged_snapshots'].append({'id': stand_in, 'before': {f: old[f] for f in updates}})
-            conn.execute(
-                f"UPDATE persons SET {', '.join(f'{k} = ?' for k in updates)} WHERE id = ?",
-                [*updates.values(), stand_in])
-            conn.commit()
+            old = dict(conn.execute("SELECT * FROM persons WHERE id = ?", (stand_in,)).fetchone()) | listed[stand_in]
+            _update_person(conn, stand_in, updates, {f: old[f] for f in updates}, rollback)
             made('persons', stand_in)
             id_remap[inc_id] = stand_in
             stats['persons_merged'] += 1
@@ -950,21 +968,21 @@ def execute_merge(
             merge_id = dec['merge_with_id']
             ex = conn.execute("SELECT * FROM persons WHERE id = ?", (merge_id,)).fetchone()
             if ex:
+                ex = dict(ex) | listed.get(merge_id, {})
                 if 'fields' in dec:
                     updates = {c: p.get(c) for c in columns_of(dec['fields'])}
                     if any(c in updates for c in _NAME_PARTS):
                         parts = [updates.get(c, ex[c]) for c in _NAME_PARTS]
                         updates['name'] = ' '.join(x.strip() for x in parts if x and x.strip()) or p.get('name')
                 elif strategy == 'fill_missing':
-                    updates = {f: p.get(f) for f in _MERGE_FIELDS if ex[f] is None and p.get(f) is not None}
+                    updates = {f: p.get(f) for f in _MERGE_FIELDS if _fills(f, ex[f], p.get(f))}
                 else:
-                    updates = {f: p.get(f) for f in _MERGE_FIELDS if p.get(f) is not None}
+                    updates = {f: p.get(f) for f in _MERGE_FIELDS if p.get(f) is not None
+                               # An older archive says the first of several only: that takes nothing away.
+                               and not (f in positions.KINDS and positions.adds_only(p.get(f), ex[f]))}
                 if updates:
-                    before = {f: ex[f] for f in updates}
-                    rollback['merged_snapshots'].append({'id': merge_id, 'before': before})
-                    set_clause = ', '.join(f"{k} = ?" for k in updates)
-                    conn.execute(f"UPDATE persons SET {set_clause} WHERE id = ?", [*updates.values(), merge_id])
-                    conn.commit()
+                    _update_person(conn, merge_id, updates, {f: ex[f] for f in updates}, rollback)
+                    listed[merge_id] = {**listed[merge_id], **{k: updates[k] for k in positions.KINDS if k in updates}}
                     came('persons', merge_id, updates)
                 local_id = merge_id
                 id_remap[inc_id] = merge_id
@@ -984,16 +1002,18 @@ def execute_merge(
                 (
                     _claim_stable_id(conn, 'persons', p.get('stable_id')),
                     name, p.get('title'), p.get('first_name'), p.get('last_name'),
-                    p.get('middle_name'), p.get('nickname'), p.get('sex'), p.get('occupation'),
+                    p.get('middle_name'), p.get('nickname'), p.get('sex'), positions.main(p.get('occupation')),
                     p.get('birth_date'), p.get('birth_year'), p.get('birth_place'),
                     p.get('christening_date'), p.get('christening_year'), p.get('christening_place'),
                     p.get('death_date'), p.get('death_year'), p.get('death_place'),
                     p.get('burial_date'), p.get('burial_year'), p.get('burial_place'),
-                    *(p.get(f) for f in _LATER_FIELDS),
+                    *(positions.main(p.get(f)) if f in positions.KINDS else p.get(f) for f in _LATER_FIELDS),
                 ),
             )
-            conn.commit()
             local_id = cur.lastrowid
+            for kind in positions.KINDS:
+                positions.write(conn, local_id, kind, p.get(kind))
+            conn.commit()
             made('persons', local_id)
             id_remap[inc_id] = local_id
             rollback['created_person_ids'].append(local_id)

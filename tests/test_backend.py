@@ -109,7 +109,7 @@ class Migration(unittest.TestCase):
             pass
         self.assertEqual(dump(db), first)
 
-        self.assertEqual(first["schema_version"], [(26,)])
+        self.assertEqual(first["schema_version"], [(27,)])
         self.assertEqual([first[t] for t in ("hub_publications", "hub_submissions", "hub_pulls", "hub_links")],
                          [[], [], [], []])
         new = rooted | {("persons", "is_private"), ("persons", "is_placeholder")}

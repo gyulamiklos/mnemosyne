@@ -341,6 +341,54 @@ class Taking(HomeCase):
                 self.undo()
 
 
+class Occupations(HomeCase):
+    def test_several_occupations_both_ways(self):
+        jobs = [{"what": "miller", "place": "Exampleville", "date_from": "1960", "date_to": "1970"}, {"what": "baker"}, {"what": "carter", "date_from": "1980"}]
+        schools = [{"what": "milling", "place": "Example Trade School"}, {"place": "Village school", "date_to": "1954"}]
+        self.start_from_what_was_sent()
+        self.live(f"/api/persons/{JONAS}", "PATCH", {"occupations": jobs, "educations": schools})
+        sid = self.stable("persons", JONAS)
+        seen = self.look()
+        [row] = self.find(seen, "persons", "changed")
+        self.assertEqual({c["field"]: c["theirs"] for c in row["changes"]}, {"occupation": jobs, "education": schools})
+        before = self.state()
+        self.settle(seen, fields={"persons": {sid: ["occupation", "education"]}})
+        jonas = next(p for p in self.app_call("/api/persons") if p["id"] == JONAS)
+        self.assertEqual((jonas["occupations"], jonas["educations"]), (jobs, schools))
+        self.assertEqual(self.find(self.look(), "persons", "changed") + self.find(self.look(), "persons", "mine"), [])
+        self.undo()
+        self.assertEqual(self.state()[0]["person_positions"], before[0]["person_positions"])
+        self.settle(self.look(), fields={"persons": {sid: ["occupation", "education"]}})
+
+        # The other way only what was ticked goes: the schools stay unsaid.
+        self.app_call(f"/api/persons/{JONAS}", {"occupations": [*jobs, {"what": "smith", "place": "Oldtown"}],
+                                                "educations": [*schools, {"what": "KEPTHOME"}]}, "PATCH")
+        seen = self.look()
+        [row] = self.find(seen, "persons", "mine")
+        self.assertEqual({c["field"] for c in row["changes"]}, {"occupation", "education"})
+        Between.said.clear()
+        self.settle(seen, send_fields={"persons": {sid: ["occupation"]}})
+        self.nothing_private_was_said()
+        said = b"".join(map(opened, Between.said))
+        self.assertIn(b"smith", said)
+        self.assertNotIn(b"KEPTHOME", said)
+        self.assertNotIn(b"Village school", said)
+        [question] = self.ok("/api/upload", project=None)["questions"]
+        self.assertEqual((question["field"], question["values"]["upload"][-1]), ("occupation", {"what": "smith", "place": "Oldtown"}))
+        self.ok("/api/upload/answer", "POST", {"question": question["id"], "answer": "upload"}, project=None)
+        self.call("/api/upload/take", "POST", {"submit": True}, project=None)
+        [proposal] = [i for i in self.ok("/api/review", cookie=self.ada)["items"] if i["what"] == "proposal"]
+        detail = self.ok(f"/api/review/{proposal['id']}", cookie=self.ada)
+        [item] = detail["items"]
+        self.assertEqual((item["kind"], item["field"], item["after"][-1]["what"]), ("persons", "occupation", "smith"))
+
+    def test_the_name_of_somebody_private_in_an_occupation_is_told(self):
+        self.start_from_what_was_sent()
+        self.app_call(f"/api/persons/{CLARA}", {"occupations": [{"what": "carter", "place": f"for {MARKER}last{PRIVATE} {MARKER}first{PRIVATE}"}, {"what": "baker"}]}, "PATCH")
+        [row] = self.find(self.look(), "persons", "mine", self.stable("persons", CLARA))
+        self.assertEqual([(c["field"], c["names_private"]) for c in row["changes"]], [("occupation", True)])
+
+
 class TakingSome(HomeCase):
     def test_what_is_ticked_is_taken_or_told(self):
         self.start_from_what_was_sent()

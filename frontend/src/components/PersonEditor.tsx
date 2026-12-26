@@ -8,7 +8,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { personLifeSummary } from '../familyContext'
 import { displayPersonName, useSettings, useT } from '../SettingsContext'
-import type { Citation, PersonFull, Source } from '../types'
+import type { Citation, PersonFull, Position, Source } from '../types'
 import { EditGroup, EditWindow, Field, Segmented } from '../ui'
 import { FIELD } from '../ui/Field'
 import { CitationsInline, draftCitation, storeCitation, type NewCitation } from './Citations'
@@ -16,13 +16,14 @@ import { DatePartPicker } from './DatePartPicker'
 import NameEditor from './NameEditor'
 import { refreshNames } from './PersonSelect'
 import PlaceInput from './PlaceInput'
+import { PositionsEditor, draftPositions, saidPositions, wrongPosition } from './PositionsEditor'
 import VocabInput from './VocabInput'
 
 const TEXTS = ['title', 'last_name', 'first_name', 'middle_name', 'nickname', 'sex', 'birth_place', 'christening_place', 'death_place', 'burial_place',
-  'cause_of_death', 'occupation', 'education', 'religion', 'nationality'] as const
+  'cause_of_death', 'religion', 'nationality'] as const
 const LIFE = ['birth', 'christening', 'death', 'burial'] as const
 type Life = typeof LIFE[number]
-type Vocab = 'cause_of_death' | 'occupation' | 'education' | 'religion' | 'nationality'
+type Vocab = 'cause_of_death' | 'religion' | 'nationality'
 type Draft = Record<typeof TEXTS[number] | `${Life}_date`, string>
 
 function draftOf(p: PersonFull): Draft {
@@ -39,6 +40,9 @@ function changes(was: Draft, now: Draft): Partial<Record<keyof Draft, string | n
   return Object.fromEntries(keys.map(key => [key, now[key].trim() || null]))
 }
 
+const PARTS = ['what', 'place', 'date_from', 'date_to'] as const
+const samePositions = (a: Position[], b: Position[]) => a.length === b.length && a.every((p, i) => PARTS.every(k => (p[k] ?? '') === (b[i][k] ?? '')))
+
 const wrongYear = (date: string) => !!date && !/^\d{4}$/.test(date.split('-')[0])
 
 export function PersonEditor({ person, citations, sources, onClose }: {
@@ -51,24 +55,28 @@ export function PersonEditor({ person, citations, sources, onClose }: {
   const t = useT(), qc = useQueryClient(), { nameOrder } = useSettings()
   // What the server holds. A save that broke off half way moves it on, so the next one continues.
   const [stored, setStored] = useState(() => draftOf(person)), [draft, setDraft] = useState(stored)
+  const [storedWork, setStoredWork] = useState(() => ({ occupations: person.occupations, educations: person.educations }))
+  const [work, setWork] = useState(() => ({ occupations: draftPositions(person.occupations), educations: draftPositions(person.educations) }))
   const [added, setAdded] = useState<{ id: number; fact: string; what: NewCitation }[]>([]), [removed, setRemoved] = useState<number[]>([])
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [tried, setTried] = useState(false)
   const next = useRef(-1)
 
   const change = (part: Partial<Draft>) => setDraft(d => ({ ...d, ...part }))
-  const changed = changes(stored, draft), dirty = Object.keys(changed).length > 0 || added.length > 0 || removed.length > 0
+  const lists = { occupations: saidPositions(work.occupations), educations: saidPositions(work.educations) }
+  const listed = (['occupations', 'educations'] as const).filter(k => !samePositions(lists[k], storedWork[k]))
+  const changed = { ...changes(stored, draft), ...Object.fromEntries(listed.map(k => [k, lists[k]])) }, dirty = Object.keys(changed).length > 0 || added.length > 0 || removed.length > 0
   const wrong = (fact: Life) => wrongYear(changed[`${fact}_date`] ?? '')
 
   async function save() {
     setTried(true)
-    if (LIFE.some(wrong)) { document.querySelector<HTMLElement>('[role=dialog] [data-wrong] input')?.focus(); return }
+    if (LIFE.some(wrong) || [...work.occupations, ...work.educations].some(wrongPosition)) { document.querySelector<HTMLElement>('[role=dialog] [data-wrong] input')?.focus(); return }
     if (!dirty) { onClose(); return }
     setBusy(true); setError(null)
     let left = added
     try {
       if (Object.keys(changed).length) {
         await api.persons.update(person.id, changed as Parameters<typeof api.persons.update>[1])
-        setStored(draft)
+        setStored(draft); setStoredWork(lists)
       }
       for (const id of removed) { await api.citations.delete(id); setRemoved(ids => ids.filter(x => x !== id)) }
       for (const one of added) { await storeCitation(person.id, one.fact, one.what); left = left.filter(x => x !== one) }
@@ -124,12 +132,12 @@ export function PersonEditor({ person, citations, sources, onClose }: {
         {life('death', t('person.death'))}
         {life('burial', t('person.burial'))}
       </div>
-      {/* The place of the lists of occupations and schools, once a person can have several. */}
       <EditGroup title={t('personEdit.work')}>
-        <div className={PAIR}>
-          <div>{word('occupation', t('person.occupation'), t('person.occupationPh'))}{cited('occupation')}</div>
-          {word('education', t('person.education'), t('person.educationPh'))}
-        </div>
+        <PositionsEditor kind="occupation" draft={work.occupations} onChange={occupations => setWork(w => ({ ...w, occupations }))} tried={tried} />
+        {cited('occupation')}
+      </EditGroup>
+      <EditGroup title={t('personEdit.school')}>
+        <PositionsEditor kind="education" draft={work.educations} onChange={educations => setWork(w => ({ ...w, educations }))} tried={tried} />
       </EditGroup>
       <EditGroup title={t('personEdit.belonging')}>
         <div className={PAIR}>

@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from hub import package_format as fmt
-from . import export_utils, hub_package, hub_pull, merge_import, open_project, privacy, pull_compare, share_contents
+from . import export_utils, hub_package, hub_pull, merge_import, open_project, positions, privacy, pull_compare, share_contents
 from .hub_client import Hub, HubError, Live
 from .pull_compare import KINDS, SET_FIELD, Version
 from .pull_compare import PHOTO_DATES
@@ -324,6 +324,8 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
 
 def _names(side: Side, text: Any) -> bool:
     """Whether the full name of somebody private stands in it. A link to them is taken out, a name is not."""
+    if positions.is_list(text):
+        text = positions.told(text)
     if not isinstance(text, str) or not side.private_names:
         return False
     folded = share_contents._fold(re.sub(r"\]\(#[^)]*\)", "", unicodedata.normalize("NFC", text)))
@@ -402,6 +404,9 @@ class Parcel:
         said.update(("images", f["image_id"]) for f in tables["faces"])
         used = {f["cluster_id"] for f in tables["faces"]}
         tables["clusters"] = [c for c in tables["clusters"] if c["id"] in used and may("persons", c["person_id"])]
+        # Those of somebody known only where they were chosen: without them nothing is said about it.
+        tables[positions.TABLE] = [r for r in tables[positions.TABLE] if r["person_id"] in keep["persons"]
+                                   and ((chosen := keep["persons"][r["person_id"]]) is None or r["kind"] in chosen)]
         for table in ("document_files", "document_notes"):
             tables[table] = [r for r in tables[table] if is_new("documents", r["document_id"])]
         tables["citations"] = [c for c in tables["citations"] if may("sources", c["source_id"]) and may("persons", c["person_id"]) and (

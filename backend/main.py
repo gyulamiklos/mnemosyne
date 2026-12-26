@@ -22,7 +22,7 @@ from fastapi import FastAPI, Depends, HTTPException, Query, Request, UploadFile,
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import update as sql_update, bindparam, func, nullslast, or_, text
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session, object_session, selectinload
 from starlette.responses import Response, FileResponse, JSONResponse, StreamingResponse
 
 from . import open_project
@@ -41,7 +41,7 @@ from . import share_contents as share_contents_reader
 from . import share_items
 from . import share_sorting
 from . import field_values as field_values_mod
-from . import photo_date
+from . import photo_date, positions
 from . import places as places_mod
 from . import transcriber
 from . import hub_client, hub_home, hub_package, hub_pull, hub_sync
@@ -1123,8 +1123,9 @@ async def merge_preview(file: UploadFile = File(...)):
     _conn.row_factory = _sqlite3.Row
     try:
         existing = [dict(r) for r in _conn.execute(
-            "SELECT id, stable_id, name, first_name, last_name, birth_year FROM persons"
+            "SELECT * FROM persons"
         ).fetchall()]
+        positions.told_by(_conn, existing)
         existing_relations = [dict(r) for r in _conn.execute(
             "SELECT id, type, person_a_id, person_b_id FROM relations"
         ).fetchall()]
@@ -2601,6 +2602,8 @@ def _person_dict(p: "DBPerson", db: Session) -> dict:
         "nationality": p.nationality,
         "cause_of_death": p.cause_of_death,
         "education": p.education,
+        # All of them, the first included; see positions.py.
+        **{name: positions.entries(positions.of(p, kind)) for kind, name in positions.LISTS.items()},
         "notes": p.notes,
         "hidden_auto_events": json.loads(p.hidden_auto_events) if p.hidden_auto_events else [],
         "is_private": bool(p.is_private),
@@ -2787,7 +2790,7 @@ def list_persons(
     db: Session = Depends(get_db),
 ):
     """Everybody by name. The app asks for all at once, a phone on the hub for a page."""
-    persons = db.query(DBPerson).order_by(DBPerson.name, DBPerson.id)
+    persons = db.query(DBPerson).options(selectinload(DBPerson.positions)).order_by(DBPerson.name, DBPerson.id)
     if offset or limit is not None:
         persons = persons.offset(offset).limit(limit)
     return [_person_dict(p, db) for p in persons.all()]
@@ -2859,12 +2862,29 @@ def _derive_display_name(title: str | None, last_name: str | None, first_name: s
     return ' '.join(parts) or None
 
 
+def _give_positions(p: DBPerson, body: dict) -> None:
+    """`occupations` is the whole list. `occupation` alone, which is all that some pages know, changes
+    the first one. Education the same."""
+    for kind, name in positions.LISTS.items():
+        try:
+            if name in body:
+                positions.give(p, kind, positions.clean(body[name]))
+            elif kind in body:
+                text = body[kind]
+                if text is not None and not isinstance(text, str):
+                    raise ValueError(f"{kind} cannot be this")
+                positions.give(p, kind, positions.with_main(positions.of(p, kind), text))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+
+
 def _new_person(db: Session, body: dict) -> DBPerson:
     derived = _derive_display_name(body.get("title"), body.get("last_name"), body.get("first_name"))
     name = derived or (body.get("name") or "").strip()
     if not name:
         raise HTTPException(400, "name required")
-    p = DBPerson(name=name, **{f: body.get(f) for f in _PERSON_FIELDS if f in body})
+    p = DBPerson(name=name, **{f: body.get(f) for f in _PERSON_FIELDS if f in body and f not in positions.KINDS})
+    _give_positions(p, body)
     db.add(p)
     db.flush()
     return p
@@ -2879,8 +2899,9 @@ def create_person(body: dict, db: Session = Depends(get_db)):
 
 
 def _change_person(p: DBPerson, body: dict) -> None:
+    _give_positions(p, body)
     for f in _PERSON_FIELDS:
-        if f in body:
+        if f in body and f not in positions.KINDS:
             val = body[f]
             if f == "hidden_auto_events" and isinstance(val, list):
                 val = json.dumps(val)
@@ -2934,12 +2955,16 @@ def merge_persons(source_id: int, target_id: int, db: Session = Depends(get_db))
         "christening_year", "christening_place", "christening_date",
         "death_year", "death_place", "death_date",
         "burial_year", "burial_place", "burial_date",
-        "occupation", "religion", "nationality", "cause_of_death", "education",
+        "religion", "nationality", "cause_of_death",
         "thumbnail_face_id",
     ]
     for f in bio_fields:
         if getattr(tgt, f) is None and getattr(src, f) is not None:
             setattr(tgt, f, getattr(src, f))
+
+    # Nothing of either list is lost: the target's come first.
+    for kind in positions.KINDS:
+        positions.give(tgt, kind, positions.joined(positions.of(tgt, kind), positions.of(src, kind)))
 
     # Merge hidden_auto_events lists (union, deduplicated)
     tgt_hidden = json.loads(tgt.hidden_auto_events) if tgt.hidden_auto_events else []

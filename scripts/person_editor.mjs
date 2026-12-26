@@ -7,7 +7,7 @@ import { api, check, drawn, runAll, same, sleep, tab, WINDOW } from './editor_ha
 
 const FACTS = ['birth', 'christening', 'death', 'burial'], EDIT = '.person-panel header button'
 const group = name => `${WINDOW} [role=group]:has(> div > h3[data-is="${name}"])`
-const HEADS = { Név: 'name', Születés: 'birth', Keresztelő: 'christening', Halál: 'death', Temetés: 'burial', 'Munka és tanulás': 'work', 'Vallás és állampolgárság': 'belonging' }
+const HEADS = { Név: 'name', Születés: 'birth', Keresztelő: 'christening', Halál: 'death', Temetés: 'burial', Munka: 'work', Tanulás: 'school', 'Vallás és állampolgárság': 'belonging' }
 const person = async id => (await api('/persons')).find(p => p.id === id)
 const cited = async id => (await api(`/persons/${id}/citations`)).map(c => [c.fact, c.source_title, c.detail]).sort()
 const writes = h => [...h.page.called].filter(c => !/^(GET|HEAD|OPTIONS) /.test(c)).map(c => c.replace(/ .*?\/api/, ' '))
@@ -60,12 +60,31 @@ const FLOWS = {
     same(writes(h).filter(w => w.startsWith('PATCH')).length, 1, 'requests for the person')
     await h.until('the panel shows it', `document.querySelector('.person-panel').textContent.includes('révész')`)
   },
+  /** Several occupations and schools: added, put in another order, taken off, and only the list that changed is sent. */
+  async lists(h) {
+    const p = await begin(h, { first_name: 'Soklaki', occupation: 'kádár' }), entry = (kind, n) => `${WINDOW} li[data-position="${kind}"]:nth-child(${n})`
+    const part = (kind, n, i) => `${entry(kind, n)} > div:first-child > div:nth-child(${i}) input`
+    await h.type(part('occupation', 1, 2), 'régi pince'); await h.type(part('occupation', 1, 3), '1900'); await h.type(part('occupation', 1, 4), '1910')
+    await h.click({ text: 'Még egy foglalkozás' }); await h.click(`${group('work')} h3`); await h.type(part('occupation', 2, 3), '1911'); await h.click({ text: 'Mentés' })
+    await h.sees({ text: 'Írd be, mi volt az, vagy hol.' }); same(writes(h), [], 'years alone')
+    await h.type(part('occupation', 2, 1), 'révész'); await h.click({ text: 'Még egy foglalkozás' }); await h.type(part('occupation', 3, 1), 'méhész')
+    await h.type(part('education', 1, 2), 'falusi iskola'); await h.click({ text: 'Még egy iskola' }); await h.type(part('education', 2, 1), 'hajóslevél'); await h.see('several')
+    await h.save(); same(writes(h), [`PATCH /persons/${p.id}`], 'one request')
+    const cooper = { what: 'kádár', place: 'régi pince', date_from: '1900', date_to: '1910' }, ferry = { what: 'révész', date_from: '1911' }, bees = { what: 'méhész' }
+    let now = await person(p.id); same([now.occupations, now.educations, now.occupation, now.education], [[cooper, ferry, bees], [{ place: 'falusi iskola' }, { what: 'hajóslevél' }], 'kádár', 'falusi iskola'], 'the lists')
+    await h.until('the panel shows them', `(t => ['kádár', 'régi pince, 1900 – 1910', '1911 –', 'méhész', 'hajóslevél'].every(s => t.includes(s)))(document.querySelector('.person-panel').textContent)`)
+    await opened(h); h.page.called.clear(); await h.save(); same(writes(h), [], 'a save without a change')
+    await opened(h); await h.click(`${entry('occupation', 2)} button[aria-label="Előrébb"]`); await h.click(`${entry('occupation', 3)} button[aria-label="Eltávolítás"]`); await h.save()
+    now = await person(p.id); same([now.occupations, now.occupation, now.educations.length], [[ferry, cooper], 'révész', 2], 'the order')
+    await opened(h); for (const _ of [1, 2]) await h.click(`${entry('education', 1)} button[aria-label="Eltávolítás"]`).catch(() => h.type(part('education', 1, 1), ''))
+    await h.save(); now = await person(p.id); same([now.educations, now.education, now.occupations.length], [[], null, 2], 'no school')
+  },
   /** Save without a change sends nothing; one change sends that one, and a year alone stays a year. */
   async untouched(h) {
     const p = await begin(h, { first_name: 'Érintetlen', birth_year: 1900, death_date: '1950-02', occupation: 'kádár', religion: '' }), before = await person(p.id)
     await h.click(vocab('pl. tanár')); await h.save(); same(writes(h), [], 'a save without a change'); same(await person(p.id), before, 'the person')
     await opened(h); await h.type(vocab('pl. tanár'), 'bognár'); await h.save()
-    same(writes(h), [`PATCH /persons/${p.id}`], 'one change'); same(await person(p.id), { ...before, occupation: 'bognár' }, 'only that field')
+    same(writes(h), [`PATCH /persons/${p.id}`], 'one change'); same(await person(p.id), { ...before, occupation: 'bognár', occupations: [{ what: 'bognár' }] }, 'only that field')
     // Typed and typed back is not a change either.
     await opened(h); h.page.called.clear(); await h.type(vocab('pl. tanár'), 'más'); await h.type(vocab('pl. tanár'), 'bognár'); await h.save(); same(writes(h), [], 'typed back')
   },
@@ -120,8 +139,11 @@ const FLOWS = {
 
 const picture = name => async h => {
   const p = (await api('/persons')).find(p => p.first_name === 'Gábor' && p.last_name === 'Példaházy')
-  await show(h, p); await sleep(400); await h.see(`${name}-panel`)
+  await api(`/persons/${p.id}`, 'PATCH', { occupations: [{ what: 'asztalosmester', place: 'Példafalva, saját műhely', date_from: '1931', date_to: '1949-03' }, { what: 'gyári munkás', place: 'bútorgyár', date_from: '1949-04-01' }, { what: 'harangozó' }],
+    educations: [{ what: 'elemi', place: 'falusi iskola', date_from: '1911', date_to: '1917' }, { what: 'ipariskola' }] })
+  await h.page.send('Page.reload'); await sleep(300); await show(h, p); await sleep(400); await h.see(`${name}-panel`)
   await opened(h); await drawn(h); await h.see(name)
+  await h.run(`document.querySelector('${group('work')}').scrollIntoView()`); await sleep(200); await drawn(h); await h.see(`${name}-work`)
 }
 
 await runAll(FLOWS, picture)

@@ -9,12 +9,13 @@ import threading
 import unicodedata
 import uuid
 import zipfile
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
 from .database import STABLE_ID_TABLES
-from . import library_roots, privacy
+from . import library_roots, positions, privacy
 
 
 def ensure_stable_ids(db_path: Path) -> int:
@@ -121,6 +122,8 @@ def _vacuum_copy(source: Path, dest: Path) -> None:
     conn = sqlite3.connect(str(source))
     try:
         conn.execute(f"VACUUM INTO '{str(dest)}'")
+        with closing(sqlite3.connect(str(dest))) as copy, copy:
+            positions.settle(copy)      # what an older version of the app left behind does not travel
     finally:
         conn.close()
         gc.collect()
@@ -338,13 +341,15 @@ def _delete_persons(
         WHERE person_a_id IN (SELECT id FROM persons WHERE {where_clause})
            OR person_b_id IN (SELECT id FROM persons WHERE {where_clause})
     """)
-    # Derived sub-cluster centroids — CASCADE would handle this but we are explicit.
+    # CASCADE would handle these two but we are explicit.
+    _delete_from(conn, positions.TABLE, f"person_id IN (SELECT id FROM persons WHERE {where_clause})")
     _delete_from(conn, "person_subclusters", f"person_id IN (SELECT id FROM persons WHERE {where_clause})")
     conn.execute(f"DELETE FROM persons WHERE {where_clause}")
 
 
 # Everything a person row carries beyond who they are and how they connect.
 # Redaction empties these; the name parts, `sex` and `stable_id` stay behind.
+# The lists behind `occupation` and `education` are rows, deleted beside it.
 _REDACTED_COLUMNS = (
     "birth_year", "birth_date", "birth_place",
     "christening_year", "christening_date", "christening_place",
@@ -486,6 +491,7 @@ def _redact_persons(conn: sqlite3.Connection, where_clause: str) -> int:
     _strip_events(conn, id_list)
     _strip_photos(conn, id_list)
     _strip_documents(conn, id_list)
+    _delete_from(conn, positions.TABLE, f"person_id IN ({id_list})")
 
     conn.execute(
         "UPDATE persons SET " + ", ".join(f"{c} = NULL" for c in _REDACTED_COLUMNS)
@@ -557,6 +563,7 @@ def strip_private(conn: sqlite3.Connection, held: privacy.HeldBack) -> None:
         conn.execute(f"UPDATE clusters SET is_private = 0 WHERE id = {noise}")
     if people:
         _delete_from(conn, "person_subclusters", f"person_id IN ({people})")
+        _delete_from(conn, positions.TABLE, f"person_id IN ({people})")
     if "thumbnail_face_id" in _columns(conn, "persons"):
         conn.execute("UPDATE persons SET thumbnail_face_id = NULL "
                      "WHERE thumbnail_face_id NOT IN (SELECT id FROM faces)")

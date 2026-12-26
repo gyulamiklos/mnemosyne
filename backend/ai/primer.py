@@ -231,6 +231,8 @@ def build_tree_primer(db: Session, allow_private: bool = False) -> str:
         "# `material` says what is waiting behind the id, and is the reason you never",
         "# have to guess whether anything is written down:",
         "#   b<n> filled biographical fields (place, occupation, religion, …)",
+        "#        a person can have several occupations and schools, with places and years:",
+        "#        get_person lists them all in `occupations` and `educations`",
         "#   n<n> research notes      d<n> documents      e<n> events      p<n> photographs",
         "# A person with marks has material you have not read. Read it before describing",
         "# them. A person with no marks genuinely has a bare profile — that is a fact",

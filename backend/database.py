@@ -10,7 +10,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, relationship
 
-from . import photo_date
+from . import photo_date, positions
 
 
 class Base(DeclarativeBase):
@@ -165,6 +165,22 @@ class Person(Base):
     documents = relationship("Document", back_populates="person", cascade="all, delete-orphan")
     citations = relationship("Citation", back_populates="person", cascade="all, delete-orphan")
     person_notes = relationship("PersonNote", back_populates="person", cascade="all, delete-orphan")
+    # Several occupations and schools. `occupation` and `education` above say the first; see positions.py.
+    positions = relationship("PersonPosition", cascade="all, delete-orphan",
+                             order_by="PersonPosition.sort_order, PersonPosition.id")
+
+
+class PersonPosition(Base):
+    """One occupation or one school of a person. Read and written by `positions.py` only."""
+    __tablename__ = "person_positions"
+    id = Column(Integer, primary_key=True)
+    person_id = Column(Integer, ForeignKey("persons.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String, nullable=False)             # occupation | education
+    what = Column(String, nullable=True)
+    place = Column(String, nullable=True)             # where, or for whom
+    date_from = Column(String, nullable=True)         # "YYYY" | "YYYY-MM" | "YYYY-MM-DD"
+    date_to = Column(String, nullable=True)
+    sort_order = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class Relation(Base):
@@ -1499,6 +1515,15 @@ def init_db_schema(engine):
         current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
         if current_version < 26:
             conn.execute(text("UPDATE schema_version SET version = 26"))
+            conn.commit()
+
+        # v26 -> v27: `person_positions`, a whole table. What a person had as one text becomes the
+        # first entry, guarded on the data.
+        positions.settle(conn.connection.driver_connection)
+        conn.commit()
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 27:
+            conn.execute(text("UPDATE schema_version SET version = 27"))
             conn.commit()
 
 

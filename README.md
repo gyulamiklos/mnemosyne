@@ -291,7 +291,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Backend | FastAPI, ~160 REST endpoints in one module (`backend/main.py`), SQLAlchemy over SQLite |
 | Frontend | React 19 + TypeScript + Vite, Tailwind v4, react-query; one large component per tab in `frontend/src/components/` |
 | Data | one project directory per family archive: `projects/<id>/` with its own DB, documents and `project.json` |
-| Schema | version stamped in the DB, idempotent migrations at startup (currently v26) |
+| Schema | version stamped in the DB, idempotent migrations at startup (currently v27) |
 | Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the app window ([The app window](#the-app-window)). It records that port in `.mnemosyne-instance.json` in the app folder, and a second launch that finds it answering (`/api/update/status`) asks it for a window (`POST /api/app/window`), or opens a tab, and exits before importing `backend.main`. On Linux it also restores the system `LD_LIBRARY_PATH` before starting the browser, which otherwise loads the bundle's GLib and dies. The header's power button calls `POST /api/app/quit`, which raises SIGINT so uvicorn shuts down normally and the instance file is removed, with a daemon `os._exit` timer as the backstop |
 | CI | `.github/workflows/build.yml` — every pull request is built for Windows, macOS and Linux, with the bundles kept as artifacts on its run for testing; a push to `main` (a merged PR) builds again and publishes them as a release |
 | Tests | none; changes are verified by exercising the real endpoint or screen |
@@ -338,6 +338,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | The AI assistant — tools, prompt, providers, models | [AI assistant (implementation detail)](#ai-assistant-implementation-detail) | `backend/ai/`, `AssistantPanel.tsx`, `AssistantSetup.tsx` |
 | Reading scanned documents, triaging a folder of records | [Reading scanned documents](#reading-scanned-documents) | `ai/doc_reader.py`, `transcriber.py`, `ScanReadModal.tsx`, transcript endpoints in `main.py` |
 | Connections between people from shared photos | [Connections graph](#connections-graph) | `ConnectionsTab.tsx`, `graphLayout.ts`, connection endpoints in `main.py` |
+| The occupations and schools of a person | [Several occupations and schools](#several-occupations-and-schools) | `backend/positions.py`, `frontend/src/positions.ts`, `components/PositionsEditor.tsx`, `tests/test_positions.py` |
 | When a photo was taken, a date given by hand | [The date of a photo](#the-date-of-a-photo) | `backend/photo_date.py`, `frontend/src/photoDate.ts`, `components/PhotoDate.tsx`, `tests/test_photo_date.py` |
 | Place names, autocomplete, the place hierarchy | [Places](#places) | `backend/places.py`, `components/PlaceInput.tsx`, `frontend/src/placeKey.ts` |
 | A field that should offer what was typed before | [Suggesting what the project already uses](#suggesting-what-the-project-already-uses) | `backend/field_values.py`, `components/SuggestInput.tsx`, `components/VocabInput.tsx` |
@@ -462,18 +463,29 @@ The view opens **fitted** rather than at 1:1, because the graph deliberately spr
 **Statistics**
 - A second view next to the tree (`tree.viewStats` toggle in `FamilyTreeTab.tsx`), computed client-side from the same `persons`/`relations` the tree already has — no separate endpoint, and it respects the active family-group filter
 - Every bar, stat card and completeness row in `StatisticsView.tsx` is clickable: it hands `FamilyTreeTab` a set of person ids plus a label, which switches to the tree view, opens the sidebar, and isolates that set — a `personFilter` that composes with the existing search box, shown as a dismissible chip above the person list. "Longest lived" rows skip the filter and jump straight to that one person's profile
-- `StatisticsView.tsx` splits `occupation` by the same three separators as `field_values.py` for a different job — see [Suggesting what the project already uses](#suggesting-what-the-project-already-uses)
+- `StatisticsView.tsx` counts every occupation of a person and splits each by the same three separators as `field_values.py` for a different job — see [Suggesting what the project already uses](#suggesting-what-the-project-already-uses)
 
 **Person profile**
 - Full name: title, given, middle, surname, nickname
 - Birth/death/christening/burial: date and place (partial ISO dates supported)
 - Age calculation: "Lived N years" or "N years old today"
-- Additional biographical fields: occupation, education, religion, nationality, cause of death
+- Occupations and schools, as many as there were: what, where, from, to
+- Additional biographical fields: religion, nationality, cause of death
 - Relations section: parents, children, siblings, spouses — sorted chronologically
 - Duplicate relationship detection
 - One *Edit* button opens the editor: every detail in one panel, one *Save*
 
 **The person editor is one draft with one Save** (`components/PersonEditor.tsx`, opened from `PersonPanel`). It is an `EditWindow` with `side`: the panel at the right edge, made wide, with the page under it covered, so a click on somebody else in the tree asks before a draft is lost. Name, sex, the four dates and places, cause of death, work, education, religion and nationality are in it; relations, notes and documents keep editors of their own. Save sends only the fields that differ, in one `PATCH`; without a difference nothing is sent. That matters for a date: a person who has only `birth_year` shows the year in the date field, and sending it back would turn a year into a `birth_date` nobody typed. Sources wait for *Save* as well, with negative ids until then, and are stored after the person. If that breaks off half way, what did arrive leaves the draft, so the next Save neither repeats nor doubles it.
+
+#### Several occupations and schools
+
+A person has a list of occupations and a list of schools, in `person_positions`: `kind`, `what`, `place`, `date_from`, `date_to` and the order. `backend/positions.py` is the only code that reads or writes the table.
+
+- **The first entry is the main one.** `persons.occupation` and `persons.education` hold its text (its place, if it has no `what`) and follow the list. Every list of people, the assistant's search and an older version of the app read them. `positions.settle` runs at every start: it is the migration, and it also takes over what an older version of the app did: a column it changed or emptied, a person it deleted without the entries. Every copy that is about to leave is settled too (`_vacuum_copy`).
+- **To everything that compares, the list is one value**, not records with ids: nothing, a text (`"miller"`, one entry with only a `what`), or a list of entries. One plain entry looks the same as before the list, so archives, packages and stored snapshots from then compare as equal. A conflict is about the whole list.
+- **What comes in may add, not replace.** A merge-import, a GEDCOM import and a pull fill in when the other side says everything that is here and more (`adds_only`). Merging two persons keeps the entries of both (`joined`).
+- **In the API** `occupations` and `educations` are the lists. A client that sends only `occupation` changes the first entry and leaves the others.
+- **An entry belongs to its person for privacy.** It is deleted wherever the person is deleted or emptied: `_delete_persons`, `_redact_persons` and `strip_private` in `export_utils.py`.
 
 **Notes**
 - Markdown (headings, bold, italic, strikethrough, lists, blockquotes, code)
@@ -498,7 +510,7 @@ The view opens **fitted** rather than at 1:1, because the graph deliberately spr
 `relation_id` is a plain FK with no cascade behind it, so every path that removes a relation removes its citations first: `delete_relation` and `delete_person` in `main.py`, the duplicate-marriage branch of `merge_persons` (which re-points them at the surviving row rather than dropping them), `_delete_relation_citations` in `export_utils.py`, and `execute_rollback` in `gedcom_import.py`. The order is load-bearing in the export copy, where foreign keys are **on** and every relations delete sits inside a bare `except: pass` — delete the marriage first and the constraint fails, the exception is swallowed, and a marriage the user marked private stays in the ZIP.
 
 **GEDCOM interoperability**
-- **Import**: `.ged` file → persons (including occupation, education, religion, nationality, cause of death), relations, events, notes, sources, documents; preview wizard for merge/create/skip decisions per person
+- **Import**: `.ged` file → persons (including every occupation and school, religion, nationality, cause of death), relations, events, notes, sources, documents; preview wizard for merge/create/skip decisions per person
 - **Export**: standards-compliant GEDCOM 5.5.1 with UTF-8 encoding; see [GEDCOM export](#gedcom-export) below
 
 ### Privacy enforcement
@@ -764,8 +776,8 @@ three hand-rolled copies is what made the `@` mention lists disagree with each
 other, and reconciling them cost more than sharing would have.
 
 **Which columns are a vocabulary is decided in `backend/field_values.py`**, in
-`FIELD_SOURCES`. Currently `persons.occupation` (a list column), `religion`,
-`nationality`, `education`, `cause_of_death` and `title`. Adding a row there is
+`FIELD_SOURCES`. Currently `occupation` (a list column), `education` and the places of both,
+from `person_positions`, and `religion`, `nationality`, `cause_of_death` and `title` of `persons`. Adding a row there is
 the whole backend change; the frontend never names a column, it passes the
 registry key to `VocabInput`.
 
@@ -780,7 +792,7 @@ practice almost every one is distinct, so a suggestion list is noise.
 hold several trades separated by `,`, `;` or `/`; each term comes back as its own
 row flagged `is_part`, so somebody with one trade can take a single term out of
 another person's pair without editing it down by hand. A term identical to a whole
-value is not repeated. `StatisticsView.tsx` splits the same column with the same
+value is not repeated. `StatisticsView.tsx` splits the same text with the same
 three separators for a different job — counting terms, not suggesting them — so
 those two rules are alike on purpose and should change together.
 
@@ -1521,6 +1533,7 @@ mnemosyne/
 │   ├── clusterer.py         # DBSCAN + centroid-based clustering
 │   ├── database.py          # SQLite schema, SQLAlchemy models, startup migrations
 │   ├── schemas.py           # Pydantic request/response models
+│   ├── positions.py         # Several occupations and schools of a person
 │   ├── photo_date.py        # Which of a photo's two dates counts
 │   ├── project_files.py     # A file's address holds for one project only
 │   ├── open_project.py      # Which project a call is about, when the hub makes it
@@ -1598,6 +1611,7 @@ mnemosyne/
 │           ├── LockIcon.tsx           # The padlock that marks something private
 │           ├── PlaceInput.tsx         # Shared place field with suggestions from the project
 │           ├── SuggestInput.tsx       # The one text-field-with-suggestions implementation
+│           ├── PositionsEditor.tsx    # The occupations or schools in the person editor
 │           ├── VocabInput.tsx         # Vocabulary field (occupation, religion, …) on SuggestInput
 │           ├── GedcomImportModal.tsx  # GEDCOM import wizard
 │           ├── UpdateBanner.tsx       # Auto-update icon + modal
@@ -1735,6 +1749,7 @@ Each project has its own directory (`projects/<id>/`) with its own SQLite databa
 | v23→v24 | `hub_pulls`, `hub_links` tables; see [Pulling somebody else's branch](#pulling-somebody-elses-branch) |
 | v24→v25 | `share_decisions` table. The record numbers in the rules of share profiles move into it (`_share_records_to_decisions`), guarded on the data: rules that name no record are left alone; see [One place that decides](#one-place-that-decides) |
 | v25→v26 | `images.given_date`, the date of a photo written by hand; see [The date of a photo](#the-date-of-a-photo) |
+| v26→v27 | `person_positions` table; `persons.occupation` and `education` become its first entries; see [Several occupations and schools](#several-occupations-and-schools) |
 
 `Base.metadata.create_all()` runs before the migration block, so new *tables* appear on their own; a new *column* on an existing table still needs an explicit `ALTER TABLE` in the version block.
 
@@ -2054,9 +2069,11 @@ HUB_DATA_DIR=<existing folder> python3 -m hub.admin administrator "Name" # the f
 
 ### The package
 
-A ZIP, format 1 or 2. `hub/package_format.py` defines it for both sides, uses the standard library and `backend/photo_date.py` only, and is the one module of the hub that the desktop app imports.
+A ZIP, format 1, 2 or 3. `hub/package_format.py` defines it for both sides, uses the standard library, `backend/photo_date.py` and `backend/positions.py` only, and is the one module of the hub that the desktop app imports.
 
 Format 2 has one column more, `images.given_date`. It is written only when a photo that travels has a date given by hand (`format_of`), so a hub or an app from before still takes every other package; this one it refuses, with the number of the format in its answer. `read_rows` gives the column in both, empty for format 1, and the digest of a package of format 1 is what it always was.
+
+Format 3 has the table `person_positions` as well. It is written only when somebody has more to say than one plain text, and is refused by an older hub in the same way: update the hub before sending such a tree. Below format 3 the column of `persons` says it all.
 
 | Entry | Content |
 |---|---|
@@ -2470,7 +2487,7 @@ Reused rows are recorded in `doc_id_remap` so their citations and person links s
 
 Produces a ZIP with `family.ged` (GEDCOM 5.5.1, UTF-8, CRLF) and a `media/` folder.
 
-**INDI records** — `NAME` with `/surname/`; `GIVN`, `SURN`, `NICK`, `NPFX`; vital events (`BIRT`, `CHR`, `DEAT`, `BURI`) with `DATE` and `PLAC`; `DEAT > CAUS` (cause of death); `OCCU`; `EDUC`; `RELI`; `NATI`; `NOTE`; `EVEN` (one per event); `OBJE` (documents + photos — a multi-file document's extra files each get their own `OBJE`, numbered in the `TITL`); `FAMS`/`FAMC`
+**INDI records** — `NAME` with `/surname/`; `GIVN`, `SURN`, `NICK`, `NPFX`; vital events (`BIRT`, `CHR`, `DEAT`, `BURI`) with `DATE` and `PLAC`; `DEAT > CAUS` (cause of death); one `OCCU` for every occupation and one `EDUC` for every school, each with `DATE FROM … TO …` and `PLAC`; `RELI`; `NATI`; `NOTE`; `EVEN` (one per event); `OBJE` (documents + photos — a multi-file document's extra files each get their own `OBJE`, numbered in the `TITL`); `FAMS`/`FAMC`
 
 **FAM records** — `HUSB`/`WIFE` (sex-aware); `CHIL`; `MARR` and `DIV` with date and place; `MARR > SOUR` pointing at the marriage's cited sources, with `PAGE` for the citation detail. A marriage known only from a source and carrying no date or place still gets a `MARR Y` to hang its `SOUR` on — that is how 5.5.1 asserts an event whose detail is unknown. Person-level facts (`BIRT`, `DEAT`, …) do **not** yet carry their citations
 
@@ -2522,6 +2539,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 
 - **Anything that sets `images.path` on an existing row** → do it through `library_roots.py` (`refresh_paths`), and give a new row a `root_id` and `rel_path` (or leave both NULL for `assign_unrooted` to fill in on the next activation). `path` is a cache of root location + `rel_path`; a second writer makes the two disagree, and the next activation silently overwrites it — see *Library roots*
 - **Anything that shows, sorts or filters photos by date** → `Image.date` in a query, `photo_date.text` / `day` / `years` / `order` for a row, `img.date` through `formatPartialDate()` on a page; never `exif_date` alone. A database from before the column (an archive, a package) goes through `photo_date.sql(conn)`. Another form of the text → `photo_date.read`, `readPhotoDate` in `photoDate.ts`, `formatPartialDate`, and `tests/test_photo_date.py`
+- **Anything that reads or writes an occupation or a school** → through `backend/positions.py` (`read`, `write`, `of`, `give`), never the column alone, which says only the first; on a page `person.occupations` with `usePositionText()`. One more part of an entry → `PARTS` there, the model, a new package format, `gedcom_export.py` and `_parse_position`, `PositionsEditor.tsx`, and `tests/test_positions.py`
 - **New content toggle (ZIP)** → add row to *ZIP export* content table; update `build_export_db` in `export_utils.py`, endpoint in `main.py`, `api.ts`, `ExportModal.tsx`, and all three callers
 - **New content toggle (GEDCOM)** → update *GEDCOM export*; update `build_gedcom_zip` in `gedcom_export.py` and endpoint in `main.py`
 - **A new endpoint that sends a file or a picture** → its address goes through `fileAddress` in `api.ts`, never a string in a component; the server side needs nothing. Add its path to `FILES` in `tests/test_project_files.py`. **State in `App.tsx` or `Shell.tsx` that holds an id** → clear it where the others are cleared when `project` changes. Then run `node scripts/project_files.mjs` — see *Switching projects*

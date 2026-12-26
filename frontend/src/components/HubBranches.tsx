@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { displayPersonName, formatPartialDate, useDateLocale, useSettings, useT } from '../SettingsContext'
+import { isPositions, usePositionText } from '../positions'
 import { FamilyContextLines, personLifeSummary, useFamilyContext } from '../familyContext'
 import { docTypeLabel } from '../docTypes'
 import { EVENT_TYPE_OPTIONS } from '../eventTypes'
@@ -108,6 +109,7 @@ function Review({ seen, busy, onApply, onBack }: {
 }) {
   const t = useT()
   const locale = useDateLocale()
+  const positionText = usePositionText()
   const people = usePeople(seen)
   const labels = getFieldLabels(t)
   const [persons, setPersons] = useState<Record<string, MergeAction>>(() => Object.fromEntries(
@@ -131,7 +133,8 @@ function Review({ seen, busy, onApply, onBack }: {
 
   function value(c: PullChange, v: PullChange['mine']): string {
     if (v == null || v === '') return t('hubTab.nothing')
-    if (Array.isArray(v)) return v.map(people.name).join(', ')
+    if (isPositions(c.field, v)) return positionText.lines(v, '; ')
+    if (Array.isArray(v)) return (v as string[]).map(people.name).join(', ')
     if (c.field === 'doc_type') return docTypeLabel(t, String(v), undefined)
     if (c.field === 'event_type') return t(EVENT_TYPE_OPTIONS.find(o => o.value === v)?.key ?? String(v))
     return c.field.endsWith('date') ? formatPartialDate(String(v).slice(0, 10), locale) : String(v)

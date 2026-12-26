@@ -50,7 +50,7 @@ from ..database import (
     Relation as DBRelation,
     Source as DBSource,
 )
-from .. import photo_date
+from .. import photo_date, positions
 from .pdf_text import has_text_layer, is_pdf, text_layer as pdf_text_layer
 from .primer import PROFILE_FIELDS
 from .private_view import private_view
@@ -166,6 +166,8 @@ def _person_stub(p: DBPerson) -> dict[str, Any]:
 def _person_full(p: DBPerson) -> dict[str, Any]:
     d = _person_stub(p)
     d.update({f: getattr(p, f, None) for f in PROFILE_FIELDS})
+    # `occupation` and `education` say the first; the lists are told where there is more to say.
+    d.update({name: said for kind, name in positions.LISTS.items() if isinstance(said := positions.of(p, kind), list)})
     return {k: v for k, v in d.items() if v is not None}
 
 
@@ -495,7 +497,7 @@ def _t_search_persons(ctx: ToolContext, a: dict[str, Any]) -> Any:
             ))
             if place not in places:
                 continue
-        if occ and occ not in _norm(p.occupation):
+        if occ and occ not in _norm(positions.told(positions.of(p, "occupation"))):
             continue
         if missing and any(str(getattr(p, f, "") or "").strip() for f in missing):
             continue
@@ -1695,7 +1697,7 @@ def build_registry() -> ToolRegistry:
                 "birth_year_from": {"type": "integer"},
                 "birth_year_to": {"type": "integer"},
                 "place": {"type": "string", "description": "Matches any of birth/death/christening/burial place."},
-                "occupation": {"type": "string"},
+                "occupation": {"type": "string", "description": "Matches any of a person's occupations, or where it was."},
                 "missing": {
                     "type": "array",
                     "items": {"type": "string"},

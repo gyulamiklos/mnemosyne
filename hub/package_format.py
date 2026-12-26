@@ -1,8 +1,8 @@
-"""The package that travels from the local app to the hub, formats 1 and 2.
+"""The package that travels from the local app to the hub, formats 1 to 3.
 
 Both sides use this file, so they cannot disagree about it. The app writes with it
-(`backend/hub_package.py`) and the hub reads with it (`hub/packages.py`). Standard library
-and `backend/photo_date.py` only: the desktop build takes this module along and nothing else of the hub.
+(`backend/hub_package.py`) and the hub reads with it (`hub/packages.py`). Standard library,
+`backend/photo_date.py` and `backend/positions.py` only: the desktop build takes this module along and nothing else of the hub.
 
 `TABLES` is the allowlist of what may leave the user's machine. A table or column that is
 not named here stays at home. Adding one is a decision about privacy, and a new format.
@@ -10,6 +10,10 @@ not named here stays at home. Adding one is a decision about privacy, and a new 
 Format 2 has `images.given_date`, the date of a photo given by hand. It is written only when a photo
 has one, so a hub or an app of before still reads every other package, and refuses this one by its
 number. Rows have the column in both formats; it is empty in one of format 1.
+
+Format 3 has `person_positions`, the occupations and schools of a person, and the column of format 2.
+It is written only when somebody has more to say than one text, which `persons.occupation` and
+`persons.education` hold in every format. Rows have the table in all of them, empty before format 3.
 """
 
 import base64
@@ -22,10 +26,11 @@ import zlib
 from pathlib import Path
 from typing import Callable, Iterable
 
-from backend import photo_date      # imports nothing of the app
+from backend import photo_date, positions      # neither imports anything of the app
 
-FORMATS = (1, 2)
+FORMATS = (1, 2, 3)
 SINCE_2 = {"images": {"given_date"}}
+SINCE_3 = {positions.TABLE}
 MANIFEST = "package.json"
 DATABASE = "project.db"
 WEB_EDGE = 2560
@@ -69,6 +74,7 @@ _LAYOUT = {
         death_year death_date death_place burial_year burial_date burial_place
         occupation religion nationality cause_of_death education notes hidden_auto_events
         thumbnail_face_id>faces? is_placeholder""",
+    "person_positions": "id person_id>persons kind what place date_from date_to sort_order",
     "relations": """id stable_id type person_a_id>persons person_b_id>persons
         marriage_year marriage_place divorce_year divorce_place""",
     "images": "id stable_id exif_date content_hash original_hash width height given_date",
@@ -116,12 +122,26 @@ class PackageError(Exception):
 
 def format_of(tables: dict[str, list]) -> int:
     """The oldest format that can say it. The rows are dicts, or lists as `read_rows` gives them."""
+    listed: dict[tuple, list[dict]] = {}
+    for r in tables[positions.TABLE]:
+        r = r if isinstance(r, dict) else dict(zip(TABLES[positions.TABLE], r))
+        listed.setdefault((r["person_id"], r["kind"]), []).append(r)
+    if any(isinstance(positions.value_of(rows), list) for rows in listed.values()):
+        return 3
     at = TABLES["images"].index("given_date")
     return 2 if any((r["given_date"] if isinstance(r, dict) else r[at]) is not None for r in tables["images"]) else 1
 
 
+def tables_in(number: int) -> list[str]:
+    return [t for t in TABLES if number >= 3 or t not in SINCE_3]
+
+
 def columns_in(number: int, table: str) -> tuple[str, ...]:
     return tuple(c for c in TABLES[table] if number >= 2 or c not in SINCE_2.get(table, ()))
+
+
+def has_positions(conn: sqlite3.Connection) -> bool:
+    return bool(conn.execute(f"PRAGMA table_info({positions.TABLE})").fetchone())
 
 
 def has_given_dates(conn: sqlite3.Connection) -> bool:
@@ -130,11 +150,11 @@ def has_given_dates(conn: sqlite3.Connection) -> bool:
 
 def stored_format(conn: sqlite3.Connection) -> int:
     """Of the database of a package that was checked when it came."""
-    return 2 if has_given_dates(conn) else 1
+    return 3 if has_positions(conn) else 2 if has_given_dates(conn) else 1
 
 
 def create_tables(conn: sqlite3.Connection, number: int) -> None:
-    for table in TABLES:
+    for table in tables_in(number):
         columns = columns_in(number, table)
         target = {name: other for name, other, _ in REFERENCES[table]}
         conn.execute(f"CREATE TABLE {table} (" + ", ".join(
@@ -145,7 +165,8 @@ def create_tables(conn: sqlite3.Connection, number: int) -> None:
 
 def insert_rows(conn: sqlite3.Connection, tables: dict[str, list], number: int) -> None:
     """The rows have every column of `TABLES`; those the format does not have are left out."""
-    for table, columns in TABLES.items():
+    for table in tables_in(number):
+        columns = TABLES[table]
         there = columns_in(number, table)
         at = [columns.index(c) for c in there]
         conn.executemany(f"INSERT INTO {table} ({', '.join(there)}) VALUES ({', '.join('?' * len(there))})",
@@ -155,9 +176,9 @@ def insert_rows(conn: sqlite3.Connection, tables: dict[str, list], number: int) 
 def read_rows(conn: sqlite3.Connection) -> dict[str, list[list]]:
     """Every row of every table, in an order that does not depend on how they were written."""
     number = stored_format(conn)
-    out = {}
-    for table, columns in TABLES.items():
-        there = columns_in(number, table)
+    out: dict[str, list[list]] = {t: [] for t in TABLES}
+    for table in tables_in(number):
+        columns, there = TABLES[table], columns_in(number, table)
         out[table] = [list(r) for r in conn.execute(
             f"SELECT {', '.join(c if c in there else f'NULL AS {c}' for c in columns)} FROM {table} "
             f"ORDER BY {', '.join(there)}")]
@@ -171,6 +192,8 @@ def check_rows(conn: sqlite3.Connection) -> set[str]:
     """
     if conn.execute("PRAGMA foreign_key_check").fetchone():
         raise PackageError("a row points at something that is not in the package")
+    if has_positions(conn):
+        _check_positions(conn)
     for table, columns in TABLES.items():
         if "stable_id" in columns:
             for (value,) in conn.execute(f"SELECT stable_id FROM {table}"):
@@ -207,6 +230,24 @@ def check_rows(conn: sqlite3.Connection) -> set[str]:
     return files
 
 
+def _check_positions(conn: sqlite3.Connection) -> None:
+    """Every entry is one the app could have made, and the column of the person says the first."""
+    listed: dict[tuple, list[dict]] = {}
+    for person, kind, *parts, number in conn.execute(
+            f"SELECT {', '.join(positions.COLUMNS)} FROM {positions.TABLE} ORDER BY sort_order, id"):
+        if person is None or kind not in positions.KINDS or type(number) is not int:
+            raise PackageError(f"{positions.TABLE}: unusable row")
+        listed.setdefault((person, kind), []).append(dict(zip(positions.PARTS, parts)))
+    said = {r[0]: dict(zip(positions.KINDS, r[1:])) for r in conn.execute(f"SELECT id, {', '.join(positions.KINDS)} FROM persons")}
+    for (person, kind), rows in listed.items():
+        try:
+            good = positions.value_of(rows) == positions.clean(rows, limits=False) and positions.main(positions.value_of(rows)) == said[person][kind]
+        except (ValueError, AttributeError, TypeError):
+            good = False
+        if not good:
+            raise PackageError(f"{positions.TABLE}: unusable entry")
+
+
 def digest(manifest: dict, tables: dict[str, list[list]], files: dict[str, str]) -> str:
     """What the user reviewed, as one number. `files` maps names to SHA-256.
 
@@ -214,6 +255,7 @@ def digest(manifest: dict, tables: dict[str, list[list]], files: dict[str, str])
     """
     said = {k: v for k, v in manifest.items() if k not in ("digest", "published_at")}
     kept = {t: [c in columns_in(manifest["format"], t) for c in TABLES[t]] for t in SINCE_2}
+    tables = {t: rows for t, rows in tables.items() if t in tables_in(manifest["format"])}
     tables = tables | {t: [[v for v, k in zip(row, keep) if k] for row in tables[t]] for t, keep in kept.items()}
     try:
         text = json.dumps([said, tables, files], sort_keys=True, ensure_ascii=True,
@@ -342,7 +384,7 @@ def _own_database(sent: Path, dest: Path, number: int) -> tuple[set[str], dict[s
             if kind != "table" or name not in TABLES:
                 raise PackageError(f"unexpected {kind} in {DATABASE}")
             found[name] = {r[1] for r in conn.execute(f"PRAGMA table_xinfo({name})")}
-        if found != {t: set(columns_in(number, t)) for t in TABLES}:
+        if found != {t: set(columns_in(number, t)) for t in tables_in(number)}:
             raise PackageError(f"{DATABASE} does not have the expected tables")
         rows = read_rows(conn)
     finally:

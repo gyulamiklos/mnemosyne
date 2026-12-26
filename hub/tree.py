@@ -10,7 +10,7 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-from backend import photo_date
+from backend import photo_date, positions
 
 from .package_format import DATABASE
 
@@ -49,6 +49,7 @@ class Tree:
         self.conn.row_factory = sqlite3.Row
         # A package from before the dates given by hand, or without one, has no such column.
         self.taken = photo_date.sql(self.conn)
+        self._listed: dict[int, dict[str, positions.Value]] | None = None
         self._persons: dict[int, sqlite3.Row] | None = None
         self._family: dict[int, dict] = {}
 
@@ -72,6 +73,12 @@ class Tree:
         if self._persons is None:
             self._persons = {r["id"]: r for r in self.rows("SELECT * FROM persons")}
         return self._persons
+
+    def positions_of(self, person_id: int) -> dict[str, list[dict]]:
+        """The lists of occupations and schools, where one text does not say it all."""
+        if self._listed is None:
+            self._listed = positions.read(self.conn)
+        return {positions.LISTS[k]: v for k, v in self._listed[person_id].items() if isinstance(v, list)}
 
     def brief(self, person_id: int) -> dict:
         """Enough to show somebody in a list and tell them from a namesake."""
@@ -165,7 +172,7 @@ class Tree:
         return {
             **out,
             "portrait": self._portraits().get(p["id"]),
-            "life": {**pick(p, LIFE_FIELDS), "hidden_auto_events": self._hidden_events(p)},
+            "life": {**pick(p, LIFE_FIELDS), **self.positions_of(p["id"]), "hidden_auto_events": self._hidden_events(p)},
             "events": [self._event(e) for e in events],
             "notes": [{"id": n["stable_id"], "title": n["title"], "content": n["content"],
                        "citations": self._cited("note_citations", "note_id", n["id"])} for n in notes],

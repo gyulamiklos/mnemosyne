@@ -31,6 +31,7 @@ const PATHS = {
   pin: 'M7.5 3h5l-.75 5 3 2.5v1.5h-9.5v-1.5l3-2.5zM10 12v5',
   // arrows
   'chevron-down': 'M5 7.5l5 5 5-5',
+  'chevron-up': 'M5 12.5l5-5 5 5',
   'chevron-right': 'M7.5 5l5 5-5 5',
   'chevron-left': 'M12.5 5l-5 5 5 5',
   first: 'M14.5 5l-5 5 5 5M5.5 5v10',

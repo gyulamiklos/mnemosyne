@@ -2,6 +2,17 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · Several occupations and schools (unattended decision, awaiting the user's approval)
+- **Decision:** one table, `person_positions`, for both: what, where, from, to. The first entry is the main one, and `persons.occupation` and `persons.education` follow it. See *Several occupations and schools* in `README.md`.
+- **Mine:**
+  1. **The list of a person is one value, its entries have no ids of their own.** So one plain occupation compares as it did before. The price: if two people changed different entries of the same list, it is a conflict about the whole list.
+  2. **An existing text becomes one entry as it is**, also when it names two trades with a comma: splitting it would be a guess.
+  3. **An import adds, it does not replace.** A list from outside is taken over only if it holds everything that is here. Merging two persons keeps the entries of both.
+  4. **A package with more than one plain text has format 3.** A hub from before this change refuses it, so the hub has to be updated before the app sends one. Without such a list nothing changes.
+  5. **On a phone the hub edits the first entry only;** the whole list is edited on a wide screen.
+  6. **In GEDCOM "where" is written as `PLAC`.** `AGNC` is read too.
+- **Undo:** the columns still hold the first entry, so without the table the app is as it was, with the other entries lost.
+
 ## 2026-12-26 · One panel for editing a person (unattended decision, awaiting the user's approval)
 - **Decision:** *Edit* in the header of a person opens every detail in one wide panel at the side, with one *Save*. See *Person profile* in `README.md`.
 - **Mine:**

@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import tree_compare as c
+from . import positions, tree_compare as c
 from .tree_compare import KINDS, MARK_COLUMNS, MARK_OWNER, NOBODY, READ, TABLES, Item, Merged, Record, Refused, Tree
 
 
@@ -172,6 +172,7 @@ class _Writer:
         if kind == "persons":
             self.conn.execute("UPDATE clusters SET person_id = NULL WHERE person_id = ?", (number,))
             self.conn.execute("DELETE FROM person_subclusters WHERE person_id = ?", (number,))
+            self.conn.execute(f"DELETE FROM {positions.TABLE} WHERE person_id = ?", (number,))
         if kind == "documents":     # the transcript outlives its document
             self.conn.execute("UPDATE transcript_pages SET document_id = NULL WHERE document_id = ?", (number,))
         where, values = self._where(kind, name)
@@ -188,7 +189,7 @@ class _Writer:
         row = {c: v for c, v in sent.items() if c not in table.left_out}
         for f in table.fields:
             # Their row says it already, except where it speaks of numbers or lacks something.
-            if f.how in ("ref", "body") or f.how == "value" and "](#" in str(record[f.name]):
+            if f.how in ("ref", "body", "entries") or f.how == "value" and "](#" in str(record[f.name]):
                 row |= self._columns(kind, name, f)
         if "id" in sent:
             row["id"] = self.numbers[kind][name]
@@ -223,6 +224,8 @@ class _Writer:
 
     def _columns(self, kind: str, name: str, f: c.Field) -> dict[str, Any]:
         value = self.records[kind][name][f.name]
+        if f.how == "entries":
+            value = positions.main(value)
         if f.how == "date":
             return dict(zip(f.columns, c.date_columns(value)))
         if f.how == "file":
@@ -252,7 +255,11 @@ class _Writer:
         return sent if self.files.read(sent) == text else self.files.write(text, Path(sent).suffix or ".md")
 
     def _marks(self, kind: str, name: str, changed: set[str]) -> None:
+        """What a record has in tables of its own: the [n] of its texts, the entries of a person."""
         for f in TABLES[kind].fields:
+            if f.how == "entries" and f.name in changed:
+                positions.write(self.conn, self.numbers[kind][name], f.name,
+                                positions.each_text(self.records[kind][name][f.name], self._numbered))
             if f.how != "marks" or f.name not in changed:
                 continue
             owner, number = MARK_OWNER[f.table], self.numbers[kind][name]

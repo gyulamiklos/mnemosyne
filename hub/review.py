@@ -11,7 +11,7 @@ import sqlite3
 from contextlib import closing
 from typing import Any, Iterable, Iterator
 
-from backend import photo_date, tree_apply, tree_compare as compare
+from backend import photo_date, positions, tree_apply, tree_compare as compare
 from backend.tree_compare import KINDS, NAMED, REQUIRED, TABLES, Item, Record, Tree
 
 from . import access, accounts, drafts, history, live
@@ -78,7 +78,7 @@ class Words:
         years = {f"{when}_year": compare.date_columns(record[f"{when}_date"])[1] for when in ("birth", "death")}
         return {"is_placeholder": False, "name": record["name"] or next(iter(compare.display_names(record)), None),
                 **{f: record[f] for f in NAMES}, "sex": record["sex"], **years, "birth_place": record["birth_place"],
-                "occupation": record["occupation"]}
+                "occupation": positions.main(record["occupation"])}
 
     def card(self, person: str) -> dict | None:
         """A person with a portrait and close relatives."""

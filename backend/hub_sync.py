@@ -18,7 +18,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, Callable
 
-from . import hub_package, photo_date, share_contents
+from . import hub_package, photo_date, positions, share_contents
 from .database import HubPublication, HubSubmission, ShareProfile
 from .hub_client import Hub, HubError, is_personal
 from .privacy import placeholder_stable_id
@@ -119,9 +119,16 @@ def package_items(package_db: Path) -> dict[str, dict[str, list]]:
     conn = sqlite3.connect(package_db)
     conn.row_factory = sqlite3.Row
     try:
-        return {kind: {r["stable_id"]: [
+        items = {kind: {r["stable_id"]: [
             str(r["_label"] or ""), _row_hash(r)]
             for r in _with_label(conn, table, label)} for kind, (table, label) in _ITEMS.items()}
+        # The row of a person says the first occupation and school only. Without more it is all there is.
+        numbers = dict(conn.execute("SELECT id, stable_id FROM persons").fetchall())
+        for person, values in positions.read(conn).items():
+            if any(positions.is_list(v) for v in values.values()):
+                item = items["people"][numbers[person]]
+                item[1] = hashlib.sha256(json.dumps([item[1], values]).encode()).hexdigest()[:16]
+        return items
     finally:
         conn.close()
 

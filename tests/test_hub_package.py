@@ -115,7 +115,7 @@ class Package(PackageCase):
         db = self.tables()
         found = {r[0]: {c[1] for c in db.execute(f"PRAGMA table_info({r[0]})")} for r in db.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
-        self.assertEqual(found, {t: set(fmt.columns_in(1, t)) for t in fmt.TABLES})
+        self.assertEqual(found, {t: set(fmt.columns_in(1, t)) for t in fmt.tables_in(1)})
         columns = {c for t in found.values() for c in t}
         for never in ("embedding", "centroid", "path", "source_path", "rel_path", "last_known_path",
                       "meta_json", "mtime", "phash", "is_private", "created_at", "updated_at"):
@@ -355,6 +355,7 @@ class Replacing(PackageCase):
             "path": self.changed("d.zip", lambda e: e.update({"../../outside.txt": b"x"})),
             "other photo": self.changed("e.zip", lambda e: e.update({photo: with_exif})),
             "format": self.changed("f.zip", manifest(format=2)),
+            "a format to come": self.changed("n.zip", manifest(format=4)),
             "branch": self.changed("g.zip", manifest(branch_id=self.other_branch)),
             "title": self.changed("h.zip", manifest(title="Changed")),
             "row": self.changed("i.zip", self.in_database("UPDATE persons SET first_name = 'X' WHERE id = 1")),

@@ -26,6 +26,14 @@ async function work(h, occupation) {
   await h.tap({ in: `${PANEL} header`, text: 'Szerkesztés' }); await h.type('[role=dialog] input[placeholder^="pl. tanár"]', occupation)
   await h.tap({ in: '[role=dialog]', text: 'Mentés' }); await h.gone('[role=dialog]')
 }
+/** One more, with where and since when. */
+async function second(h) {
+  const part = n => `[role=dialog] li[data-position=occupation]:nth-child(2) > div:first-child > div:nth-child(${n}) input`
+  await h.tap({ in: `${PANEL} header`, text: 'Szerkesztés' }); await h.tap({ in: '[role=dialog]', text: 'Még egy foglalkozás' })
+  await h.type(part(1), 'harangozó'); await h.type(part(2), 'falusi templom'); await h.type(part(3), '1931')
+  await h.tap({ in: '[role=dialog]', text: 'Mentés' }); await h.gone('[role=dialog]')
+}
+const holds = (at, ...words) => `(t => ${JSON.stringify(words)}.every(w => t.includes(w)))(document.querySelector('${at}')?.textContent ?? '')`
 async function newPerson(h, first, last) {
   await h.tap({ in: '.picker-scrim', text: 'Új személy létrehozása' })
   await h.type('.picker-scrim input[placeholder="pl. Béla"]', first); await h.type('.picker-scrim input[placeholder="pl. Nagy"]', last)
@@ -43,6 +51,7 @@ async function editor(sample) {
   await work(h, 'méhész'); await strip(h, 'A vázlatodban egy változás van')
   await h.until('the change is not in the panel', `document.querySelector('${PANEL}').textContent.includes('méhész')`)
   check(await h.run('location.hash') === `#/tree/${gabor}`, 'the page has lost its place')
+  await second(h); await strip(h, 'A vázlatodban egy változás van')
 
   steps.editor = 'a child'
   await press(h, 'Kapcsolatok', 'Szerkesztés'); await press(h, 'Kapcsolatok', '+ Gyermek'); await newPerson(h, 'Hajnalka', 'Példaházy')
@@ -83,6 +92,7 @@ async function editor(sample) {
 
   steps.editor = 'one change is undone'
   await h.tap({ in: '[data-strip]', text: 'Mi változott?' }); await h.sees('[data-change]')
+  await h.until('the draft does not tell both occupations', holds('main', 'méhész;\nharangozó, falusi templom, 1931 –'))
   const row = await h.run(`[...document.querySelectorAll('[data-change]')].find(e => e.textContent.includes('méhész')).dataset.change`)
   await h.tap(`[data-change="${row}"] [data-undo]:enabled`); await h.gone(`[data-change="${row}"]`)
   await h.go(`#/tree/${gabor}`); await h.until('the undone change is still in the panel', `document.querySelector('${PANEL}') && !document.querySelector('${PANEL}').textContent.includes('méhész') && document.querySelector('${PANEL}').textContent.includes('Hajnalka')`)
@@ -105,6 +115,12 @@ async function administrator(sample) {
   await h.until('not in the panel', `document.querySelector('${PANEL}').textContent.includes('tanító') && !document.querySelector('${PANEL} input')`)
   check((await ask(h, '/persons')).find(p => p.id === gabor).occupation === 'tanító', 'it is not live')
   await h.tap({ in: '[data-strip]', text: 'Értem' }); await h.gone('[data-strip]'); await h.reload(); await h.sees(PANEL); await h.gone('[data-strip]')
+  steps.administrator = 'a second occupation'
+  await second(h)
+  const both = at => h.until('not both occupations', holds(at, 'tanító', 'harangozó', 'falusi templom, 1931 –'))
+  await both(PANEL); await h.see('panel-of-two')
+  await h.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }); await h.go(`#/person/${gabor}`); await both('main'); await h.see('phone-of-two')
+  await h.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }); await h.sees(PANEL)
   steps.administrator = 'a photo from the panel'
   await h.tap(`${PANEL} .photo-grid button`); await h.sees('.photo-viewer'); await h.escape(); await h.gone('.photo-viewer')
 

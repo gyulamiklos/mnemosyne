@@ -2,6 +2,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { foldPlace } from '../placeKey'
 import { useT } from '../SettingsContext'
+import { usePositionText } from '../positions'
 import { Button, EmptyState, Icon, IconButton, SearchField, SkeletonList } from '../ui'
 import { ApiError, documentUrl, photoUrl } from './api'
 import { Back, Foot, Head, Part, PRIMARY, SECONDARY } from './bits'
@@ -180,12 +181,12 @@ function Photos({ data, row, max }: { data: OnePerson; row: number; max?: number
 }
 
 function Facts({ person: p }: { person: Life }) {
-  const t = useT(), date = useDate(), changed = useMyChanges().get(p.id)
+  const t = useT(), date = useDate(), work = usePositionText().lines, changed = useMyChanges().get(p.id)
   const day = (kind: 'birth' | 'christening' | 'death' | 'burial') => date(p[`${kind}_date`] ?? p[`${kind}_year`]?.toString())
   // A day and its place belong together. The fields are those a change can name.
   const facts = ([
     ['birth', ['birth_date', 'birth_year', 'birth_place'], day('birth'), p.birth_place], ['christening', ['christening_date', 'christening_year', 'christening_place'], day('christening'), p.christening_place],
-    ['nickname', ['nickname'], p.nickname], ['occupation', ['occupation'], p.occupation], ['education', ['education'], p.education], ['religion', ['religion'], p.religion], ['nationality', ['nationality'], p.nationality],
+    ['nickname', ['nickname'], p.nickname], ['occupation', ['occupation'], work(p.occupations ?? p.occupation)], ['education', ['education'], work(p.educations ?? p.education)], ['religion', ['religion'], p.religion], ['nationality', ['nationality'], p.nationality],
     ['death', ['death_date', 'death_year', 'death_place'], day('death'), p.death_place], ['causeOfDeath', ['cause_of_death'], p.cause_of_death], ['burial', ['burial_date', 'burial_year', 'burial_place'], day('burial'), p.burial_place],
   ] as [string, string[], string | null | undefined, (string | null)?][]).filter(([, , value, place]) => value || place)
   return (
@@ -196,7 +197,7 @@ function Facts({ person: p }: { person: Life }) {
           {facts.map(([name, fields, value, place]) => (
             <div key={name} className="contents">
               <dt className="text-soft [overflow-wrap:anywhere]">{t(name === 'nickname' ? 'hub.field.nickname' : `person.${name}`)}</dt>
-              <dd className="min-w-0 [overflow-wrap:anywhere]">{value}{place && <span className={value ? 'block text-soft' : ''}>{place}</span>}
+              <dd className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{value}{place && <span className={value ? 'block text-soft' : ''}>{place}</span>}
                 {changed?.some(f => f != null && fields.includes(f)) && <span className="mt-0.5 flex items-center gap-1.5 text-sm text-link"><Icon name="edit" className="size-3.5" />{t('hub.person.changed')}</span>}</dd>
             </div>
           ))}

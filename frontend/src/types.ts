@@ -189,6 +189,9 @@ export interface LinkedCluster {
   preview_face_ids?: number[]
 }
 
+/** One occupation or one school; what is not known is not there. Dates may be a year, or a year and a month. */
+export interface Position { what?: string; place?: string; date_from?: string; date_to?: string }
+
 export interface PersonFull {
   id: number
   name: string | null
@@ -213,7 +216,10 @@ export interface PersonFull {
   burial_year: number | null
   burial_place: string | null
   burial_date: string | null
+  /** The first of `occupations`, in words; `education` the same. Sending the list sets both. */
   occupation: string | null
+  occupations: Position[]
+  educations: Position[]
   religion: string | null
   nationality: string | null
   cause_of_death: string | null
@@ -1240,9 +1246,9 @@ export interface HubBranch {
 
 export interface PullChange {
   field: string
-  base: string | number | string[] | null
-  mine: string | number | string[] | null
-  theirs: string | number | string[] | null
+  base: string | number | string[] | Position[] | null
+  mine: string | number | string[] | Position[] | null
+  theirs: string | number | string[] | Position[] | null
   conflict: boolean
   /** The rest only with the hub's live tree: who changed it, and what sending it would mean. */
   side?: 'theirs' | 'both' | 'mine'

@@ -57,6 +57,7 @@ def _criteria(v: PrivateView, private_documents: set[int]) -> list:
         hide(d.PersonNote, d.PersonNote.id, v.held.notes),
         hide(d.Citation, d.Citation.id, v.held.citations),
         hide(d.PersonSubcluster, d.PersonSubcluster.person_id, people),
+        hide(d.PersonPosition, d.PersonPosition.person_id, people),
         hide(d.Cluster, d.Cluster.id, v.held.clusters),
         hide(d.EventPerson, d.EventPerson.person_id, people),
         hide(d.DocumentPerson, d.DocumentPerson.person_id, people),
@@ -124,7 +125,7 @@ def private_view(db: Session, allow_private: bool = False):
                 continue
             if isinstance(obj, (d.Person, d.Relation, d.Document, d.Event, d.Image, d.Source,
                                 d.PersonNote, d.Citation, d.Cluster, d.EventPerson,
-                                d.DocumentPerson, d.PersonSubcluster)):
+                                d.DocumentPerson, d.PersonSubcluster, d.PersonPosition)):
                 db.expunge(obj)
 
     forget()

@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable, Iterator
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from backend import photo_date, tree_apply, tree_compare as compare
+from backend import photo_date, positions, tree_apply, tree_compare as compare
 from backend.tree_compare import TABLES, Item, Record, Tree
 
 from . import access, history, live, sight, writing
@@ -318,10 +318,10 @@ def number_in(trees: Iterable[Tree], kind: str, name: str) -> int | None:
 
 def with_numbers(value: Any, trees: Iterable[Tree]) -> Any:
     """A text whose mentions speak of numbers, as the page expects them."""
-    if isinstance(value, str) and "](#" in value:
-        return compare.relink(value, lambda i: str(number_in(trees, "persons", i) or compare.NOBODY),
-                              lambda i: str(number_in(trees, "documents", i) or compare.NOBODY))
-    return value
+    def text(said: str) -> str:
+        return compare.relink(said, lambda i: str(number_in(trees, "persons", i) or compare.NOBODY),
+                              lambda i: str(number_in(trees, "documents", i) or compare.NOBODY)) if "](#" in said else said
+    return positions.each_text(value, text) if isinstance(value, str) or positions.is_list(value) else value
 
 
 def described(items: list[Item], v: Versions, in_live: bool = False,

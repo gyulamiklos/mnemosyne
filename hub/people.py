@@ -9,7 +9,7 @@ import json
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from backend import photo_date
+from backend import photo_date, positions
 from backend.database import (Cluster, Document, DocumentFile, DocumentPerson, Event, EventPerson, Face, Image, Person,
                               PersonNote, Relation)
 
@@ -78,13 +78,18 @@ def one(tree: drafts.Access, number: int) -> dict | None:
         events = db.scalars(select(Event).where(Event.id.in_(select(EventPerson.event_id).where(EventPerson.person_id == number)))).all()
         return {
             "tree": tree.tree_id,
-            "person": {"id": number, **_said(person, (*home.NAME_PARTS, *LIFE)), **_portrait(db, person)},
+            "person": {"id": number, **_said(person, (*home.NAME_PARTS, *LIFE)), **_positions(person), **_portrait(db, person)},
             "family": family,
             "photos": [{**p, "date": taken[p["id"]]} for p in home.told_photos(db, photos, len(photos))],
             "stories": [{"id": n.id, "title": home.plain(n.title), "content": n.content} for n in notes],
             "events": sorted((home.told_event(e) for e in events), key=lambda e: (e["date"] or "9999", e["id"])),
             "documents": _documents(db, number),
         }
+
+
+def _positions(person: Person) -> dict[str, list[dict]]:
+    """The lists of occupations and schools, where one text does not say it all."""
+    return {name: value for kind, name in positions.LISTS.items() if isinstance(value := positions.of(person, kind), list)}
 
 
 def _family(db: Session, number: int) -> dict[str, list[dict]]:

@@ -8,6 +8,7 @@ import ExportModal from './ExportModal'
 import NameEditor, { NameParts, namePartsFromPerson, deriveDisplayName } from './NameEditor'
 import { refreshNames, useNameOf } from './PersonSelect'
 import { useSettings, displayPersonName, displayInitials, useT, useDateLocale, formatPartialDate } from '../SettingsContext'
+import { usePositionText } from '../positions'
 import { photoTime } from '../photoDate'
 import { plainMentions } from '../markdown'
 
@@ -910,6 +911,7 @@ function GenealogyTab({
   onNavToGenealogy?: (personId: number) => void
 }) {
   const t = useT()
+  const positionText = usePositionText()
   const { data: persons = [], isLoading: personsLoading } = useQuery<PersonFull[]>({
     queryKey: ['persons'],
     queryFn: api.persons.list,
@@ -1034,7 +1036,7 @@ function GenealogyTab({
     if (christY || mainPerson.christening_place) bioRows.push({ label: 'Christening', value: [christY, mainPerson.christening_place].filter(Boolean).join(', ') })
     if (deathY || mainPerson.death_place) bioRows.push({ label: 'Death', value: [deathY, mainPerson.death_place].filter(Boolean).join(', ') })
     if (burialY || mainPerson.burial_place) bioRows.push({ label: 'Burial', value: [burialY, mainPerson.burial_place].filter(Boolean).join(', ') })
-    if (mainPerson.occupation) bioRows.push({ label: 'Occupation', value: mainPerson.occupation })
+    if (mainPerson.occupations.length) bioRows.push({ label: 'Occupation', value: mainPerson.occupations.map(positionText.line).join('; ') })
     if (mainPerson.sex) bioRows.push({ label: 'Sex', value: mainPerson.sex === 'M' ? 'Male' : 'Female' })
   }
 

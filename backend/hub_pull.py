@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from hub import package_format as fmt
-from . import export_utils, gedcom_import, hub_home, merge_import, photo_date, pull_compare
+from . import export_utils, gedcom_import, hub_home, merge_import, photo_date, positions, pull_compare
 from .hub_client import Branch, HubError, Live
 from .hub_sync import Job, building
 from .pull_compare import KINDS, PHOTO_DATES, Version
@@ -109,6 +109,7 @@ def local_rows(conn: sqlite3.Connection) -> dict[str, list[dict]]:
     rows = {t: [dict(r) for r in conn.execute(f"SELECT * FROM {t}")] for t in (
         "persons", "relations", "documents", "document_persons", "events", "event_persons",
         "event_images", "document_images", "person_notes", "sources", "images")}
+    positions.told_by(conn, rows["persons"])
     rows["clusters"] = [dict(r) for r in conn.execute(
         "SELECT id, person_id FROM clusters WHERE label != -1 AND person_id IS NOT NULL")]
     rows["faces"] = [dict(r) for r in conn.execute(
@@ -280,6 +281,7 @@ def _shown(here: Pull, incoming: Version, local: Version, found: dict, last) -> 
             names[sid] = {k: p.get(k) for k in ("name", "title", "last_name", "first_name", "middle_name",
                                                 "birth_date", "birth_place", "death_date", "occupation",
                                                 "is_placeholder")}
+            names[sid]["occupation"] = positions.main(names[sid]["occupation"])
     return {"token": here.token, "branch_id": here.manifest["branch_id"], "title": here.manifest["title"],
             "published_at": here.manifest["published_at"], "first": last is None,
             "last_pulled_at": last and last["pulled_at"], "names": names, "family": sorted(f for f in family if f[1] and f[2]),

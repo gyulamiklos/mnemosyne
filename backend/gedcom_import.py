@@ -21,6 +21,8 @@ import zipfile
 from pathlib import Path
 from typing import Optional
 
+from . import positions
+
 # ── Date parsing ───────────────────────────────────────────────────────────────
 
 _MONTHS = {
@@ -85,6 +87,30 @@ def _collect_text(first: str, sub: list[tuple[int, str, str]], at: int) -> str:
             elif t == 'CONC':
                 parts.append(v)
     return ''.join(parts)
+
+
+_POSITION_TAGS = {'OCCU': 'occupation', 'EDUC': 'education'}
+_PERIOD = re.compile(r'^(?:FROM\s+(?P<a>.+?)(?:\s+TO\s+(?P<b>.+))?|TO\s+(?P<c>.+)|BET\s+(?P<d>.+?)\s+AND\s+(?P<e>.+))$', re.I)
+
+
+def _parse_position(val: str, sub: list[tuple[int, str, str]]) -> dict:
+    """An occupation or a school. `DATE FROM … TO …` is its time; a single date is when it was so."""
+    out = {'what': _collect_text(val, sub, 2).strip()}
+    places = []
+    for lv, t, v in sub:
+        if lv != 2:
+            continue
+        if t == 'DATE':
+            m = _PERIOD.match(v.strip())
+            said = (m['a'] or m['d'], m['b'] or m['c'] or m['e']) if m else (v, v)
+            for part, text in zip(('date_from', 'date_to'), said):
+                iso, year = _parse_date(text or '')
+                iso = iso or (str(year) if year else None)
+                if iso and positions.is_date(iso):
+                    out[part] = iso
+        elif t in ('AGNC', 'PLAC') and v.strip():
+            places.append(v.strip())
+    return out | {'place': ', '.join(places)}
 
 
 def _parse_indi(xref: str, block: list[tuple[int, str, str]]) -> dict:
@@ -152,11 +178,9 @@ def _parse_indi(xref: str, block: list[tuple[int, str, str]]) -> dict:
                 elif st == 'CAUS' and tag == 'DEAT':
                     p['cause_of_death'] = sv.strip() or None
 
-        elif tag == 'OCCU':
-            p['occupation'] = val.strip() or None
-
-        elif tag == 'EDUC':
-            p['education'] = val.strip() or None
+        elif tag in _POSITION_TAGS:
+            kind = _POSITION_TAGS[tag]
+            p[kind] = positions.joined(p[kind], positions.value_of([_parse_position(val, sub)]))
 
         elif tag == 'NOTE':
             text = _collect_text(val, sub, 2)
@@ -829,6 +853,10 @@ def _undo(conn: sqlite3.Connection, data: dict, db_path: Path, docs_dir: Path) -
     # What a take-over from the family hub deleted here comes back first, all of it or nothing.
     try:
         for table, rowid, row in data.get('deleted_rows', []):
+            if table == positions.TABLE:        # nothing points at its ids, and a new entry may have this one by now
+                row = {k: v for k, v in row.items() if k != 'id'}
+                conn.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", [*row.values()])
+                continue
             conn.execute(f"INSERT INTO {table} (rowid, {', '.join(row)}) VALUES (?, {', '.join('?' * len(row))})"
                          if 'id' not in row else
                          f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
@@ -896,6 +924,7 @@ def _undo(conn: sqlite3.Connection, data: dict, db_path: Path, docs_dir: Path) -
             "(SELECT id FROM relations WHERE person_a_id = ? OR person_b_id = ?)", (pid, pid)
         )
         conn.execute("DELETE FROM relations WHERE person_a_id = ? OR person_b_id = ?", (pid, pid))
+        conn.execute(f"DELETE FROM {positions.TABLE} WHERE person_id = ?", (pid,))
         conn.execute("DELETE FROM persons WHERE id = ?", (pid,))
         deleted['persons'] += 1
 
@@ -966,7 +995,9 @@ def _undo(conn: sqlite3.Connection, data: dict, db_path: Path, docs_dir: Path) -
 
     # 7. Restore merged person field snapshots
     for snap in data.get('merged_snapshots', []):
-        before = snap.get('before')
+        before = dict(snap.get('before') or {})
+        for kind in before.keys() & set(positions.KINDS):
+            positions.write(conn, snap['id'], kind, before.pop(kind))
         if before:
             set_clause = ', '.join(f"{k} = ?" for k in before)
             conn.execute(f"UPDATE persons SET {set_clause} WHERE id = ?", [*before.values(), snap['id']])
@@ -1154,19 +1185,24 @@ def execute_import(
                 "SELECT * FROM persons WHERE id = ?", (merge_id,)
             ).fetchone()
             if existing_row:
+                existing_row = dict(existing_row) | positions.read(conn)[merge_id]
                 updates = {
                     f: indi.get(f)
                     for f in _INDI_FIELDS
                     if existing_row[f] is None and indi.get(f) is not None
+                    or f in positions.KINDS and positions.adds_only(existing_row[f], indi.get(f))
                 }
                 if updates:
                     before_state = {f: existing_row[f] for f in updates}
                     rollback['merged_snapshots'].append({'id': merge_id, 'before': before_state})
-                    set_clause = ', '.join(f"{k} = ?" for k in updates)
-                    conn.execute(
-                        f"UPDATE persons SET {set_clause} WHERE id = ?",
-                        [*updates.values(), merge_id],
-                    )
+                    for kind in updates.keys() & set(positions.KINDS):
+                        positions.write(conn, merge_id, kind, updates.pop(kind))
+                    if updates:
+                        set_clause = ', '.join(f"{k} = ?" for k in updates)
+                        conn.execute(
+                            f"UPDATE persons SET {set_clause} WHERE id = ?",
+                            [*updates.values(), merge_id],
+                        )
                     conn.commit()
                 xref_to_id[xref] = merge_id
                 db_id = merge_id
@@ -1187,16 +1223,18 @@ def execute_import(
                 ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     name, indi['first_name'], indi['last_name'],
-                    indi['nickname'], indi['title'], indi['sex'], indi['occupation'],
-                    indi['religion'], indi['nationality'], indi['cause_of_death'], indi['education'],
+                    indi['nickname'], indi['title'], indi['sex'], positions.main(indi['occupation']),
+                    indi['religion'], indi['nationality'], indi['cause_of_death'], positions.main(indi['education']),
                     indi['birth_date'], indi['birth_year'], indi['birth_place'],
                     indi['christening_date'], indi['christening_year'], indi['christening_place'],
                     indi['death_date'], indi['death_year'], indi['death_place'],
                     indi['burial_date'], indi['burial_year'], indi['burial_place'],
                 ),
             )
-            conn.commit()
             db_id = cur.lastrowid
+            for kind in positions.KINDS:
+                positions.write(conn, db_id, kind, indi[kind])
+            conn.commit()
             xref_to_id[xref] = db_id
             rollback['created_person_ids'].append(db_id)
             stats['persons_created'] += 1
