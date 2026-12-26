@@ -20,7 +20,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 - Kept locally, never to be pushed (they hold working notes): `feat/hub-second-trial`, `unattended/*`. The clones under `~/.cache/mnemosyne-*` and the local `feat/ai-assistant` and `feat/family-hub` can go when the user agrees; `git stash` holds the notes from before the merge, all of them contained in `main`.
 
 ## Blocked / waiting on
-- **The user:** tests and merges the PR of `feat/hub-encryption`; sends the first tree to the hub; a photo sent from an iPhone and from their own phone (before the gathering). SSH with a password stays allowed on the server until the user says otherwise.
+- **The user:** tests and merges the PR of `feat/hub-encryption`; sends the first tree to the hub; a photo sent from an iPhone and from their own phone (before the gathering). What waits for a decision about the server is in `unattended/notes/report.md`.
 - **The user decides:**
   - how long the originals of refused and undecided photos stay on the hub; they hold the place the phone wrote into them;
   - whether plain downloads and the PNG of the tree should leave private records out, and whether "Everybody" may leave out photos nobody is linked to;
@@ -42,10 +42,11 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 6. The other tabs of the app follow in the new styles.
 
 ## The unattended run
-- `01-access` (2026-12-26): every route of the hub checked against its role, `tests/test_hub_every_route.py`; one high finding waits for the user's decision, in `unattended/notes/01-access.md`.
+- `01-access` (2026-12-26): every route of the hub checked against its role, `tests/test_hub_every_route.py`; the findings are in `unattended/notes/01-access.md`.
 - `02-what-comes-in` (2026-12-26): bad files, texts, archives and answers tried against the hub and the app; three findings fixed on this branch, the rest in `unattended/notes/02-what-comes-in.md`. **Update the installed app before more is brought in from others.**
-- `03-private-data` (2026-12-26): a word in every text of every table, searched for in all that leaves, `tests/test_markers.py`; two findings fixed, one high one waits for the user's decision, in `unattended/notes/03-private-data.md`. Read it before the page that compares with the hub is used.
+- `03-private-data` (2026-12-26): a word in every text of every table, searched for in all that leaves, `tests/test_markers.py`; two findings fixed, the rest in `unattended/notes/03-private-data.md`.
 - `04-server` (2026-12-26): the scripts and services of the server read and, where it goes without root, run; one finding fixed, the rest and twelve commands that only read, for the real server, in `unattended/notes/04-server.md`. **Pack the next update of the hub from a branch with `abda933`.**
+- `05-summary` (2026-12-26): the fixes looked at again, two of them completed. **Read `unattended/notes/report.md` before real data goes to the hub.**
 
 ## Testing a branch locally
 - Build into the scratchpad with `~/.venvs/mnemosyne/bin/python -m PyInstaller mnemosyne.spec --clean --noconfirm --distpath <scratch>/dist --workpath <scratch>/work`, about 2 minutes.
