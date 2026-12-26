@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useT } from '../SettingsContext'
 import { Button, EmptyState, Icon, Tag } from '../ui'
 import { api } from './api'
-import { Foot, Head, Part, PRIMARY } from './bits'
+import { Column, Foot, Head, Part, PRIMARY } from './bits'
 import { ChangeItem, useWords } from './change'
 import { useDoing, useOwnDecided, useTold, useWork } from './data'
 import { useWide } from './frame'
@@ -28,20 +28,20 @@ export function DraftPage() {
   const submit = editable && !upload && items.length > 0 && <Button size="md" variant="primary" className="w-full wide:w-auto" onClick={() => message.open('submit')}>{t(draft.state === 'returned' ? 'hub.draft.again' : 'hub.draft.submit')}</Button>
   return (
     <>
-      <Head title={t('hub.draft.title')} about={items.length ? counted(t, 'hub.review.n', items.length) : undefined}>{wide && submit}</Head>
-      <div className="px-4 pb-8 wide:w-full wide:max-w-6xl wide:px-6">
-        {draft?.state === 'returned' && <div data-state="returned" className="mb-7 max-w-4xl rounded-xl bg-sheet p-4 wide:p-5"><p className="flex items-center gap-2 font-semibold"><Icon name="refresh" className="size-5 text-link" />{t('hub.start.returned')}</p>{draft.answer && <blockquote className="mt-2 max-w-[62ch] whitespace-pre-line [overflow-wrap:anywhere]">{draft.answer}</blockquote>}<p className="mt-2 text-soft">{t('hub.draft.returnedHint')}</p></div>}
-        {draft?.state === 'submitted' && <div data-state="submitted" className="mb-7 max-w-4xl rounded-xl bg-sheet p-4 wide:p-5"><p className="flex items-center gap-2 font-semibold"><Icon name="check" className="size-5 text-link" />{t('hub.start.submitted')}</p><p className="mt-1 text-soft">{t('hub.draft.waits', { ago: ago(secondsOf(draft.submitted_at ?? null)) })}</p>{draft.message && <blockquote className="mt-2 max-w-[62ch] whitespace-pre-line [overflow-wrap:anywhere]">{draft.message}</blockquote>}</div>}
-        {upload && editable && <a href={href('settle')} className="mb-6 flex max-w-4xl items-center gap-3 rounded-xl bg-sheet p-4 hover:bg-raised"><Icon name="upload" className="size-5 text-link" /><span className="min-w-0 flex-1"><span className="block font-medium">{t('hub.settle.title')}</span><span className="block text-soft">{t('hub.settle.first')}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></a>}
+      <Head column="list" title={t('hub.draft.title')} about={items.length ? counted(t, 'hub.review.n', items.length) : undefined}>{wide && submit}</Head>
+      <Column width="list" className="pb-8">
+        {draft?.state === 'returned' && <div data-state="returned" className="mb-7 rounded-xl bg-sheet p-4 wide:p-5"><p className="flex items-center gap-2 font-semibold"><Icon name="refresh" className="size-5 text-link" />{t('hub.start.returned')}</p>{draft.answer && <blockquote className="mt-2 max-w-[62ch] whitespace-pre-line [overflow-wrap:anywhere]">{draft.answer}</blockquote>}<p className="mt-2 text-soft">{t('hub.draft.returnedHint')}</p></div>}
+        {draft?.state === 'submitted' && <div data-state="submitted" className="mb-7 rounded-xl bg-sheet p-4 wide:p-5"><p className="flex items-center gap-2 font-semibold"><Icon name="check" className="size-5 text-link" />{t('hub.start.submitted')}</p><p className="mt-1 text-soft">{t('hub.draft.waits', { ago: ago(secondsOf(draft.submitted_at ?? null)) })}</p>{draft.message && <blockquote className="mt-2 max-w-[62ch] whitespace-pre-line [overflow-wrap:anywhere]">{draft.message}</blockquote>}</div>}
+        {upload && editable && <a href={href('settle')} className="mb-6 flex items-center gap-3 rounded-xl bg-sheet p-4 hover:bg-raised"><Icon name="upload" className="size-5 text-link" /><span className="min-w-0 flex-1"><span className="block font-medium">{t('hub.settle.title')}</span><span className="block text-soft">{t('hub.settle.first')}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></a>}
         {draft?.state === 'draft' && items.length > 0 && <p className="mb-6 text-soft">{t('hub.start.draftHint')}</p>}
-        {!!draft?.conflicts && <p className="mb-6 flex max-w-4xl items-start gap-2 rounded-xl bg-sheet p-4"><Icon name="warning" className="mt-1 size-4 shrink-0" />{counted(t, 'hub.draft.conflicts', draft.conflicts)}</p>}
+        {!!draft?.conflicts && <p className="mb-6 flex items-start gap-2 rounded-xl bg-sheet p-4"><Icon name="warning" className="mt-1 size-4 shrink-0" />{counted(t, 'hub.draft.conflicts', draft.conflicts)}</p>}
         {draft && !data ? told.error ? <Problem error={told.error} retry={() => told.refetch()} /> : <LoadingRows /> : !items.length && <EmptyState icon="edit" title={t('hub.draft.none')} hint={t('hub.draft.noneHint')} />}
         {data && <Groups told={data} heading={some => { const { record, action } = some[0] ?? {}, who = some.find(s => s.kind === 'persons')?.record ?? record
           const number = who?.kind === 'persons' ? who.number : null
           return editable && number != null && action !== 'deleted' && <Button size="sm" icon="edit" className="mt-1 scroll-my-28" onClick={() => openOver('edit', number)}>{t('hub.person.edit')}</Button> }}
           item={(said, key) => <ChangeItem key={said.id} said={said} about={key} people={data.people}>{editable && <Button size="md" variant="quiet" icon="trash" data-undo className="mt-2 -ml-3.5 scroll-my-28 wide:mt-0 wide:ml-0" disabled={busy} onClick={() => undo(said)}>{t('hub.draft.undo')}</Button>}</ChangeItem>} />}
-        {!!decided.data?.length && <Part title={t('hub.draft.earlier')}><ul className={`${LIST} max-w-4xl`}>{decided.data.map(d => <Earlier key={d.id} one={d} />)}</ul></Part>}
-      </div>
+        {!!decided.data?.length && <Part title={t('hub.draft.earlier')}><ul className={LIST}>{decided.data.map(d => <Earlier key={d.id} one={d} />)}</ul></Part>}
+      </Column>
       {!wide && submit && <Foot>{submit}</Foot>}
     </>
   )

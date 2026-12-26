@@ -2,6 +2,12 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-27 · The review pages of the hub share one width in the middle (unattended decision, awaiting the user's approval)
+- **Decision:** Review, one proposal, what somebody has sent, History, Members and the draft are 64 rem wide in the middle; what is only read, like Sync, stays at 42 rem. The title and the buttons stand in line with the page.
+- **Why:** going from the list to a proposal and back, nothing jumps sideways, and a change has its two buttons beside it.
+- **Mine:** with nothing to review, the way to the history is a button under the message, not a row across the page. Photos that are alike stand in one row where there is room.
+- **To undo:** `MIDDLE` in `frontend/src/hub/bits.tsx`; the button in `ReviewList`.
+
 ## 2026-12-27 · Previews of documents are kept in the project's folder (unattended decision, awaiting the user's approval)
 - **Decision:** the small pictures of documents lie in `previews/` beside `documents/`, not in the cache of the system. They go when the document or the project is deleted. The Documents tab shows them too, so its rows are taller.
 - **Why:** a picture of a private paper should not outlive it in a folder nobody thinks of.

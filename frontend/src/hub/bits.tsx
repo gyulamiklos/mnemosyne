@@ -11,9 +11,13 @@ const LINK = 'inline-flex h-control shrink-0 items-center justify-center gap-2 r
 export const PRIMARY = `${LINK} bg-action text-on-action hover:bg-action-hover`
 export const SECONDARY = `${LINK} ui-secondary border border-line bg-raised hover:border-edge`
 
+/** The two widths of a page that stands in the middle: for what is read, and for lists and what is compared. On a phone both are the screen. */
+const MIDDLE = { reading: 'max-w-2xl', list: 'max-w-5xl' }
+export type Middle = keyof typeof MIDDLE
+
 /** The title of a page. On a computer a bar that stays, with search and the main action in it. */
-/** `up` is the page this one belongs to: on a computer it stands before the title, on a phone in the bar below (`Back`). */
-export function Head({ title, about, up, children }: { title: string; about?: ReactNode; up?: { to: string; label: string }; children?: ReactNode }) {
+/** With `column` the bar is as wide as the column under it. `up` is the page this one belongs to: on a computer it stands before the title, on a phone in the bar below (`Back`). */
+export function Head({ title, about, up, column, children }: { title: string; about?: ReactNode; column?: Middle; up?: { to: string; label: string }; children?: ReactNode }) {
   if (!useWide()) return (
     <header className="px-4 pt-[calc(0.875rem+var(--safe-top))] pb-3">
       <h1 className="text-title font-semibold leading-tight tracking-[-0.01em] text-balance">{title}</h1>
@@ -21,11 +25,11 @@ export function Head({ title, about, up, children }: { title: string; about?: Re
     </header>
   )
   return (
-    <header className="sticky top-0 z-20 flex min-h-16 shrink-0 items-center gap-3 bg-page px-6 py-2.5">
+    <header className="sticky top-0 z-20 shrink-0 bg-page"><div className={`mx-auto flex min-h-16 w-full items-center gap-3 px-6 py-2.5 ${column ? MIDDLE[column] : ''}`}>
       <div className="flex min-w-0 flex-1 items-baseline gap-3">{up && <a href={up.to} onClick={e => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); goBack(up.to) } }} className="shrink-0 rounded text-sm text-soft underline-offset-2 hover:text-ink hover:underline"><span aria-hidden="true">‹ </span>{up.label}</a>}<h1 className="max-w-full shrink-0 truncate text-title font-semibold leading-tight tracking-[-0.01em]">{title}</h1>{about && <p className="min-w-0 truncate text-sm text-soft">{about}</p>}</div>
       {children}
       <SearchButton />
-    </header>
+    </div></header>
   )
 }
 /** Looks like the field it leads to. */
@@ -34,12 +38,12 @@ export function SearchButton() {
   return hasTree && <button type="button" onClick={() => search.open()} className="ui-search flex h-control w-[clamp(9rem,17vw,15rem)] shrink-0 items-center gap-2 rounded-lg border border-edge bg-raised px-3 text-sm text-soft hover:text-ink"><Icon name="search" />{t('hub.find')}</button>
 }
 
-/** One column in the middle of the page, for what is read and answered from top to bottom. */
-export const Column = ({ className = '', children }: { className?: string; children: ReactNode }) => <div className={`mx-auto w-full max-w-2xl px-4 wide:px-6 ${className}`}>{children}</div>
+/** One column in the middle of the page. `Head` and `Foot` get the same width, so that they line up with it. */
+export const Column = ({ width = 'reading', className = '', children }: { width?: Middle; className?: string; children: ReactNode }) => <div className={`mx-auto w-full px-4 wide:px-6 ${MIDDLE[width]} ${className}`}>{children}</div>
 
 /** On a phone: what is done on this page, above the navigation and under the thumb. */
-export const Foot = ({ className = '', children }: { className?: string; children: ReactNode }) =>
-  <footer className={`sticky bottom-0 z-20 mt-auto bg-rail px-4 py-2 wide:bg-page wide:px-6 wide:py-3 ${className}`}>{children}</footer>
+export const Foot = ({ column, className = '', children }: { column?: Middle; className?: string; children: ReactNode }) =>
+  <footer className="sticky bottom-0 z-20 mt-auto bg-rail wide:bg-page"><div className={`mx-auto w-full px-4 py-2 wide:px-6 wide:py-3 ${column ? MIDDLE[column] : ''} ${className}`}>{children}</div></footer>
 
 export function Back({ to }: { to: string }) {
   const t = useT()

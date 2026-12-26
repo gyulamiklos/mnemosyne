@@ -47,11 +47,11 @@ export function SentPhotos({ photos, all, open, where, alike, looking }: { photo
       {groups.length > 0 && <section aria-label={t('hub.sent.alike')} className="mb-9">
         <h2 className="text-heading font-semibold">{t('hub.sent.alike')}</h2>
         <p className="mb-3 max-w-[62ch] text-soft">{t('hub.sent.alikeAbout')}</p>
-        <ul className="space-y-3 wide:grid wide:grid-cols-[repeat(auto-fill,minmax(27rem,1fr))] wide:gap-3 wide:space-y-0">{groups.map(g => {
+        <ul className="space-y-3 wide:grid wide:grid-cols-[repeat(auto-fit,minmax(27rem,1fr))] wide:gap-3 wide:space-y-0">{groups.map(g => {
           const here = g.sent.flatMap(s => mine.get(s.id) ?? []), openOnes = here.filter(s => !choices[s.id]), kept = here.some(s => choices[s.id]?.decision === 'accept')
           return (
             <li key={g.sent[0].id} data-alike={g.sent.length} className="rounded-xl bg-sheet p-3">
-              <ul className="grid grid-cols-2 gap-x-3 gap-y-4">
+              <ul className="grid grid-cols-2 gap-x-3 gap-y-4 wide:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
                 {g.sent.map(({ id, same }) => {
                   const s = mine.get(id), other = everybody.get(id)
                   return s ? <Tile key={id} s={s} whole open={open} mark={(same || s.known_image_id != null) && <Tag>{t('hub.sent.same')}</Tag>} />
@@ -74,7 +74,7 @@ function InTree({ project, photo }: { project: string; photo: DatedPhoto }) {
   const t = useT(), date = useDate()
   return (
     <li className="min-w-0">
-      <button type="button" onClick={() => openOver('look', `${project}:${photo.id}`)} aria-label={`${t('hub.photo')}: ${t('hub.sent.inTree')}`} className="block w-full overflow-hidden rounded-md bg-raised"><img src={photoUrl(project, photo.id, 640)} alt="" loading="lazy" className="aspect-square w-full object-contain" /></button>
+      <button type="button" onClick={() => openOver('look', `${project}:${photo.id}`)} aria-label={`${t('hub.photo')}: ${t('hub.sent.inTree')}`} className="block w-full overflow-hidden rounded-md bg-raised"><img src={photoUrl(project, photo.id, 640)} alt="" loading="lazy" className="aspect-square w-full object-contain wide:max-h-96" /></button>
       <p className="mt-1.5 font-medium leading-snug">{t('hub.sent.inTree')}</p>
       <p className="text-sm text-soft">{date(photo.date) ?? t('hub.person.noDate')}</p>
     </li>
