@@ -15,6 +15,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 - Known and open, both low: names of tree groups are kept in the browser by id for all projects together (`mnemosyne_group_names`); a running app that is busy for more than 2 seconds counts as stopped and a second one starts (`_running_instance_port` in `launcher.py`, read but not tried).
 
 ## Open branches and PRs
+- `feat/app-wishes`: the wishes of `docs/specs/2026-12-26-app-wishes.md` without the quiz: first tree with one code, share profiles, browser choice, photo dates, event and person editors, several occupations and schools. Schema v27. On top of PR #5.
 - `feat/hub-encryption` (PR #5): the encrypted disk of the server, encrypted backups, no restart by itself. The user tests and merges.
 - Kept locally, never to be pushed (they hold working notes): `feat/hub-second-trial`, `unattended/*`. The clones under `~/.cache/mnemosyne-*` and the local `feat/ai-assistant` and `feat/family-hub` can go when the user agrees; `git stash` holds the notes from before the merge, all of them contained in `main`.
 
@@ -29,18 +30,10 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
   - the outdated lines in `CLAUDE.md` and `.claude/rules/` ("no test suite", schema v21, no `hub/`).
 
 ## Next step
-0. **The unattended run** of 2026-12-26 builds `docs/specs/2026-12-26-app-wishes.md` without the quiz, on the local branch `unattended/2026-12-26` in its own worktree, `~/.cache/mnemosyne-run`. There: `python3 unattended/run.py status`, `pause`, `resume` then `start`. Afterwards: review, then one pull request per wish. It starts from PR #5.
-   - 01-empty-hub: done. One code of an administrator fills an empty hub, without the terminal; Sync is one short centred column.
-   - 02-share-concept: done. `docs/specs/2026-12-26-share-profiles.md` with a drawing in `unattended/notes/02-share-concept/`; nothing built. Nine questions for the user stand in it, each with a default.
-   - 03-share-rules: done. An event left out takes its photos, documents and sources with it, in every way of sending; decisions are kept in `share_decisions` (schema v25); the Sync page sets apart what stays at home. The new screens are task 04.
-   - 04-share-editor: done. The chooser and the editor of a share profile are new, the same for the ZIP and the hub: five parts on the left, what goes, waits and stays with its reasons on the right. Pictures: `unattended/notes/04-share-editor-*.png`.
-   - 05-share-sorting: done. Doubtful photos wait and are answered in groups with the keyboard; *Who gets it?* on photos, documents, events and people. New profiles ask, so they send less until answered. Not built: the numbers of what is new since the last sending.
-   - 06-pending-and-browser: done. *Not scanned yet* explains itself and scans with one button; the settings choose the browser of the window (Chrome and Brave really opened, the others as stand-ins). Until something is chosen, the usual browser of the system opens it.
-   - 07-photo-date: done. A day, a month, a year or a decade by hand on one photo or many (`images.given_date`, schema v26) wins over the date of the file everywhere, also through the ZIP and the hub. Update the hub before sending a tree that has such a date.
-   - 08-event-editor: done. One window with two columns edits an event from all three places; photos and people can be chosen before the first save, and unsaved changes ask first. `scripts/event_editor.mjs` clicks through it. The shared pieces for task 09 are in `frontend/src/ui/Editing.tsx`.
-   - 09-person-editor: done. One *Edit* button opens every detail of a person in one wide side panel with one *Save*, sources included; only what changed is sent. `scripts/person_editor.mjs` clicks through it.
-   - 10-occupations: done. Any number of occupations and schools, each with where, from and to (`person_positions`, schema v27), in the editor and through ZIP, merge, GEDCOM and hub. Update the hub before sending a tree where somebody has several.
-   - 11-final-check: done. `tests/test_round_trips.py` proves ZIP, merge, GEDCOM, shared archive, hub-and-home and real `e083da7` worktree archives together; fixed 5 privacy/data-loss review findings and 2 missing hub translation keys; guide in `unattended/notes/what-to-try.md`.
+0. **The user** tries PR `feat/app-wishes` (it contains PR #5, so one merge brings both and makes one release), merges it, makes a copy of the real project, and updates the app on every computer. The hub is updated before a tree goes up: an older one refuses hand-given photo dates and lists of occupations.
+   - **Before real data goes to the hub:** a review of the whole hub, not only of the last changes: who can see what (sign-in, invitations, roles), uploads and what relatives send, the way of private data from the app to the hub and back, the server's scripts. It reports; the user decides what to fix.
+   - Waiting for the user's approval: the entries of 2026-12-26 in `docs/decisions.md`. The defaults of the share profiles are approved (questions in `docs/specs/2026-12-26-share-profiles.md`).
+   - Known gaps: *300 new: 120 go* is not shown; a phone edits only the first occupation on the hub; the browser's Back button on the hub loses an open draft; `PhotoPicker.tsx` has no caller; `scripts/hub_take_home.mjs` stops at an old text and `scripts/hub_desk.mjs` fails now and then; `.claude/rules/` still name the old sharing and event files.
 1. The user updates the app from its own banner. Faults go into small PRs.
 2. Proposed: a looser threshold for matching faces to known people (`eps * 0.7` in `clusterer.py`). It looked much too strict in a trial; test it with strangers' faces first, or it names unknown people as relatives.
 3. Click through the library-roots UI, not yet tested in a browser: the "folder not available" banner and Locate; the Missing filter, Recheck and Remove; the Photo folders panel on the Scan tab.

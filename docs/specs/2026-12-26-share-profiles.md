@@ -1,6 +1,6 @@
 # Share profiles: choosing what goes, without sorting by hand
 
-Written 2026-12-26 for tasks 03 (rules and storage), 04 (chooser and editor) and 05 (sorting in bulk, and on the object). It answers item 10 of `2026-12-26-app-wishes.md`. The drawing is `unattended/notes/02-share-concept/mockup.html`. All decisions here are unattended ones, awaiting the user's approval; the questions are at the end, each with the default that gets built.
+Written 2026-12-26 for tasks 03 (rules and storage), 04 (chooser and editor) and 05 (sorting in bulk, and on the object). It answers item 10 of `2026-12-26-app-wishes.md`. The drawing made for it is not in the repository. The user approved the defaults of the questions at the end on 2026-12-26.
 
 ## The user's words, and what answers each
 

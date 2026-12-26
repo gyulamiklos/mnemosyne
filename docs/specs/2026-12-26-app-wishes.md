@@ -1,6 +1,6 @@
 # Wishes for the app, collected for an unattended run
 
-Status: planned as the unattended run of 2026-12-26.
+Status: built on 2026-12-26, except the quiz.
 
 "Found" is what the code does today, read and not tried. "Proposed" is the agent's, open to change.
 
