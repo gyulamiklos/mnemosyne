@@ -3,11 +3,15 @@
 It asks nobody who they are, so what tells its own page from another one is all there is."""
 
 import http.client
+import io
 import json
 import shutil
+import sqlite3
 import sys
 import tempfile
+import time
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -98,6 +102,71 @@ class FilesOfOthers(AppCase):
                 self.assertNotIn("allow-", policy)
                 again = self.ask("GET", path, If_None_Match=headers["ETag"])
                 self.assertEqual((again[0], again[1]["Content-Security-Policy"] or ""), (304, policy), "one the browser has kept")
+
+
+class Archives(AppCase):
+    """A project archive somebody else has made."""
+
+    def setUp(self):
+        self.settled()
+        self.outside = self.app / "outside.txt"
+        self.outside.write_text("precious")
+        self.home = self.call("/api/projects/active")["id"]
+        self.content = self.call("/api/projects/export", raw=True)
+
+    def settled(self):
+        while self.call("/api/maintenance/status")["running"]:
+            time.sleep(0.05)
+
+    def crafted(self, *statements) -> bytes:
+        out, db = io.BytesIO(), self.app / "crafted.db"
+        with zipfile.ZipFile(io.BytesIO(self.content)) as sent, zipfile.ZipFile(out, "w") as made:
+            db.write_bytes(sent.read("project.db"))
+            conn = sqlite3.connect(db)
+            for statement in statements:
+                conn.execute(*statement)
+            conn.commit()
+            conn.close()
+            for name in sent.namelist():
+                made.writestr(name, db.read_bytes() if name == "project.db" else sent.read(name))
+        return out.getvalue()
+
+    def projects(self):
+        return {p.name for p in (self.app / "projects").iterdir()}
+
+    def test_nothing_outside_the_project_is_touched(self):
+        before = self.projects()
+        for where in ("../../outside.txt", str(self.outside), "..\\..\\outside.txt", "C:outside.txt", ".."):
+            for table, column in (("documents", "stored_name"), ("images", "path")):
+                if table == "images" and ("\\" in where or ":" in where):
+                    continue        # a name like any other here
+                with self.subTest(table=table, where=where):
+                    crafted = self.crafted((f"UPDATE {table} SET {column} = ? WHERE id = (SELECT MIN(id) FROM {table})", (where,)))
+                    status, _, answer = self.upload("/api/projects/import", "file", "a.zip", "application/zip", crafted)
+                    self.assertEqual(self.outside.read_text() if self.outside.exists() else None, "precious")
+                    self.assertEqual(status, 400, answer)
+                    self.assertIn(b"Unsafe path", answer)
+                    self.assertEqual(self.projects(), before, "nothing of it is left")
+
+    def test_nothing_changes_after_the_check(self):
+        name = "'../../outside.txt'"
+        for what in (f"CREATE TRIGGER t AFTER UPDATE ON images BEGIN UPDATE documents SET stored_name = {name}; END",
+                     "CREATE VIEW v AS SELECT 1", f"ALTER TABLE documents ADD COLUMN more AS ({name})"):
+            with self.subTest(what):
+                before = self.projects()
+                status, _, answer = self.upload("/api/projects/import", "file", "a.zip", "application/zip", self.crafted((what,)))
+                self.assertEqual(status, 400, answer)
+                self.assertEqual(self.projects(), before)
+
+    def test_one_of_ours_still_opens(self):
+        status, _, answer = self.upload("/api/projects/import", "file", "a.zip", "application/zip", self.content)
+        self.assertEqual(status, 200, answer)
+        self.settled()
+        made = json.loads(answer)["id"]
+        self.assertEqual(self.call("/api/projects/active")["id"], made)
+        for document in self.call("/api/documents"):
+            self.assertEqual(self.ask("GET", f"/api/documents/{document['id']}/file")[0], 200)
+        self.call(f"/api/projects/{self.home}/activate", {})
 
 
 if __name__ == "__main__":

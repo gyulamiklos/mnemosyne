@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import unicodedata
@@ -11,7 +12,7 @@ import uuid
 import zipfile
 from contextlib import closing
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Iterable
 
 from .database import STABLE_ID_TABLES
@@ -1631,6 +1632,12 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
     if src_db.exists():
         src_db.rename(dest_db)
 
+    try:
+        _refuse_paths_outside(dest_db, project_dir)
+    except BaseException:
+        shutil.rmtree(project_dir, ignore_errors=True)
+        raise
+
     images_reused = 0
     images_new = 0
     scans_restored = 0
@@ -1755,6 +1762,33 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
     project_info["root_locations"] = root_locations
     project_info["images_waiting"] = images_waiting
     return project_info
+
+
+def _refuse_paths_outside(db_path: Path, project_dir: Path) -> None:
+    """An archive can come from anybody, and its rows say which files are read, replaced and
+    deleted from now on. An export of ours names nothing outside the project."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        # What could still change a row after it was looked at. Ours have neither.
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger', 'view')").fetchone() or any(
+                c[6] in (2, 3) for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+                for c in conn.execute("SELECT * FROM pragma_table_xinfo(?)", (t,))):
+            raise ValueError("The database of the archive is not one of ours")
+        for table, column in (("documents", "stored_name"), ("document_files", "stored_name"), ("images", "path")):
+            try:
+                names = [str(r[0]) for r in conn.execute(f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL")]
+            except sqlite3.OperationalError:
+                continue                        # an archive from before the table
+            for name in names:
+                if column == "path":
+                    inside = (project_dir / name).resolve().is_relative_to(project_dir.resolve())
+                else:       # a plain name, on every system
+                    inside = name != ".." and PureWindowsPath(name).name == name or name == ""
+                if not inside:
+                    raise ValueError(f"Unsafe path in {table}")
+    finally:
+        conn.close()
+        gc.collect()
 
 
 def _restore_scan_paths(dest_db: Path, project_dir: Path) -> int:

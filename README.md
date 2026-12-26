@@ -2517,7 +2517,7 @@ Produces a ZIP with `family.ged` (GEDCOM 5.5.1, UTF-8, CRLF) and a `media/` fold
 - CORS restricted to `http://localhost` and `http://127.0.0.1`
 - **Only the app's own page is answered.** Any page in the browser can send requests to this computer, and CORS alone keeps it from reading the answer, not from asking. `OwnPage` (`backend/own_page.py`, the outermost middleware) refuses with 403 a `Host` that is not a name of this computer, and a request to `/api` that the browser says comes from another site. A page from another port of this computer counts as the app's, which development needs (`tests/test_other_sites.py`)
 - **A document cannot act as the app.** Documents come from the hub, from branches and from archives too, and say themselves what they are. A type a browser might run as a page (HTML, SVG, XML, anything unknown) is sent with a policy that allows no script, no form and no loading. `own_page.py` lists the types that cannot act; `project_files.py` puts the policy on every answer of `/api`
-- ZIP imports are path-validated (Zip Slip protection)
+- ZIP imports are path-validated (Zip Slip protection), and so are the file names in the rows of a project archive: one that names a file outside the project, or brings triggers, views or computed columns, is refused whole and leaves nothing
 - **Outbound connections — none sends family data by default:**
 
   | | Sends | Default | Off switch |
