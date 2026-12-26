@@ -322,6 +322,16 @@ class Documents(Case):
         self.d.event_persons = [(2, DAN)]       # that event does not go
         self.check("documents", 1, STAY, "event", self.d, decisions=[self.never])
 
+    def test_row_6_private_or_pulled_relation_citation_does_not_spare_document(self):
+        self.d.relations.append({"id": 9, "type": "spouse", "person_a_id": ADA, "person_b_id": BEN})
+        self.d.citations = [(7, ADA, 9)]
+        # With an ordinary relation the citation spares the document; when private, pulled, or sources are off, it does not.
+        self.check("documents", 1, GO, "person", self.d, decisions=[self.never])
+        self.check("documents", 1, STAY, "event", self.d, None, {"include_sources": False}, [self.never])
+        self.check("documents", 1, STAY, "event", self.d, decisions=[self.never], pulled={"relations": [9]})
+        self.d.held.relations = {9}
+        self.check("documents", 1, STAY, "event", self.d, decisions=[self.never])
+
     def test_row_7_period(self):
         stay = {"by": "period", "from": 1900, "to": 1900, "kinds": ["documents"]}
         self.check("documents", 1, STAY, "period", self.d, {"stay": [stay]}, None, [self.group])

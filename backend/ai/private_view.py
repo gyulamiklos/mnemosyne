@@ -36,7 +36,8 @@ class PrivateView:
         """Take held-back names out of the mentions in a tool result."""
         if isinstance(value, str):
             return neutralise_mentions(
-                value, lambda i: i in self.held.persons, lambda i: i in self.held.documents)
+                value, lambda i: i in self.held.persons, lambda i: i in self.held.documents,
+                lambda i: i in self.held.images)
         if isinstance(value, dict):
             return {k: self.scrub(v) for k, v in value.items()}
         if isinstance(value, list):

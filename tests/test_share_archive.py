@@ -412,6 +412,21 @@ class Decisions(ArchiveCase):
             self.call(f"/api/persons/{source}/merge-into/{target}", method="POST")
             self.assertNotIn(target, self.archive(profile)[0]["persons"])
 
+    def test_merge_into_person_without_stable_id(self):
+        una = self.call("/api/persons", {"first_name": "Una", "last_name": "Example"})["id"]
+        vera = self.call("/api/persons", {"first_name": "Vera", "last_name": "Example"})["id"]
+        self.addCleanup(self.call, f"/api/persons/{vera}", None, "DELETE")
+        [(una_sid,)] = self.sql(("SELECT stable_id FROM persons WHERE id = ?", (una,)))[0]
+        # Freshly GEDCOM-imported people have stable_id = NULL until restart/export.
+        self.sql(("UPDATE persons SET stable_id = NULL WHERE id = ?", (vera,)))
+        profile = self.profile({"stay": [{"by": "photos_with", "person": una_sid}]})
+        self.decide(profile, "persons", [una])
+        self.call(f"/api/persons/{una}/merge-into/{vera}", method="POST")
+        [(vera_sid,)] = self.sql(("SELECT stable_id FROM persons WHERE id = ?", (vera,)))[0]
+        self.assertTrue(vera_sid)
+        self.assertEqual(self.saved(profile)["rules"]["stay"], [{"by": "photos_with", "person": vera_sid}])
+        self.assertNotIn(vera, self.archive(profile)[0]["persons"])
+
     def test_never_anywhere(self):
         self.sql(("INSERT INTO share_decisions (kind, stable_id, answer, source) VALUES ('images', 'image-50', 'never', 'hand')", ()))
         self.addCleanup(self.sql, ("DELETE FROM share_decisions WHERE profile_id IS NULL", ()))

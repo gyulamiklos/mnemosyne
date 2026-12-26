@@ -3080,24 +3080,30 @@ def merge_persons(source_id: int, target_id: int, db: Session = Depends(get_db))
     # The session does not flush by itself, and the moved ones would still stand under the source.
     db.flush()
     db.execute(text("DELETE FROM event_persons WHERE person_id = :sid"), {"sid": source_id})
-    old_id, new_id = src.stable_id, tgt.stable_id
+    old_id = src.stable_id
+    if not tgt.stable_id:
+        tgt.stable_id = str(uuid.uuid4())
+    new_id = tgt.stable_id
     db.delete(src)
-    for row in db.query(DBShareDecision).filter_by(kind="persons", stable_id=old_id).all():
-        there = db.query(DBShareDecision).filter_by(kind="persons", stable_id=new_id, profile_id=row.profile_id).first()
-        if there is None:
-            row.stable_id = new_id
-        elif row.answer == "never" and there.answer != "never":
-            db.delete(there)
-            db.flush()
-            row.stable_id = new_id
-        else:
-            db.delete(row)
+    if old_id:
+        for row in db.query(DBShareDecision).filter_by(kind="persons", stable_id=old_id).all():
+            there = db.query(DBShareDecision).filter_by(kind="persons", stable_id=new_id, profile_id=row.profile_id).first()
+            if there is None:
+                row.stable_id = new_id
+            elif row.answer == "never" and there.answer != "never":
+                db.delete(there)
+                db.flush()
+                row.stable_id = new_id
+            else:
+                db.delete(row)
     for profile in db.query(DBShareProfile).all():
         # Whoever was left out of an archive stays out of it under the other number.
         for column in ("rules_json", "options_json"):
             stored = _json_or(getattr(profile, column), {})
-            if (renamed := share_decide.replace_person(
-                    share_filter.replace_person(stored, source_id, target_id), old_id, new_id)) != stored:
+            renamed = share_filter.replace_person(stored, source_id, target_id)
+            if old_id:
+                renamed = share_decide.replace_person(renamed, old_id, new_id)
+            if renamed != stored:
                 setattr(profile, column, json.dumps(renamed, ensure_ascii=False))
     db.commit()
     if open_project.current() is None and project_manager.get_default_proband() == source_id:
@@ -5150,12 +5156,15 @@ def hub_compare_home():
 
     def work(progress):
         branch_id = live.info()["id"]
-        db = sessions()
-        try:
-            kept = _kept_at_home(db, branch_id)
-        finally:
-            db.close()
-        return hub_pull.pull(project_id, project_dir, live, branch_id, progress, kept)
+
+        def kept_fn():
+            db = sessions()
+            try:
+                return _kept_at_home(db, branch_id)
+            finally:
+                db.close()
+
+        return hub_pull.pull(project_id, project_dir, live, branch_id, progress, kept_fn)
     return _start_pulling("pull", work)
 
 

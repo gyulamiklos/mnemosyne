@@ -593,21 +593,27 @@ def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iter
     # ── documents ──
     of_events: dict[int, int] = {}      # document → a left-out event it belongs to
     cited: dict[int, set] = {}          # documents that something that goes cites
-    for source, event in data.event_citations:
-        document = data.source_documents.get(source)
-        if document and event not in left_out_events and verdicts["events"][event].answer == GO:
-            cited.setdefault(document, set()).add(event)
     for event, papers in papers_of_events(data).items():
         if event in left_out_events:
             for document in papers:
                 of_events.setdefault(document, event)
-    ends = {r["id"]: (r["person_a_id"], r["person_b_id"]) for r in data.relations}
-    for source, person, relation in data.citations:
-        if person in people.effective and all(p in people.effective for p in ends.get(relation, ())):
-            cited.setdefault(data.source_documents.get(source), set()).add(None)
-    for source, note in data.note_citations:
-        if verdicts["notes"][note].answer == GO:
-            cited.setdefault(data.source_documents.get(source), set()).add(None)
+    if options.get("include_sources", True):
+        for source, event in data.event_citations:
+            document = data.source_documents.get(source)
+            if document and source not in held.sources and event not in left_out_events and verdicts["events"][event].answer == GO:
+                cited.setdefault(document, set()).add(event)
+        ends = {r["id"]: (r["person_a_id"], r["person_b_id"]) for r in data.relations}
+        pulled_relations = pulled.get("relations", ())
+        for source, person, relation in data.citations:
+            if source in held.sources:
+                continue
+            if relation is not None and (relation in held.relations or relation in pulled_relations):
+                continue
+            if person in people.effective and all(p in people.effective for p in ends.get(relation, ())):
+                cited.setdefault(data.source_documents.get(source), set()).add(None)
+        for source, note in data.note_citations:
+            if source not in held.sources and verdicts["notes"][note].answer == GO:
+                cited.setdefault(data.source_documents.get(source), set()).add(None)
 
     linked = with_people([*data.document_persons, *((i, r["person_id"]) for i, r in data.documents.items() if r["person_id"])])
     owners = people.bearers("documents")

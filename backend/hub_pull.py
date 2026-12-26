@@ -17,7 +17,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from hub import package_format as fmt
 from . import export_utils, gedcom_import, hub_home, merge_import, photo_date, positions, pull_compare
@@ -146,7 +146,7 @@ def _links(conn: sqlite3.Connection, branch_id: str) -> dict[str, dict[str, str]
 # ── pull ──────────────────────────────────────────────────────────────────────
 
 def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: str, progress,
-         kept: "hub_home.KeptHome | None" = None) -> dict:
+         kept: "hub_home.KeptHome | Callable[[], hub_home.KeptHome] | None" = None) -> dict:
     """Download and compare. Changes nothing but missing content hashes; returns what the
     screen shows. The live tree is compared in both directions, and with nothing private;
     `kept` is what the user keeps at home besides."""
@@ -170,7 +170,8 @@ def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: s
 
     if isinstance(branch, Live):
         here.side = hub_home.read_side(project_dir)
-        here.side.kept = kept or here.side.kept
+        resolved = kept() if callable(kept) else kept
+        here.side.kept = resolved or here.side.kept
         rows, local = here.side.rows, here.side.local
     else:
         local = pull_compare.describe(rows, body_reader(project_dir / "documents"))

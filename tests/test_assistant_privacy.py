@@ -108,6 +108,25 @@ class AssistantPrivacy(unittest.TestCase):
         self.assertEqual(len(steps), 2)
         self.assertEqual((steps[0]["to"]["id"], steps[0]["to"]["name"]), (3, "?"))
 
+    def test_private_photo_link_is_scrubbed(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        project = sample.build(root)
+        with closing(sqlite3.connect(project / "photo_organizer.db")) as db:
+            db.execute(
+                "INSERT INTO person_notes (stable_id, person_id, content, sort_order, is_private) VALUES (?, 4, ?, 2, 0)",
+                ("img-link-note", f"See [{MARKER} photo](#img-{sample.PRIVATE_PHOTO}) and [Clara](#img-{sample.CLARA})."),
+            )
+            db.commit()
+        engine = create_engine(f"sqlite:///{project / 'photo_organizer.db'}")
+        d.configure_readonly_engine(engine)
+        self.addCleanup(engine.dispose)
+        with Session(engine) as db:
+            ctx = ToolContext(db=db, allow_private=False, docs_dir=project / "documents")
+            said = json.dumps(REGISTRY.execute("get_person", {"person_id": 4}, ctx), default=str)
+            self.assertNotIn(MARKER, said)
+            self.assertIn(f"[Clara](#img-{sample.CLARA})", said)
+
     def test_allow_private_shows_them_and_leaves_no_trace(self):
         for _ in range(2):
             self.assertIn("error", self.run_tool("get_person", person_id=10))

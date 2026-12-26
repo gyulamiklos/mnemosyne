@@ -572,11 +572,18 @@ class KeptHome(HomeCase):
         branch = self.look()["branch_id"]
         self.here("INSERT INTO hub_publications (branch_id, profile_id, digest, published_at, counts_json, items_json) "
                   "VALUES (?, ?, 'x', '2026-01-01', '{}', '{}')", branch, profile)
+        # A freshly merge-imported copy has neither stable_id nor content_hash when compare starts.
+        (folder / "kept-copy.jpg").write_bytes(picture(81))
+        self.addCleanup((folder / "kept-copy.jpg").unlink)
+        self.here("INSERT INTO images (path, mtime, scan_status) VALUES (?, 3, 'done')", str(folder / "kept-copy.jpg"))
+        [(copy,)] = self.here("SELECT id FROM images WHERE path = ?", str(folder / "kept-copy.jpg"))
+        for event in (skating, fair):
+            self.app_call(f"/api/events/{event}/images", {"image_id": copy})
 
         seen = self.look()
         self.assertEqual((seen["kept_by"], seen["kept_lost"]), ("Hub", False))
         marked = {(k, r["here_id"]) for k in KINDS for r in seen["records"][k] if r.get("kept_home")}
-        self.assertLessEqual({("images", kept), ("events", secret)}, marked)
+        self.assertLessEqual({("images", kept), ("images", copy), ("events", secret)}, marked)
         self.assertFalse({("images", goes), ("events", skating)} & marked)
         [new] = [r for r in self.find(seen, "events", "only_here") if r["here_id"] == skating]
         self.assertEqual(new["photos_along"], [goes])
