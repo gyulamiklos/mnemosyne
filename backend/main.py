@@ -12,7 +12,7 @@ import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 from urllib.parse import quote
 
 import cv2
@@ -38,6 +38,7 @@ from . import library_roots
 from . import export_utils
 from . import privacy, share_decide, share_filter
 from . import share_contents as share_contents_reader
+from . import share_items
 from . import field_values as field_values_mod
 from . import places as places_mod
 from . import transcriber
@@ -477,6 +478,7 @@ def _share_resolve(db: Session, rules: dict, options: dict, profile_id: int | No
         "counts": decided.counts,
         "pulled_left_out": pulled,
         "decided": decided,
+        "data": data,
         "only": {k: sorted(decided.ids(k)) for k in ("images", "documents", "events")},
         "summary": {
             "waiting": {k: len(decided.ids(k, share_decide.WAIT)) for k in ("images", "documents")},
@@ -672,7 +674,47 @@ def preview_share_rules(body: ShareRulesPreview, db: Session = Depends(get_db)):
          "photo_kinship": body.photo_kinship},
         body.profile_id,
     )
-    return {k: v for k, v in resolved.items() if k not in ("decided", "only", "summary")} | resolved["summary"]
+    conn = db.connection()
+    return {k: v for k, v in resolved.items() if k not in ("decided", "data", "only", "summary")} | resolved["summary"] | {
+        "living": resolved["decided"].people.living,
+        "at_home": share_items.at_home(lambda sql: conn.exec_driver_sql(sql).fetchall(), resolved["data"],
+                                       resolved["decided"], (body.rules or {}).get("stay"))}
+
+
+@app.get("/api/share-profiles/stay-choices")
+def share_stay_choices(db: Session = Depends(get_db)):
+    """The folders and places that can be told to stay at home."""
+    conn = db.connection()
+    return share_items.choices(lambda sql: conn.exec_driver_sql(sql).fetchall())
+
+
+@app.get("/api/share-profiles/{profile_id}/items")
+def share_profile_items(
+    profile_id: int,
+    kind: Literal["persons", "images", "documents", "events", "notes"] = "images",
+    answer: Literal["go", "wait", "stay"] = "go",
+    because: str = Query("", pattern=r"^((event|document|stay):\d{1,15}|reason:[a-z_]{1,30})?$"),
+    q: str = "",
+    offset: int = Query(0, ge=0),
+    limit: int = Query(60, ge=1, le=500),
+    one: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    """One page of what goes, waits or stays with the saved profile, each with its reason. `one` asks
+    about a single object, whatever its answer is."""
+    p = db.get(DBShareProfile, profile_id)
+    if not p:
+        raise HTTPException(404, "Profile not found")
+    rules, conn = _json_or(p.rules_json, {}), db.connection()
+    resolved = _share_resolve(db, rules, _json_or(p.options_json, {}), p.id)
+    found = share_items.find(
+        lambda sql: conn.exec_driver_sql(sql).fetchall(), resolved["data"], resolved["decided"], rules.get("stay"),
+        kind, answer=answer, because=because, q=q, offset=offset, limit=limit, one=one)
+    records = {r.id: r for r in _records(db, kind, [i["id"] for i in found["items"]])}
+    said = {d["stable_id"]: d for d in _share_decisions(db, rules, p.id) if d["kind"] == kind}
+    for item in found["items"]:
+        item["set"] = said[sid]["answer"] if (sid := records[item["id"]].stable_id) in said else "rules"
+    return found
 
 
 @app.post("/api/share-profiles/contents")

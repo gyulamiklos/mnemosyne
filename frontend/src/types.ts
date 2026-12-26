@@ -929,13 +929,21 @@ export interface ShareRules {
   strip?: ShareRule[]
   closure?: { spouses?: boolean; parents_of_included?: boolean }
   /** What stays at home for things to come as well, see `share_decide.py`. */
-  stay?: Record<string, unknown>[]
+  stay?: ShareStay[]
   /** What to do when a signal speaks against a photo. Absent on a profile that asks nothing. */
   ask?: Record<string, 'ask' | 'send' | 'stay'>
   /** Set by the server: the rules that name records are all the decisions made by hand, so one
    *  that is missing when they come back is taken back. Never drop it. */
   records?: 'all'
 }
+
+/** A standing answer: it also holds for what comes later. */
+export type ShareStay =
+  | { by: 'folder'; root: string; path: string }
+  | { by: 'period'; from: number | null; to: number | null; kinds?: ('images' | 'documents' | 'events')[] }
+  | { by: 'place'; value: string }
+  /** By `stable_id`, so that a deleted person's number cannot point at somebody else. */
+  | { by: 'photos_with'; person: string }
 
 /** Which single records a decision can be about. */
 export type ShareKind = 'persons' | 'images' | 'documents' | 'events' | 'notes'
@@ -1014,6 +1022,46 @@ export interface SharePreview extends ShareSummary {
   photo_person_ids: number[] | null
   living_policy: LivingPolicy
   counts: ShareCounts
+  /** How many of the chosen people may be alive. */
+  living: number
+  at_home: ShareAtHome
+}
+
+/** What the user said should stay, and what stays with each of it. */
+export interface ShareAtHome {
+  events: { id: number; label: string; date: string | null; images: number; documents: number; cover: number | null
+    /** Its photos that were chosen one by one, so they go in spite of it. */
+    still_go: number[] }[]
+  /** One for each entry of `rules.stay`, in the same order. */
+  stay: { images: number; documents: number; events: number; cover: number | null }[]
+  /** Kept at home one by one. */
+  singles: { images: number; documents: number; notes: number }
+  images: number
+}
+
+export type ShareAnswer = 'go' | 'wait' | 'stay'
+
+/** One object, whether it goes with a profile, and why. */
+export interface ShareItem {
+  id: number
+  label: string
+  hint: string | null
+  date: string | null
+  person_ids: number[]
+  answer: ShareAnswer
+  reason: string
+  /** The person, event, document or standing answer of the reason, or the people of a signal. */
+  ref: { kind: string; id: number } | ShareStay | number[] | null
+  ref_label: string | null
+  /** What was said on the object itself. */
+  set: 'always' | 'rules' | 'never'
+}
+
+export interface ShareStayChoices {
+  folders: { root: string; name: string; path: string; images: number }[]
+  places: { value: string; events: number }[]
+  /** The `stable_id` of everybody, by number. */
+  people: Record<number, string>
 }
 
 /** A held-back person's name still standing in a text that travels. */

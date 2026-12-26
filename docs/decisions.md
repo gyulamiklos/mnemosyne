@@ -3,7 +3,7 @@
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
 ## 2026-12-26 · Share profiles: rules, questions, and a word on the object (unattended decision, awaiting the user's approval)
-- **Decision:** the rules decide the clear cases, doubtful photos wait and are answered in groups, and any object can be *always* or *never* in a profile. The whole of it, with the table of which rule wins and the questions, is in `docs/specs/2026-12-26-share-profiles.md`. The rules and the storage are built (task 03); the screens are tasks 04 and 05.
+- **Decision:** the rules decide the clear cases, doubtful photos wait and are answered in groups, and any object can be *always* or *never* in a profile. The whole of it, with the table of which rule wins and the questions, is in `docs/specs/2026-12-26-share-profiles.md`. The rules and the storage (task 03) and the chooser with the editor (task 04) are built; sorting in groups is task 05.
 - **Mine:**
   1. **An event left out takes its photos, documents and sources with it**, also in profiles made before. A photo in two events stays if one of them does. Only a photo chosen by hand goes in spite of it.
   2. **Doubt stays at home:** what waits does not go. Old profiles ask nothing until the user switches it on.
@@ -17,6 +17,10 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   9. **Somebody private on a photo is somebody who is not in the profile**, so such a photo waits once a profile asks.
   10. **A folder with no photo left in it, or a place without an event, refuses the export**, like one that is gone.
   11. **On the Sync page, if the last profile was deleted, no photo rides along** with an event or a document.
+- **Added while building the editor (task 04):**
+  12. **Leaving people out and holding back something of theirs are two places again**: *Who* and *What goes along*, as the drawing has it. An earlier editor had joined them, because a row could land in the wrong one; now each place offers only what belongs there.
+  13. **A new profile is named after its first rule** until it gets a name of its own.
+  14. **On the hub's screen an earlier profile opens first**, and *Look through* is inside it: one press more than before.
 - **Undo:** the order of the rows is in `judge_image`, `judge_document` and `judge_event` in `backend/share_decide.py`. The conversion of old profiles is not undone by an older app; a copy of the project from before is.
 
 ## 2026-12-26 · An administrator's code makes the first branch (unattended decision, awaiting the user's approval)

@@ -1,4 +1,4 @@
-import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareKind, ShareBefore, ShareSummary, ShareCounts, ShareOptions, SharePreview, ShareContents, LivingPolicy, PhotoKinship, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance } from './types'
+import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareKind, ShareBefore, ShareSummary, ShareCounts, ShareOptions, SharePreview, ShareContents, ShareAnswer, ShareItem, ShareStayChoices, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance } from './types'
 
 const BASE = '/api'
 
@@ -338,19 +338,14 @@ export const api = {
       fetch(`${BASE}/share-profiles/${id}`, { method: 'DELETE' }).then(r => {
         if (!r.ok) throw new Error('Delete failed')
       }),
-    /** Resolve a rule set that may not be saved yet, so the editor can answer
-     *  while it is being typed. */
-    preview: (
-      rules: ShareRules, livingPolicy: LivingPolicy, lifespanYears = 100,
-      photoKinship: PhotoKinship | null = null, options?: ShareOptions, profileId?: number,
-    ) =>
-      post<SharePreview>(`${BASE}/share-profiles/preview`, {
-        rules, profile_id: profileId, living_policy: livingPolicy, lifespan_years: lifespanYears,
-        photo_kinship: photoKinship,
-        options: options && {
-          ...options, living_policy: livingPolicy, lifespan_years: lifespanYears, photo_kinship: photoKinship,
-        },
-      }),
+    /** What these rules select, in numbers. They need not be saved; with a profile its decisions count too. */
+    preview: (rules: ShareRules, options: ShareOptions, profileId?: number) =>
+      post<SharePreview>(`${BASE}/share-profiles/preview`, { rules, options, profile_id: profileId }),
+    /** Single objects of a saved profile with the reason for each. `because` narrows them to one. */
+    items: (id: number, query: { kind: ShareKind; answer?: ShareAnswer; because?: string; q?: string; limit?: number; one?: number }) =>
+      fetchJson<{ answers: Record<ShareAnswer, number>; items: ShareItem[] }>(`${BASE}/share-profiles/${id}/items?${new URLSearchParams(
+        Object.entries(query).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
+    stayChoices: () => fetchJson<ShareStayChoices>(`${BASE}/share-profiles/stay-choices`),
     /** Every item an archive of these rules would hold. Builds it, so it takes a moment. */
     contents: (rules: ShareRules, options: ShareOptions, profileId?: number) =>
       post<ShareContents>(`${BASE}/share-profiles/contents`, { rules, options, profile_id: profileId }),

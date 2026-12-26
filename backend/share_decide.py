@@ -296,6 +296,7 @@ class People:
     placeholders: set[int]
     open: set[int]                  # go under their own name
     policy: str
+    living: int                     # how many the rules choose who may be alive
     verdicts: dict[int, Verdict]
 
     def bearers(self, kind: str) -> set[int]:
@@ -317,7 +318,9 @@ def _people(data: Data, rules: dict, options: dict, marks: _Marks, pulled: dict[
     if policy not in share_filter.LIVING_POLICIES:
         policy = "redact"
     lifespan = int(options.get("lifespan_years") or share_filter.DEFAULT_LIFESPAN_YEARS)
-    living = share_filter.living_ids(data.persons, lifespan) if policy != "include" else set()
+    alive = share_filter.living_ids(data.persons, lifespan)
+    chosen_alive = len(selected & alive)
+    living = alive if policy != "include" else set()
     if policy == "exclude":
         selected -= living
     redacted = selected & living if policy == "redact" else set()
@@ -347,7 +350,7 @@ def _people(data: Data, rules: dict, options: dict, marks: _Marks, pulled: dict[
         return Verdict(GO, "rule") if p in selected else Verdict(STAY, "nobody")    # 7, 8
 
     return People(selected, redacted, here - redacted - held, strips, photo_people, placeholders, open_people,
-                  policy, {p["id"]: judge(p["id"]) for p in data.persons})
+                  policy, chosen_alive, {p["id"]: judge(p["id"]) for p in data.persons})
 
 
 def _pairs(data: Data, pulled: dict[str, set[int]]) -> list[tuple[int, int]]:

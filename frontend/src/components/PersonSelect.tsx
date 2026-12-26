@@ -153,7 +153,7 @@ export function PersonMultiSelect({
 // ── PersonFilterCombobox ──────────────────────────────────────────────────────
 
 /** Single-select dropdown used as the "filter by person" control. */
-export function PersonFilterCombobox({ persons, familyMap, value, onChange, emptyLabel }: {
+export function PersonFilterCombobox({ persons, familyMap, value, onChange, emptyLabel, block = false }: {
   persons: PersonFull[]
   familyMap: ReturnType<typeof useFamilyContext>
   value: number | null
@@ -162,6 +162,8 @@ export function PersonFilterCombobox({ persons, familyMap, value, onChange, empt
    *  filter reading; a caller where an empty value means something else (a
    *  share rule that has not been pointed at anybody yet) supplies its own. */
   emptyLabel?: string
+  /** A field of a form: as wide as its place and as high as the other fields. */
+  block?: boolean
 }) {
   const t = useT()
   const { nameOrder } = useSettings()
@@ -192,7 +194,10 @@ export function PersonFilterCombobox({ persons, familyMap, value, onChange, empt
     <div ref={containerRef} className="relative">
       <button
         onClick={() => setOpen(o => !o)}
-        className="flex items-center justify-between gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs outline-none hover:border-zinc-600 focus:border-brand-400 min-w-[140px] max-w-[180px]"
+        type="button" aria-expanded={open}
+        className={block
+          ? 'flex w-full h-control items-center justify-between gap-2 bg-raised border border-edge rounded-lg px-2.5 text-sm hover:border-soft focus:outline-2 focus:-outline-offset-1 focus:outline-focus'
+          : 'flex items-center justify-between gap-2 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs outline-none hover:border-zinc-600 focus:border-brand-400 min-w-[140px] max-w-[180px]'}
       >
         <span className={selected ? 'text-zinc-100 truncate' : 'text-zinc-500'}>
           {selected ? displayPersonName(selected, nameOrder) : (emptyLabel ?? t('docs.allPersons'))}
@@ -203,7 +208,7 @@ export function PersonFilterCombobox({ persons, familyMap, value, onChange, empt
         </svg>
       </button>
       {open && (
-        <div className="absolute top-full left-0 mt-1 w-72 bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden">
+        <div className={`absolute top-full left-0 mt-1 ${block ? 'w-full' : 'w-72'} bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl z-50 overflow-hidden`}>
           <div className="px-2 py-2 border-b border-zinc-800">
             <input
               autoFocus

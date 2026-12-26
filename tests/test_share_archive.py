@@ -15,6 +15,7 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -217,6 +218,87 @@ class WhatStaysAtHome(ArchiveCase):
         self.assertEqual(shown["counts"]["images"], len(found["images"]))
         self.assertNotIn(GROUP, found["images"])
         self.assertIn(PHOTO, found["images"], "it has a date, and nobody unknown is on it")
+
+
+class WhatTheEditorShows(ArchiveCase):
+    """`items`, `at_home` and the choices say the same as the archive."""
+
+    def items(self, profile, **query):
+        return self.call(f"/api/share-profiles/{profile}/items?{urlencode({'limit': 500, **query})}")
+
+    def ids(self, profile, **query):
+        return {i["id"] for i in self.items(profile, **query)["items"]}
+
+    def preview(self, profile):
+        saved = self.saved(profile)
+        return self.call("/api/share-profiles/preview", {"rules": saved["rules"], "options": saved["options"], "profile_id": profile})
+
+    def test_items_are_what_the_archive_holds(self):
+        profile = self.profile()
+        self.decide(profile, "events", [EVENT])
+        self.decide(profile, "images", [PHOTO], "always")
+        found, _ = self.archive(profile)
+        self.assertIn(PHOTO, found["images"])
+        for kind in ("images", "documents", "events"):
+            page = self.items(profile, kind=kind)
+            self.assertEqual({i["id"] for i in page["items"]}, found[kind], kind)
+            self.assertEqual(page["answers"]["go"], len(found[kind]), kind)
+            self.assertFalse(found[kind] & self.ids(profile, kind=kind, answer="stay"), kind)
+
+    def test_what_stays_with_an_event(self):
+        profile = self.profile()
+        self.decide(profile, "events", [EVENT])
+        [event] = self.preview(profile)["at_home"]["events"]
+        self.assertEqual((event["id"], event["images"], event["documents"], event["still_go"]), (EVENT, 2, 1, []))
+        because = self.items(profile, answer="stay", because=f"event:{EVENT}")
+        self.assertEqual({i["id"] for i in because["items"]}, {PHOTO, COPY})
+        self.assertEqual({(i["reason"], i["ref_label"], i["set"]) for i in because["items"]}, {("event", f"{KEPT} outing", "rules")})
+        self.decide(profile, "images", [PHOTO], "always")
+        [event] = self.preview(profile)["at_home"]["events"]
+        self.assertEqual((event["images"], event["still_go"]), (1, [PHOTO]))
+        self.assertEqual([i["set"] for i in self.items(profile, because="reason:always")["items"]], ["always"])
+        [copy] = self.items(profile, one=COPY)["items"]
+        self.assertEqual((copy["id"], copy["answer"]), (COPY, "stay"))
+
+    def test_what_stays_with_a_standing_answer(self):
+        stay = [{"by": "place", "value": "Sampleshire"}, {"by": "folder", "root": "root-album", "path": "2019"}]
+        profile = self.profile({"stay": stay})
+        place, folder = self.preview(profile)["at_home"]["stay"]
+        self.assertEqual((place["events"], place["images"], place["documents"]), (1, 2, 1))
+        self.assertEqual((folder["events"], folder["images"], folder["documents"]), (0, 1, 0))
+        self.assertEqual(self.ids(profile, answer="stay", because="stay:0"), {PHOTO, COPY})
+        self.assertEqual(self.ids(profile, answer="stay", because="stay:1"), {SCENE})
+        self.assertEqual(self.ids(profile, answer="stay", because="stay:7"), set())
+
+    def test_search(self):
+        profile = self.profile()
+        self.assertEqual(self.ids(profile, q="öttó sample LAKESIDE"), {PHOTO}, "a person, and the place of its event")
+        self.assertEqual(self.ids(profile, q="outing 1995"), {PHOTO})
+        self.assertEqual(self.ids(profile, q="album scene"), {SCENE}, "the folder and the file")
+        self.assertEqual(self.ids(profile, q="outing clara"), set())
+        self.assertEqual(self.ids(profile, kind="documents", q="programme otto"), {PAPER})
+        first, second = (self.items(profile, limit=1, offset=n)["items"][0]["id"] for n in (0, 1))
+        self.assertNotEqual(first, second)
+        for kind in ("persons", "notes", "events"):
+            self.assertTrue(self.items(profile, kind=kind)["items"], kind)
+
+    def test_choices_can_be_followed(self):
+        """Whatever is offered means something to the rules."""
+        choices = self.call("/api/share-profiles/stay-choices")
+        lake = {f["path"]: f["images"] for f in choices["folders"] if f["root"] == "root-lake"}
+        self.assertEqual(lake, {"": 3, "2019": 3, "2019/Lake": 3})
+        self.assertLessEqual({"Lakeside, Sampleshire", "Sampleshire"}, {p["value"] for p in choices["places"]})
+        stay = [*({"by": "folder", "root": f["root"], "path": f["path"]} for f in choices["folders"]),
+                *({"by": "place", "value": p["value"]} for p in choices["places"]),
+                *({"by": "photos_with", "person": sid} for sid in choices["people"].values())]
+        for number, entry in enumerate(self.preview(self.profile({"stay": stay}))["at_home"]["stay"]):
+            self.assertIsInstance(entry["images"], int, stay[number])
+
+    def test_how_many_may_be_living(self):
+        profile = self.profile()
+        self.assertGreater(self.preview(profile)["living"], 0)
+        named = self.profile(living_policy="exclude")
+        self.assertEqual(self.preview(named)["living"], self.preview(profile)["living"])
 
 
 class Decisions(ArchiveCase):

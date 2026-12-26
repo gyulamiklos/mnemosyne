@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent } from 'react'
 import { useDateLocale } from '../SettingsContext'
-import { FOCUS } from './Button'
+import { FOCUS, type ControlSize } from './Button'
 import { Icon, type IconName } from './Icon'
 
 export interface SegmentOption<T extends string> {
@@ -18,12 +18,13 @@ export interface SegmentOption<T extends string> {
  * One of a few choices, all in sight. A radio group: Tab reaches the chosen one, the arrows move.
  * `track` is a compact switch in a toolbar, `plain` a row of filters that may wrap.
  */
-export function Segmented<T extends string>({ label, value, options, onChange, variant = 'track', disabled, className = '' }: {
+export function Segmented<T extends string>({ label, value, options, onChange, variant = 'track', size = 'sm', disabled, className = '' }: {
   label: string
   value: T
   options: SegmentOption<T>[]
   onChange: (value: T) => void
   variant?: 'track' | 'plain'
+  size?: ControlSize
   /** Only one of them is there now; the chosen one stays readable. */
   disabled?: boolean
   className?: string
@@ -52,8 +53,8 @@ export function Segmented<T extends string>({ label, value, options, onChange, v
           <button key={o.value} type="button" role="radio" aria-checked={on} disabled={disabled && !on} tabIndex={on || (none && i === 0) ? 0 : -1}
             aria-label={iconOnly ? o.label : undefined} title={o.title ?? (iconOnly ? o.label : undefined)}
             onClick={() => onChange(o.value)}
-            className={`inline-flex items-center justify-center gap-1.5 font-medium whitespace-nowrap transition-colors text-xs disabled:opacity-50 disabled:pointer-events-none ${FOCUS}
-              ${track ? `h-[calc(var(--spacing-control-sm)-0.375rem)] rounded-md ${iconOnly ? 'px-1.5' : 'px-2.5'}` : 'h-control-sm rounded-lg px-2.5'}
+            className={`inline-flex items-center justify-center gap-1.5 font-medium whitespace-nowrap transition-colors ${size === 'md' ? 'text-sm' : 'text-xs'} disabled:opacity-50 disabled:pointer-events-none ${FOCUS}
+              ${track ? `${size === 'md' ? 'h-[calc(var(--spacing-control)-0.375rem)]' : 'h-[calc(var(--spacing-control-sm)-0.375rem)]'} rounded-md ${iconOnly ? 'px-1.5' : 'px-2.5'}` : `${size === 'md' ? 'h-control' : 'h-control-sm'} rounded-lg px-2.5`}
               ${on
                 ? warm ? 'bg-amber-900/50 text-amber-300' : track ? 'bg-zinc-600 text-ink-strong' : 'bg-zinc-700 text-ink'
                 : warm ? 'text-amber-400 hover:bg-amber-900/30' : 'text-soft hover:text-ink hover:bg-veil/8'}`}>

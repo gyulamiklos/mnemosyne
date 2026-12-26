@@ -33,6 +33,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
    - 01-empty-hub: done. One code of an administrator fills an empty hub, without the terminal; Sync is one short centred column.
    - 02-share-concept: done. `docs/specs/2026-12-26-share-profiles.md` with a drawing in `unattended/notes/02-share-concept/`; nothing built. Nine questions for the user stand in it, each with a default.
    - 03-share-rules: done. An event left out takes its photos, documents and sources with it, in every way of sending; decisions are kept in `share_decisions` (schema v25); the Sync page sets apart what stays at home. The new screens are task 04.
+   - 04-share-editor: done. The chooser and the editor of a share profile are new, the same for the ZIP and the hub: five parts on the left, what goes, waits and stays with its reasons on the right. Pictures: `unattended/notes/04-share-editor-*.png`.
 1. The user updates the app from its own banner. Faults go into small PRs.
 2. Proposed: a looser threshold for matching faces to known people (`eps * 0.7` in `clusterer.py`). It looked much too strict in a trial; test it with strangers' faces first, or it names unknown people as relatives.
 3. Click through the library-roots UI, not yet tested in a browser: the "folder not available" banner and Locate; the Missing filter, Recheck and Remove; the Photo folders panel on the Scan tab.

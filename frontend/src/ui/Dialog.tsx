@@ -5,7 +5,7 @@ import { useT } from '../SettingsContext'
 import { IconButton } from './Button'
 import { focusable, useEscape, useReturnFocus } from './overlay'
 
-const WIDTH = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-5xl' }
+const WIDTH = { sm: 'max-w-md', md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-5xl', full: 'max-w-[90rem] h-full' }
 
 /**
  * A window over the page that has to be finished or closed first. The focus stays inside and goes
