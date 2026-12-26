@@ -126,7 +126,7 @@ From here you can also attach documents, write notes with citations, and find th
 ### Documents
 - Attach birth certificates, passports, letters, land records, wills, and more
 - Documents can be linked to multiple people at once — or to nobody, if you don't want to decide yet
-- Preview images and PDFs right in the app
+- Preview images and PDFs right in the app; lists show a small picture of each, also of the first page of a PDF
 - Select multiple documents and download them as a ZIP
 
 When you click **New**, Mnemosyne asks whether you want to upload a file you already have, or write a document right there.
@@ -306,7 +306,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Where photos live, opening a project on another machine | [Library roots](#library-roots) | `backend/library_roots.py`, `project_manager.py` (`_activate`), `scanner.py` |
 | The family tree — layout, controls, PNG export | [Genealogy](#genealogy) | `frontend/src/treeGeometry.ts`, `branchLayout.ts`, `TreeView.tsx`, `FamilyTreeTab.tsx`, `TreeExportModal.tsx` |
 | Person profile, relations, notes, sources | [Genealogy](#genealogy) | `PersonPanel.tsx`, `PersonEditor.tsx`, `Citations.tsx`, `NoteEditor.tsx`, `_person_dict` / `_note_dict` in `main.py` |
-| Documents, in-app text documents, citations | [Documents and text documents](#documents-and-text-documents) | `DocumentsTab.tsx`, `TextDocumentEditor.tsx`, `DocumentViewer.tsx`, `_doc_dict` in `main.py` |
+| Documents, in-app text documents, citations | [Documents and text documents](#documents-and-text-documents) | `DocumentsTab.tsx`, `TextDocumentEditor.tsx`, `DocumentViewer.tsx`, `DocumentPreview.tsx`, `backend/doc_preview.py`, `_doc_dict` in `main.py` |
 | Events and the timeline | [Events and event faces](#events-and-event-faces) | `EventsTab.tsx`, `EventTimeline.tsx`, `EventEditor.tsx`, `_event_dict` in `main.py`, `DescriptionField.tsx` + `mentions.tsx` for the description and title |
 | Any person picker, or names shown under a name | [Person pickers](#person-pickers) | `familyContext.tsx`, `components/PersonSelect.tsx` |
 | Marking things private, or a new privacy-bearing table | [Privacy enforcement](#privacy-enforcement) | `database.py`, `export_utils.py`, `gedcom_export.py`, `ai/tools.py` |
@@ -599,6 +599,8 @@ The event's own detail page in `EventsTab.tsx` is deliberately **not** capped �
 - A document's description takes Markdown, `@` mentions and `[n]` citations — the same editor when creating a document, when editing it, and in the carousel's side panel, so a letter's transcript can be formatted and sourced beside the scan itself — see *Rich descriptions* below
 - People can be named in a document's title too by typing `@`; they render as clickable links, are linked to the document, and give the AI assistant something better than a filename to read
 - Any document can be cited as the source of a person's birth, death, occupation or marriage directly from their profile, without adding it to the source library first
+
+**Previews.** `GET /api/documents/{id}/preview` says what there is to see of a document's first file (a picture, the beginning of a text, or nothing), with the number of pages and files, and `…/preview/picture` gives the JPEG, 320 px or with `large=true` 1600 px. `backend/doc_preview.py` goes by the content of the file, not by its name or stored type. A document can come from anybody, so whatever is wrong with it (damaged, locked, larger than `MOST_PIXELS`) means *no preview*, never an error, and a PDF page is drawn at the asked size however large it says it is. PDFium is not thread-safe: everything is drawn one at a time, under one lock. The pictures are kept in `previews/` in the project's folder, under a name made of the stored name, the time and the size of the file; no export reads that folder, a deleted document takes its pictures with it, and what is left over goes when the next one is made. `pypdfium2` is imported only where it is used, because the hub loads `backend.main` and does not have it. `DocumentPreview.tsx` draws both sizes, in the share profile and in the Documents tab, and asks only for what is in sight. The Documents tab of the hub has no such address and keeps the icons (`can.files`).
 
 **Multi-file documents, sorting and dates.** Several files picked in one upload action — every page of a scanned letter, front and back of a certificate — become **one document**, not one document each: `POST /api/documents/upload` takes `files: list[UploadFile]`, the first stays the row's own `stored_name`/`filename`/`mime_type` exactly as a single-file upload always has, and the rest are inserted into `document_files` (schema v10, `document_id` FK, `ON DELETE CASCADE`). A shared `title` and the rest of the metadata apply to the one resulting document, which is why the upload form's title field is never disabled by file count — one record, one title, same as it has always been. `GET /api/documents/{id}/files/{file_id}` serves an extra file the same way `GET /api/documents/{id}/file` serves the primary one; `DELETE .../files/{file_id}` removes a single mis-added page without touching the rest of the document, and `DELETE /api/documents/{id}/file` removes the **primary** one. That last one never empties the primary slot: `documents.stored_name` is `NOT NULL` and every reader of a document — the viewer, the ZIP export, the bulk download, the GEDCOM media — assumes the row's own file is on disk, so the first `document_files` page is promoted into `stored_name`/`filename`/`mime_type` and its own row is deleted. A document whose primary file is its **only** file is therefore refused (400) rather than left fileless, since removing that is deleting the document and that has its own button; a text document is refused too, because its "file" is the Markdown body itself. `POST /api/documents/bulk-delete` (`{document_ids}`) mirrors `POST /api/images/bulk-delete` and cleans up every selected document's primary file *and* its `document_files` bytes on disk before deleting the rows.
 
@@ -1546,6 +1548,7 @@ mnemosyne/
 │   ├── places.py            # Place hierarchy parser + project-wide place usage
 │   ├── gedcom_import.py     # GEDCOM .ged importer
 │   ├── gedcom_export.py     # GEDCOM 5.5.1 exporter
+│   ├── doc_preview.py       # Small pictures and first lines of documents
 │   └── image_utils.py       # HEIC conversion, thumbnail cropping
 ├── frontend/
 │   └── src/
@@ -1594,6 +1597,7 @@ mnemosyne/
 │           ├── ExportModal.tsx        # ZIP export settings
 │           ├── SearchPalette.tsx      # Global search (Ctrl+K)
 │           ├── DocumentsTab.tsx       # Document list, filters, upload / create chooser
+│           ├── DocumentPreview.tsx    # A document small in a list and large when it is open
 │           ├── DocumentViewer.tsx     # Document preview modal (renders Markdown bodies)
 │           ├── TextDocumentEditor.tsx # In-app Markdown documents + citations + photos
 │           ├── PersonSelect.tsx       # Shared person pickers (multi-select, filter combobox)
@@ -1715,6 +1719,7 @@ mnemosyne/
     └── <project-id>/
         ├── project.json
         ├── photo_organizer.db
+        ├── previews/        # small pictures of the documents, made again when missing
         └── documents/
 ```
 
@@ -2615,6 +2620,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **A new kind of file travelling in the project ZIP** → three places, and the third is the one that bites: copy it under its own prefix in **both** `create_project_zip` and `stream_project_zip`, rewrite the absolute path stored in the DB to the archive-relative one *before* `project.db` is written (the streaming builder writes the database first), and add the inverse rewrite to `import_project_zip`. `_stage_scan_files` / `_restore_scan_paths` are the worked pair. Anything large enough to matter also needs an opt-in flag threaded through `build_export_db` → both ZIP builders → the endpoint → `ExportModal`, defaulting to off
 - **New table whose rows travel between databases** (project content, as opposed to working state) → give it a `stable_id`: add the model column with `default=_new_stable_id`, add the table name to `STABLE_ID_TABLES` in `database.py` (the ALTER, the index and both backfills read that tuple, so nothing else enumerates them), carry the column through `read_zip_db` behind the `_sid()` guard in `merge_import.py`, check `_find_by_stable_id` before that section's own dedup, and write `_claim_stable_id` on insert. Without it the row cannot survive a round trip: the merge has to guess which local row it is, and for anything without a name to match on it cannot guess at all. See [Cross-database identity](#cross-database-identity)
 - **New selection rule for share profiles** → add it to `RULES` and `_rule_ids` in `backend/share_filter.py`, to `RULE_FIELDS` in `shareRules.ts` (its order is the order on the screen), to the `ShareRule` union in `types.ts`, to the rules table in *Collaboration and share profiles*, and add `share.rule.<name>` to **both** dictionaries. The rule names are stored inside every profile's `rules_json`, so renaming one silently empties every profile that used it
+- **A list that shows documents** → `DocumentThumb` from `DocumentPreview.tsx`, with a fixed size in `className` so that the list does not jump. A new kind of file that can be drawn → `describe()` and `picture()` in `backend/doc_preview.py`, `tests/test_doc_preview.py`
 - **Something new that ticks or decides in the list of a share profile** → `useTicks` in `ShareItems.tsx`, which both the list and the large view use, and `node scripts/share_selection.mjs` afterwards. Never count from the loaded rows: they are one page
 - **New reason for something to stay at home** → a row in `judge_…` in `backend/share_decide.py`, in the table of `docs/specs/2026-12-26-share-profiles.md` and in `tests/test_share_decide.py`. Never a delete of its own in `build_export_db`: the counts and the review would not know of it. Its words are `share.why.<reason>` in **both** dictionaries (`useReason` in `ShareMembership.tsx`), and `TOLD` in `share_items.py` if the user asked for it. A new signal also goes into `SIGNALS` (its place there says which reason is shown first), `ShareSignal` in `types.ts` and `share.signal.<name>` in both dictionaries; a new standing answer into `_standing`, `ShareStay` in `types.ts`, `useStayName`, `KeepDialog` in `ShareParts.tsx` and `share.kind.<by>`
 - **New place where an object can be put in or kept out of a profile** → `useAbilities().share`, never an import of `ShareMembership.tsx`: the hub draws the same screens

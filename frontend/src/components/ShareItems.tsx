@@ -11,6 +11,7 @@ import { plainMentions } from '../markdown'
 import { KIND_LABEL } from '../shareRules'
 import { Button, Checkbox, EmptyState, IconButton, PhotoGrid, SearchField, Segmented, SkeletonList, Tag } from '../ui'
 import { useEscape } from '../ui/overlay'
+import { DocumentLarge, DocumentThumb, firstLines, useDocumentLook, useDocumentSize } from './DocumentPreview'
 import ShareMembership, { useReason } from './ShareMembership'
 import type { PersonFull, ShareAnswer, ShareItem, ShareKind, ShareProfile } from '../types'
 
@@ -79,6 +80,23 @@ export function useTicks(profile: ShareProfile | null, view: ShareView) {
   }
 }
 type Ticks = ReturnType<typeof useTicks>
+
+/** A document is known by sight, so its row has a picture, and one that is a text its first lines. */
+function DocumentRow({ item, title, about, why }: { item: ShareItem; title: string; about: string[]; why?: string }) {
+  const size = useDocumentSize()
+  const { data: look } = useDocumentLook(item.id, false)      // the picture asks for it when it is in sight
+  return (
+    <span className="flex gap-4">
+      <DocumentThumb id={item.id} className="h-36 w-28 rounded-md @xl:w-36" />
+      <span className="h-36 min-w-0 flex-1 overflow-hidden">
+        <span className="text-sm font-medium text-ink line-clamp-2 break-words">{title}</span>
+        <span className="text-sm text-soft line-clamp-2">{[...about, ...size(look)].join(' · ')}</span>
+        {why && <span className="block text-sm text-soft truncate">{why}</span>}
+        {look?.text && <span className="mt-1.5 text-sm text-soft line-clamp-2 break-words">{firstLines(look)}</span>}
+      </span>
+    </span>
+  )
+}
 
 export default function ShareItems({ profile, persons, familyMap, view, onView, ticks, open: opened, onOpen, onDecide, busy }: {
   profile: ShareProfile
@@ -233,6 +251,10 @@ export default function ShareItems({ profile, persons, familyMap, view, onView, 
                 <li key={item.id} className="flex items-start gap-3 py-2.5">
                   <Checkbox hideLabel label={`${t('ui.select')}: ${lines.title(kind, item)}`} checked={ticked.has(item.id)} onChange={() => toggle(item.id)} className="mt-1" />
                   <button type="button" data-row={i} onClick={() => open(item)} className="min-w-0 flex-1 text-left rounded-md hover:bg-veil/8 focus-visible:outline-2 focus-visible:outline-focus">
+                    {kind === 'documents' ? (
+                      <DocumentRow item={item} title={lines.title(kind, item)} about={[lines.when(item), item.hint ?? ''].filter(Boolean)}
+                        why={answer === 'go' ? undefined : reason(kind, item)} />
+                    ) : <>
                     <span className="block text-sm font-medium text-ink truncate">{lines.title(kind, item)}</span>
                     {kind === 'persons' ? lines.about(item.id) : (
                       <span className="block text-xs text-soft truncate">
@@ -240,6 +262,7 @@ export default function ShareItems({ profile, persons, familyMap, view, onView, 
                       </span>
                     )}
                     {answer !== 'go' && <span className="block text-xs text-soft">{reason(kind, item)}</span>}
+                    </>}
                   </button>
                 </li>
               ))}
@@ -298,6 +321,9 @@ export function ShareItemView({ profile, persons, familyMap, open, answer, ticks
   const title = lines.title(kind, item)
   const locale = useDateLocale()
   const here = item.answer === answer
+  const seen = kind === 'images' || kind === 'documents'      // it is looked at, with the words beside it
+  const size = useDocumentSize()
+  const { data: look } = useDocumentLook(item.id, kind === 'documents')
 
   return (
     <div ref={box} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none"
@@ -313,18 +339,23 @@ export function ShareItemView({ profile, persons, familyMap, open, answer, ticks
         <IconButton size="md" icon="chevron-left" label={t('share.previous')} disabled={at <= 0} onClick={() => go(-1)} />
         <IconButton size="md" icon="chevron-right" label={t('share.next')} disabled={at >= ids.length - 1} onClick={() => go(1)} />
       </header>
-      <div className={`flex-1 min-h-0 overflow-y-auto ${kind === 'images' ? 'flex flex-col @3xl:flex-row' : ''}`}>
+      <div className={`flex-1 min-h-0 overflow-y-auto ${seen ? 'flex flex-col @3xl:flex-row' : ''}`}>
         {kind === 'images' && (
           <div className="on-photo flex min-h-0 flex-1 items-center justify-center bg-black @max-3xl:h-[45vh] @max-3xl:flex-none">
             <img key={item.id} src={api.imageViewUrl(item.id, 1600)} alt={title} className="max-h-full max-w-full object-contain" />
           </div>
         )}
-        <aside className={`flex flex-col gap-6 p-6 ${kind === 'images' ? 'w-full shrink-0 @3xl:w-88 @3xl:overflow-y-auto' : 'mx-auto max-w-2xl'}`}>
+        {kind === 'documents' && (
+          <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center bg-rail p-4 @max-3xl:h-[50vh] @max-3xl:flex-none">
+            <DocumentLarge key={item.id} id={item.id} title={title} />
+          </div>
+        )}
+        <aside className={`flex flex-col gap-6 p-6 ${seen ? 'w-full shrink-0 @3xl:w-88 @3xl:overflow-y-auto' : 'mx-auto max-w-2xl'}`}>
           {kind !== 'images' && (
             <div>
               <h2 className="text-lg font-semibold text-ink break-words">{title}</h2>
-              {kind === 'persons' ? lines.about(item.id) : <p className="text-sm text-soft">{[lines.when(item), item.hint].filter(Boolean).join(' · ')}</p>}
-              {kind === 'documents' && <a href={api.documents.fileUrl(item.id)} target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm text-link underline">{t('share.openFile')}</a>}
+              {kind === 'persons' ? lines.about(item.id) : <p className="text-sm text-soft">{[lines.when(item), item.hint, ...(kind === 'documents' ? size(look) : [])].filter(Boolean).join(' · ')}</p>}
+              {kind === 'documents' && <a href={api.documents.fileUrl(item.id)} target="_blank" rel="noreferrer" className="mt-1 inline-flex min-h-11 items-center text-sm text-link underline">{t('share.openFile')}</a>}
             </div>
           )}
           <ShareMembership kind={kind} item={item} busy={busy} onSet={onSet} />

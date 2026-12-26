@@ -36,6 +36,7 @@ from .clusterer import recompute_person_subclusters
 from . import app_window
 from . import maintenance
 from . import library_roots
+from . import doc_preview
 from . import export_utils
 from . import privacy, share_decide, share_filter
 from . import share_contents as share_contents_reader
@@ -3725,6 +3726,27 @@ def serve_document(doc_id: int, dl: bool = Query(default=False), db: Session = D
         media_type=d.mime_type or "application/octet-stream",
         headers={"Content-Disposition": f'{disposition}; filename="{safe_name}"'},
     )
+
+
+@app.get("/api/documents/{doc_id}/preview")
+def document_preview(doc_id: int, db: Session = Depends(get_db)):
+    """What there is to see of a document's first file, see `doc_preview.describe`, and how many files it has."""
+    d = db.get(DBDocument, doc_id)
+    if not d:
+        raise HTTPException(404, "Document not found")
+    return doc_preview.describe(_docs_dir() / d.stored_name, d.is_text) | {
+        "mime_type": d.mime_type, "is_text": bool(d.is_text), "files": 1 + len(d.extra_files or [])}
+
+
+@app.get("/api/documents/{doc_id}/preview/picture")
+def document_preview_picture(doc_id: int, large: bool = False, db: Session = Depends(get_db)):
+    d = db.get(DBDocument, doc_id)
+    if not d:
+        raise HTTPException(404, "Document not found")
+    made = None if d.is_text else doc_preview.picture(_docs_dir() / d.stored_name, large)
+    if made is None:
+        raise HTTPException(404, "No preview")
+    return Response(content=made, media_type="image/jpeg")
 
 
 @app.delete("/api/documents/{doc_id}/file")

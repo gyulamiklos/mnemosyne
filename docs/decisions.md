@@ -2,6 +2,12 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-27 · Previews of documents are kept in the project's folder (unattended decision, awaiting the user's approval)
+- **Decision:** the small pictures of documents lie in `previews/` beside `documents/`, not in the cache of the system. They go when the document or the project is deleted. The Documents tab shows them too, so its rows are taller.
+- **Why:** a picture of a private paper should not outlive it in a folder nobody thinks of.
+- **The price:** some disk space, and a folder that is copied by hand has them in it. No export does.
+- **To undo:** `_folder` in `backend/doc_preview.py`; for the tab, the cell with `DocumentThumb` in `DocumentsTab.tsx`.
+
 ## 2026-12-26 · What is ticked in a share profile survives a search (unattended decision, awaiting the user's approval)
 - **Decision:** ticks stay when the search changes, and the bar says how many of them are not among the matches. Another kind, another pile (*Goes*, *Waits*, *Stays*) or another reason clears them, as before.
 - **Why:** somebody who gathers photos searches several times, and losing the first ones is the loss they would notice. In another pile the same button would mean something else.

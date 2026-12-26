@@ -16,3 +16,4 @@ openai
 pypdf
 beautifulsoup4
 segno
+pypdfium2
