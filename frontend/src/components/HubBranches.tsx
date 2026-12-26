@@ -239,6 +239,7 @@ function Review({ seen, busy, onApply, onBack }: {
               { value: 'send', label: t(r.status === 'gone' ? 'home.sendBack' : 'home.send') }]} />
           {r.blocked && <p className="mt-1 text-[11px] text-zinc-500">{t('home.blocked')}</p>}
           {r.status === 'gone' && r.changed_here && <p className="mt-1 text-[11px] text-amber-300">{t('home.changedHere')}</p>}
+          {r.name_only && <p className="mt-1 text-[11px] text-zinc-500">{t('home.nameOnly')}</p>}
           {r.names_private && <p className="mt-1 text-[11px] text-amber-300">{t('home.namesPrivate')}</p>}
         </div>
       )
@@ -289,6 +290,7 @@ function Review({ seen, busy, onApply, onBack }: {
       <h3 className="text-sm font-semibold text-zinc-100">{seen.title}</h3>
       <p className="text-[11px] text-zinc-500 leading-snug">{t(seen.home ? (offers ? 'home.intro' : 'home.same') : offers ? 'pull.intro' : 'pull.nothingNew')}</p>
       {!!seen.private && <p className="text-[11px] text-zinc-400 leading-snug">{t('home.private', { n: seen.private })}</p>}
+      {!!seen.kept_names && seen.kept_by && <p className="text-[11px] text-zinc-400 leading-snug">{t('home.keptNames', { n: seen.kept_names, name: seen.kept_by })}</p>}
       {seen.kept_lost && <p className="text-xs text-amber-300 leading-snug">{t('home.keptLost')}</p>}
       {sections.map(({ status, color, rows }) => {
         const limit = limits[status] ?? PAGE

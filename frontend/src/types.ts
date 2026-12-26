@@ -1277,6 +1277,8 @@ export interface PullRecord {
   names_private?: boolean
   /** The profile of the last publication does not send it. */
   kept_home?: boolean
+  /** The profile sends this person as a name only. */
+  name_only?: boolean
 }
 
 /** A downloaded branch compared with the project (`hub_pull.py`). People are named by id. */
@@ -1290,6 +1292,8 @@ export interface PullPreview {
   /** Only with the hub's live tree: whose choice `kept_home` is, and whether that profile is gone. */
   kept_by?: string | null
   kept_lost?: boolean
+  /** How many people that profile sends as a name only. What is known of them here is not offered. */
+  kept_names?: number
   names: Record<string, Pick<PersonFull, 'name' | 'title' | 'last_name' | 'first_name' | 'middle_name'
     | 'birth_date' | 'birth_place' | 'death_date' | 'occupation' | 'is_placeholder'>>
   family: [Relation['type'], string, string][]

@@ -77,6 +77,17 @@ def known_trees(conn: sqlite3.Connection) -> set[str]:
     return known
 
 
+def size_of(data_dir: Path, tree_id: str) -> int:
+    """How much a tree takes with its files, each counted as often as a record has it."""
+    project = HubProject(data_dir, tree_id)
+    database = project.folder / DB_NAME
+    with closing(read_only(database)) as db:
+        files = [project.image_file(p) for (p,) in db.execute("SELECT path FROM images")]
+        files += [project.documents / n for (n,) in db.execute(
+            "SELECT stored_name FROM documents UNION ALL SELECT stored_name FROM document_files") if n]
+    return sum(p.stat().st_size for p in (database, *files) if p.is_file())
+
+
 # --- answering from it -----------------------------------------------------------------
 
 class HubProject(OpenProject):

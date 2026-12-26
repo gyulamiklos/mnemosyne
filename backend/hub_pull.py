@@ -221,7 +221,8 @@ def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: s
     shown = _shown(here, incoming, local, found, last)
     if not here.side:
         return shown
-    return shown | {"home": True, "private": private, "kept_by": here.side.kept.profile, "kept_lost": here.side.kept.lost}
+    return shown | {"home": True, "private": private, "kept_by": here.side.kept.profile, "kept_lost": here.side.kept.lost,
+                    "kept_names": len(here.side.kept.names & local["persons"].keys())}
 
 
 def _previews(data: dict, rows: dict, persons: dict[str, str]) -> dict[str, dict]:

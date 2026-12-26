@@ -5129,8 +5129,10 @@ def _kept_at_home(db: Session, branch_id: str) -> hub_home.KeptHome:
     whole project, and would otherwise offer what the user decided to keep."""
     last = hub_sync.last_publication(db, branch_id)
     p = db.get(DBShareProfile, last.profile_id) if last and last.profile_id else None
-    rules, options = (_json_or(p.rules_json, {}), _json_or(p.options_json, {})) if p else ({"include": [{"rule": "everyone"}]}, {"living_policy": "include"})
     lost = bool(last and last.profile_id and not p)
+    # Of a profile that is gone nobody knows any more what it said of the living, so the careful answer stands.
+    rules, options = (_json_or(p.rules_json, {}), _json_or(p.options_json, {})) if p else (
+        {"include": [{"rule": "everyone"}]}, {"living_policy": "redact" if lost else "include"})
     try:
         resolved = _share_resolve(db, rules, options, p and p.id)
     except HTTPException:       # a standing answer that cannot be followed
@@ -5147,7 +5149,8 @@ def _kept_at_home(db: Session, branch_id: str) -> hub_home.KeptHome:
     # A source repeats the title of what it was made from.
     out["sources"] = {sid for sid, document, event in db.query(DBSource.stable_id, DBSource.document_id, DBSource.event_id)
                       if document in ids["documents"] or event in ids["events"]}
-    return hub_home.KeptHome(out, p and p.name, lost)
+    names = {sid for i, sid in db.query(DBPerson.id, DBPerson.stable_id) if i in decided.people.redacted}
+    return hub_home.KeptHome(out, p and p.name, lost, names)
 
 
 @app.post("/api/hub/home/compare", status_code=202)

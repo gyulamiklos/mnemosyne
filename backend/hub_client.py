@@ -253,7 +253,9 @@ class Branch:
         self.url, self.token = url, token
 
     def open(self, what: str, timeout: float = 30):
-        return open_request(self.url, self.token, f"/api/download/{what}", timeout=timeout)
+        # Of its own tree the hub makes the package first and answers then.
+        return open_request(self.url, self.token, f"/api/download/{what}",
+                            timeout=max(timeout, 900) if what == "package" else timeout)
 
     def info(self) -> dict:
         try:

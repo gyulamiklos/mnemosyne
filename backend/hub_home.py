@@ -39,7 +39,9 @@ PHOTOS = "photos"                                   # of an event: what was adde
 PEOPLE_HERE, PHOTOS_HERE = "people_here", "photos_here"     # what was added here
 ADDED = (SET_FIELD, PHOTOS, PEOPLE_HERE, PHOTOS_HERE)
 # What a row has besides the fields of a branch's.
-SHOWN = ("here_id", "along", "photos_along", "blocked", "changed_here", "names_private", "kept_home")
+SHOWN = ("here_id", "along", "photos_along", "blocked", "changed_here", "names_private", "kept_home", "name_only")
+# What a profile holds back of somebody who goes as a name only, and of their relations.
+ONLY_NAME = {"persons": export_utils._REDACTED_COLUMNS, "relations": export_utils._REDACTED_MARRIAGE}
 # An empty text where a project takes no NULL.
 _NEVER_NULL = {"documents": ("stored_name", "filename"), "person_notes": ("content",), "events": ("event_type",),
                "sources": ("title",)}
@@ -60,9 +62,15 @@ class KeptHome:
     ids: dict[str, set[str]]
     profile: str | None = None      # its name
     lost: bool = False              # the profile is gone or cannot be followed: no photo rides along
+    # People the profile sends as a name only. Unlike the rest this is not offered at all.
+    names: set[str] = field(default_factory=set)
 
     def has(self, kind: str, sid: str) -> bool:
         return sid in self.ids.get(kind, ()) or self.lost and kind == "images"
+
+    def only_name(self, kind: str, sid: str, record: dict) -> bool:
+        """Whether the details of this record are those of somebody who goes as a name only."""
+        return kind in ONLY_NAME and bool({sid, record.get("person_a"), record.get("person_b")} & self.names)
 
 
 @dataclass
@@ -251,10 +259,13 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
                         add(PHOTOS_HERE, None, riding, None, None)
                         changes[-1]["here_ids"] = [number["images"][p] for p in riding]
             if SET_FIELD in mine:
-                if own := sorted(p for p in set(mine[SET_FIELD]) - set(theirs[SET_FIELD]) if real(p)):
+                if own := sorted(p for p in set(mine[SET_FIELD]) - set(theirs[SET_FIELD]) - side.kept.names if real(p)):
                     add(PEOPLE_HERE, None, own, None, None)
+            held = ONLY_NAME[kind] if side.kept.only_name(kind, here, mine) else ()
+            changes = [c for c in changes if c["field"] not in held or c["side"] != "mine"]
             for c in changes:
-                c["can_send"] = c["field"] in (PEOPLE_HERE, PHOTOS_HERE) or c["field"] not in ADDED and c["mine"] is not None
+                c["can_send"] = c["field"] in (PEOPLE_HERE, PHOTOS_HERE) or (
+                    c["field"] not in ADDED and c["mine"] is not None and c["field"] not in held)
                 full = side.raw[kind][here].get(c["field"])
                 if c["field"] in pull_compare._TEXTS and full != c["mine"]:
                     # Theirs would take the name of somebody private out of the text, so it is asked.
@@ -280,7 +291,7 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
             if person in (r["person_a"], r["person_b"]) and all(real(p) for p in (r["person_a"], r["person_b"])):
                 out.append({"kind": "relations", "label": "", "type": r["type"], "people": [r["person_a"], r["person_b"]]})
         return out + [{"kind": "person_notes", "label": r["title"] or (r["content"] or "")[:80], "type": None, "people": []}
-                      for sid, r in local["person_notes"].items() if r["person"] == person and not side.kept.has("person_notes", sid)]
+                      for sid, r in local["person_notes"].items() if r["person"] == person and not side.kept.has("person_notes", sid) and person not in side.kept.names]
 
     def whole(kind: str, sid: str) -> list[Any]:
         said = [v for f, v in local[kind][sid].items() if f in pull_compare.FIELDS[kind]]
@@ -306,7 +317,8 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
                 row |= {"changed_here": any(was.get(f) != now.get(f) for f in pull_compare.FIELDS[kind])}
         for sid, record in local[kind].items():
             if sid in here_of[kind] or sid in copies or record.get("is_placeholder") or kind == "relations" and not (
-                    on_both(record["person_a"]) and on_both(record["person_b"])) or kind == "person_notes" and not on_both(record["person"]):
+                    on_both(record["person_a"]) and on_both(record["person_b"])) or kind == "person_notes" and (
+                    not on_both(record["person"]) or record["person"] in side.kept.names):
                 continue
             found[kind].append({"id": sid, "local_id": sid, "status": "only_here", "changes": []})
         for row in found[kind]:
@@ -316,6 +328,8 @@ def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, in
                         "names_private": any(_names(side, v) for v in whole(kind, here))}
                 if row["status"] == "only_here" and here in side.kept.ids.get(kind, ()):
                     row["kept_home"] = True
+                if row["status"] == "only_here" and kind == "persons" and here in side.kept.names:
+                    row["name_only"] = True
                 if kind == "persons":
                     row["along"] = along(here)
                 if own := photos_of.get((kind, here)):
@@ -348,7 +362,36 @@ class Parcel:
         self.sent = 0
         self.whole_documents: set[int] = set()      # the others go without their file on purpose
 
+    def _leave_names(self, tables: dict[str, list[dict]]) -> None:
+        """Of somebody who goes as a name only nothing else is in the tables, whatever was chosen, as
+        `_redact_persons` leaves them in a publication."""
+        only = {p["id"] for p in tables["persons"] if p["stable_id"] in self.kept.names}
+        if not only:
+            return
+
+        def empty(row: dict, columns: tuple[str, ...]) -> None:
+            row |= dict.fromkeys(set(columns) & row.keys())
+        for p in tables["persons"]:
+            if p["id"] in only:
+                empty(p, ONLY_NAME["persons"])
+        touched = [r for r in tables["relations"] if {r["person_a_id"], r["person_b_id"]} & only]
+        for r in touched:
+            empty(r, ONLY_NAME["relations"])
+        relations = {r["id"] for r in touched}
+        tables["citations"] = [c for c in tables["citations"] if c["relation_id"] not in relations]
+        # Whatever belongs to them, or says that they were there: their notes, places in events, faces.
+        for table, references in fmt.REFERENCES.items():
+            if table in ("persons", "relations"):
+                continue
+            for column in (c for c, target, _ in references if target == "persons"):
+                if table == "documents":
+                    for r in tables[table]:
+                        r[column] = None if r[column] in only else r[column]
+                else:
+                    tables[table] = [r for r in tables[table] if r[column] not in only]
+
     def __call__(self, tables: dict[str, list[dict]]) -> None:
+        self._leave_names(tables)
         rows = {k: {r["id"]: r for r in tables[k]} for k in KINDS}
         real = {n for n, r in rows["persons"].items() if not r["is_placeholder"]}
 

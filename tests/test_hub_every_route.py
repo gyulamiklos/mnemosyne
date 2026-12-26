@@ -108,9 +108,11 @@ class Stated(unittest.TestCase):
 class Called(WithAccounts, LiveCase):
     @classmethod
     def setUpClass(cls):
-        """The branch is published as well, as after a first sending."""
+        """The other branch is published. Of this one there is nothing to read but the tree."""
         super().setUpClass()
-        hub_package.send(cls.built.path, f"http://127.0.0.1:{cls.hub.port}", cls.key)
+        built = hub_package.build(cls.project / "photo_organizer.db", cls.root / "other.zip", cls.other_branch, "Pine branch",
+                                  cls.root / "cache")
+        hub_package.send(built.path, f"http://127.0.0.1:{cls.hub.port}", cls.other_key)
 
     def call(self, method, path, credential, body=b"{}") -> tuple[int, bytes]:
         headers = {"X_Forwarded_For": self.elsewhere()}
@@ -148,11 +150,11 @@ class Called(WithAccounts, LiveCase):
         def callers() -> dict[str, dict]:
             return {ADMIN: {"cookie": self.sign_in(*ADA)["account"]},
                     EDITOR: {"cookie": self.sign_in("Edda Editor", "nine quiet harbours")["account"]},
-                    VIEWER: {"cookie": self.enter(self.member())}, NEWCOMER: {"cookie": self.newcomer(family, f"Nina {next(count)}")},
+                    VIEWER: {"cookie": self.enter(self.member(key=self.other_key), self.enter(self.member()))}, NEWCOMER: {"cookie": self.newcomer(family, f"Nina {next(count)}")},
                     GUEST: {"cookie": self.enter(self.event())}, PUBLISHER: {"key": self.key}, APP: {"key": key},
                     CODE: {"key": code}, "nobody": {}}
         now = callers()
-        for method, template, path in self.routes(branch_id=self.branch):
+        for method, template, path in self.routes(branch_id=self.other_branch):
             may = stated(method, template)
             for who, credential in now.items():
                 status, answer = self.call(method, path, credential)

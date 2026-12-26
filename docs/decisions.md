@@ -2,6 +2,15 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · What is deleted from the hub's tree is gone, and the living follow the profile everywhere
+- **Decision (the user):** the first package is not kept beside the hub's tree, and the link of its branch gives the tree as it is now. The comparison with the hub does not offer what the share profile holds back of the living. With the living set to *Everything* all of it goes up, as before.
+- **Why:** a deletion that leaves a readable copy is none; and a page that offers what the profile keeps back undoes the choice with one click.
+- **Mine:**
+  1. **A publisher key can no longer publish into the branch of the hub's own tree.** Nobody could read such a package, so it is refused with a word on what to use instead. Other branches work as before.
+  2. **If the profile of the last sending was deleted, name only is assumed** for people who may be alive.
+  3. **A name itself is not held back**, a nickname neither.
+- **Undo:** `is_live_branch` and `package_of_live` in `hub/app.py`; `KeptHome.names` and `Parcel._leave_names` in `backend/hub_home.py`.
+
 ## 2026-12-26 · The name of a document category stays with its documents (unattended decision, awaiting the user's approval)
 - **Decision:** an archive no longer holds a category the user made when all documents of it stay at home. A category of the app itself stays, under the app's own name. One that no document uses travels as before.
 - **Why:** the name of a category says what kind of paper there is.
@@ -340,7 +349,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 
 ## 2026-12-24 · The hub at home (unattended decision, awaiting the user's approval)
 - **Decision:** the task settles the script, the switch and the guide; these details are mine:
-  1. **The first publication from the app becomes the hub's tree and a published branch in one upload.** The review says so before. Publishing again does not change the tree, and the app now says that too, until task 30 brings uploads into a draft.
+  1. **The first publication from the app becomes the hub's tree and a published branch in one upload.** Changed on 2026-12-26: it becomes the hub's tree alone, see above.
   2. **`--wifi` listens on this computer and one private address**, not on every network, so a VPN is left out. Plain http on any other address stops the hub.
   3. **The desktop app sends its key over http to 127.0.0.1 only**, as before. So the app has to run on the hub's computer while there is no HTTPS.
   4. **Links always name the network address** while `--wifi` is on, wherever they were made.

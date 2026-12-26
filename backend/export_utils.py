@@ -361,6 +361,10 @@ _REDACTED_COLUMNS = (
 )
 
 
+# Of a relation, when one of the two is redacted: it is about them as much as about the other one.
+_REDACTED_MARRIAGE = ("marriage_year", "marriage_date", "marriage_place", "divorce_year", "divorce_date", "divorce_place")
+
+
 def _id_list(conn: sqlite3.Connection, where_clause: str) -> str:
     """Resolve a persons `where_clause` to a literal id list, or "" if empty.
 
@@ -498,11 +502,9 @@ def _redact_persons(conn: sqlite3.Connection, where_clause: str) -> int:
         "UPDATE persons SET " + ", ".join(f"{c} = NULL" for c in _REDACTED_COLUMNS)
         + f" WHERE id IN ({id_list})"
     )
-    # When and where they married is about them as much as about the other one.
     touching = f"person_a_id IN ({id_list}) OR person_b_id IN ({id_list})"
     _delete_relation_citations(conn, touching)
-    marriage = [c for c in _columns(conn, "relations")
-                if c in ("marriage_year", "marriage_date", "marriage_place", "divorce_year", "divorce_date", "divorce_place")]
+    marriage = [c for c in _columns(conn, "relations") if c in _REDACTED_MARRIAGE]
     conn.execute("UPDATE relations SET " + ", ".join(f"{c} = NULL" for c in marriage) + f" WHERE {touching}")
     return id_list.count(",") + 1
 

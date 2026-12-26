@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Annotated, Callable, Iterator, Literal, TypeVar
+from typing import Annotated, Callable, ContextManager, Iterator, Literal, TypeVar
 from urllib.parse import unquote
 
 import segno
@@ -371,9 +371,10 @@ def not_found() -> HTTPException:
 
 
 def open_branch(branch_id: str, grants: Member, request: Request, conn: Db) -> Iterator[Tree]:
-    """The published tree of a branch the member was invited to."""
+    """The published tree of a branch the member was invited to. The branch of the hub's own tree
+    has none: what was deleted from the tree could still be read in a package."""
     current = None
-    if any(g.branch_id == branch_id for g in grants):
+    if any(g.branch_id == branch_id for g in grants) and not is_live_branch(conn, branch_id):
         current = packages.versions(conn, branch_id)["current"]
     if current is None:
         raise not_found()
@@ -1841,24 +1842,33 @@ async def contribute_recording(request: Request, sender: LiveSender, tree: TreeA
 
 # --- another app takes the branch over --------------------------------------------------
 
-def published(current: Download, conn: Db) -> sqlite3.Row:
-    return found(packages.versions(conn, current.branch_id)["current"])
-
-
-Published = Annotated[sqlite3.Row, Depends(published)]
+def published(conn: sqlite3.Connection, branch_id: str) -> sqlite3.Row:
+    return found(packages.versions(conn, branch_id)["current"])
 
 
 @download.get("/branch")
-def download_info(current: Download, version: Published, request: Request):
-    folder = packages.package_folder(request.app.state.settings.data_dir, current.branch_id, version["id"])
+def download_info(current: Download, request: Request, conn: Db):
+    """For the hub's own tree `bytes` is a little more than the package will have: it is made when
+    it is asked for, and the app takes nothing larger than what was said here."""
+    data_dir = request.app.state.settings.data_dir
+    if is_live_branch(conn, current.branch_id):
+        row = live.current(conn)
+        return {"id": current.branch_id, "title": row["title"], "bytes": live.size_of(data_dir, row["tree_id"]) * 5 // 4}
+    version = published(conn, current.branch_id)
+    folder = packages.package_folder(data_dir, current.branch_id, version["id"])
     return {"id": current.branch_id, "title": version["title"], "digest": version["digest"],
             "published_at": version["published_at"], "bytes": packages.size_of(folder)}
 
 
 @download.get("/package")
-def download_package(current: Download, version: Published, request: Request):
-    """The ZIP the publisher sent, put together again from the checked files."""
-    folder = packages.package_folder(request.app.state.settings.data_dir, current.branch_id, version["id"])
+def download_package(current: Download, request: Request, conn: Db):
+    """The hub's own tree as it is now, or the ZIP the publisher sent, put together again from the
+    checked files."""
+    settings: Settings = request.app.state.settings
+    if is_live_branch(conn, current.branch_id):
+        return package_of_live(settings, conn, live.changing)
+    version = published(conn, current.branch_id)
+    folder = packages.package_folder(settings.data_dir, current.branch_id, version["id"])
     return StreamingResponse(packages.archive(folder, version), media_type="application/zip")
 
 
@@ -1924,16 +1934,14 @@ async def receive_upload(request: Request, account: AppAccount, conn: Db, first:
                               most=settings.member_quota_bytes)
 
 
-@desktop_app.get("/package")
-def send_live(request: Request, tree: AppAccess):
-    """The whole of live, as everybody who signs in sees it."""
-    settings: Settings = request.app.state.settings
+def package_of_live(settings: Settings, conn: sqlite3.Connection, alone: ContextManager) -> FileResponse:
+    """The whole of live, made now. Nobody may change it meanwhile, which is what `alone` is for."""
     folder = packages.incoming_folder(settings.data_dir)
     try:
-        with tree.alone():
-            row = live.current(tree.conn)
+        with alone:
+            row = live.current(conn)
             packages.need_space(settings.data_dir, sum(p.stat().st_size for p in live.files_folder(settings.data_dir).iterdir()))
-            archive = outgoing.write(live.HubProject(settings.data_dir, tree.live_id), row["branch_id"], row["title"], folder)
+            archive = outgoing.write(live.HubProject(settings.data_dir, row["tree_id"]), row["branch_id"], row["title"], folder)
     except packages.NoSpace:
         shutil.rmtree(folder, ignore_errors=True)
         raise HTTPException(507, "Not enough space on the hub")
@@ -1941,6 +1949,12 @@ def send_live(request: Request, tree: AppAccess):
         shutil.rmtree(folder, ignore_errors=True)
         raise
     return FileResponse(archive, media_type="application/zip", background=BackgroundTask(shutil.rmtree, folder, True))
+
+
+@desktop_app.get("/package")
+def send_live(request: Request, tree: AppAccess):
+    """The whole of live, as everybody who signs in sees it."""
+    return package_of_live(request.app.state.settings, tree.conn, tree.alone())
 
 
 # --- publisher -------------------------------------------------------------------------
@@ -2054,10 +2068,11 @@ def show_package(current: Publisher, conn: Db):
 
 
 def filling(conn: sqlite3.Connection, settings: Settings, branch_id: str, start: str | None) -> Callable[[Path, dict], dict]:
-    """For `take_package`: the tree of an empty hub, and the published branch it comes from."""
+    """For `take_package`: the tree of an empty hub. The package is not kept, nor what was published
+    in the branch before: whoever deletes something from the tree would leave it there."""
     def fill(unpacked: Path, manifest: dict) -> dict:
         live.fill(conn, settings.data_dir, branch_id, unpacked, manifest, start)
-        packages.install(conn, settings.data_dir, branch_id, unpacked, manifest)
+        packages.forget(conn, settings.data_dir, branch_id)
         return package_state(conn, branch_id)
     return fill
 
@@ -2065,8 +2080,11 @@ def filling(conn: sqlite3.Connection, settings: Settings, branch_id: str, start:
 @publisher.put("/package")
 async def receive_package(request: Request, current: Publisher, conn: Db, first: bool = False, start: Start = None):
     """The body is the ZIP itself. Nothing changes for members unless all of it is good. `first`
-    makes it the hub's own tree as well, opening on `start`, and is refused when there is one."""
+    makes it the hub's own tree instead, opening on `start`, and is refused when there is one. So is
+    anything more for the branch of that tree: changes go there as an upload."""
     settings: Settings = request.app.state.settings
+    if is_live_branch(conn, current.branch_id):
+        raise HTTPException(409, "The hub keeps this tree itself now. Changes go up with a connection code of your own, from the hub's Sync page")
     if first and live.current(conn):
         raise live.NotEmpty
 
@@ -2085,6 +2103,7 @@ async def fill_live_tree(request: Request, current: Publisher, conn: Db, start: 
 
     def fill(unpacked: Path, manifest: dict) -> dict:
         live.fill(conn, settings.data_dir, current.branch_id, unpacked, manifest, start)
+        packages.forget(conn, settings.data_dir, current.branch_id)
         return {"title": manifest["title"], "counts": manifest["counts"]}
 
     if live.current(conn):
@@ -2138,15 +2157,16 @@ def submission_dict(row: sqlite3.Row) -> dict:
             "file": {**files[0], "on_hub": row["waiting_bytes"] > 0} if files else None}
 
 
-def is_reviewed_here(conn: sqlite3.Connection, branch_id: str) -> bool:
-    """What is sent to the hub's own tree is decided in its review and nowhere else: the app would
-    take the file away with it, and what it accepts would not come into the tree."""
+def is_live_branch(conn: sqlite3.Connection, branch_id: str) -> bool:
+    """Whether the hub's own tree came from it. What is sent to that tree is decided in its review and
+    nowhere else: the app would take the file away with it, and what it accepts would not come into
+    the tree. And no package of it is read or kept, because what was deleted would still be in it."""
     row = live.current(conn)
     return row is not None and row["branch_id"] == branch_id
 
 
 def own_submission(submission_id: str, current: Publisher, conn: Db) -> sqlite3.Row:
-    if is_reviewed_here(conn, current.branch_id):
+    if is_live_branch(conn, current.branch_id):
         raise not_found()
     return found(submissions.find(conn, current.branch_id, submission_id))
 
@@ -2167,7 +2187,7 @@ class Decision(BaseModel):
 def list_submissions(current: Publisher, conn: Db, status: Status = "new", offset: Offset = 0,
                      limit: Limit = 200):
     """Oldest first."""
-    if is_reviewed_here(conn, current.branch_id):
+    if is_live_branch(conn, current.branch_id):
         return {"total": 0, "items": [], "reviewed_here": True}
     chosen = "FROM submissions WHERE branch_id = ? AND status = ?"
     args = (current.branch_id, status)

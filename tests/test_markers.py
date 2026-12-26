@@ -557,13 +557,13 @@ class MarkedHub(WithAccounts, HubCase):
         self.assertEqual((state["id"], state["error"]), (started["job"], None))
         return state["result"]
 
-    def send(self) -> dict:
-        """As the user does: look at it, then send exactly that."""
+    def send(self, first: bool | None = None) -> dict:
+        """As the user does: look at it, then send exactly that. `first` False: only into a published branch."""
         rules = next(p for p in self.call("/api/share-profiles") if p["id"] == self.profile)
         seen = self.job("/api/hub/publish/status", self.call("/api/hub/review", {
             "rules": rules["rules"], "options": rules["options"], "profile_id": self.profile}))["hub"]
         return self.job("/api/hub/publish/status", self.call("/api/hub/publish", {
-            "profile_id": self.profile, "digest": seen["digest"], "first": seen["first"]}))
+            "profile_id": self.profile, "digest": seen["digest"], "first": seen["first"] if first is None else first}))
 
     def here(self, sql: str, *args) -> list[tuple]:
         with closing(sqlite3.connect(self.marked.db, timeout=20)) as db, db:
@@ -651,9 +651,10 @@ class FirstTree(MarkedHub):
 
 
 class LaterPackages(MarkedHub):
+    """Of a published branch. The hub's own tree keeps no package, see `test_hub_deleted.py`."""
     def test_what_became_private_or_was_deleted(self):
         self.call("/api/hub/settings", {"url": self.address, "key": self.key}, "PUT")
-        self.send()
+        self.send(first=False)
         gone = set().union(*(self.words.of(PUBLIC, table=t) for t in ("events", "person_notes", "images"))) - self.not_for_the_hub()
         gone = {w for w in gone if not self.words.about[w][2].startswith("link in")}
         self.assertLessEqual(gone, self.on_the_hub())
@@ -661,7 +662,7 @@ class LaterPackages(MarkedHub):
         self.here("UPDATE images SET is_private = 1 WHERE id = 1")
         self.call("/api/notes/1", method="DELETE")
         Between.said.clear()
-        self.send()
+        self.send(first=False)
         self.assertEqual(self.words.told(self.said() & (gone | self.not_for_the_hub())), [])
 
         def in_packages():
@@ -669,7 +670,7 @@ class LaterPackages(MarkedHub):
                                  for p in (self.data / "packages").rglob("*") if p.is_file()))
         self.assertTrue(in_packages() & gone, "one version before is kept, to go back to")
         self.call("/api/persons/9", {"birth_place": "Exampleville"}, "PATCH")
-        self.send()
+        self.send(first=False)
         self.assertEqual(self.words.told(in_packages() & gone), [])
         self.assertEqual(self.words.told(self.on_the_hub() & self.not_for_the_hub()), [])
 

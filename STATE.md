@@ -15,12 +15,12 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 - Known and open, both low: names of tree groups are kept in the browser by id for all projects together (`mnemosyne_group_names`); a running app that is busy for more than 2 seconds counts as stopped and a second one starts (`_running_instance_port` in `launcher.py`, read but not tried).
 
 ## Open branches and PRs
-- `feat/app-wishes`: the wishes of `docs/specs/2026-12-26-app-wishes.md` without the quiz: first tree with one code, share profiles, browser choice, photo dates, event and person editors, several occupations and schools. Schema v27. On top of PR #5.
+- `feat/app-wishes`: the wishes of `docs/specs/2026-12-26-app-wishes.md` without the quiz: first tree with one code, share profiles, browser choice, photo dates, event and person editors, several occupations and schools. Schema v27. On top of PR #5. Also the fixes of the review of the hub.
 - `feat/hub-encryption` (PR #5): the encrypted disk of the server, encrypted backups, no restart by itself. The user tests and merges.
 - Kept locally, never to be pushed (they hold working notes): `feat/hub-second-trial`, `unattended/*`. The clones under `~/.cache/mnemosyne-*` and the local `feat/ai-assistant` and `feat/family-hub` can go when the user agrees; `git stash` holds the notes from before the merge, all of them contained in `main`.
 
 ## Blocked / waiting on
-- **The user:** tests and merges the PR of `feat/hub-encryption`; sends the first tree to the hub; a photo sent from an iPhone and from their own phone (before the gathering). What waits for a decision about the server is in `unattended/notes/report.md`.
+- **The user:** tests and merges the PR of `feat/hub-encryption`; sends the first tree to the hub; a photo sent from an iPhone and from their own phone (before the gathering). The medium and low points of the review wait for a decision.
 - **The user decides:**
   - how long the originals of refused and undecided photos stay on the hub; they hold the place the phone wrote into them;
   - whether plain downloads and the PNG of the tree should leave private records out, and whether "Everybody" may leave out photos nobody is linked to;
@@ -31,7 +31,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 
 ## Next step
 0. **The user** tries PR `feat/app-wishes` (it contains PR #5, so one merge brings both and makes one release), merges it, makes a copy of the real project, and updates the app on every computer. The hub is updated before a tree goes up: an older one refuses hand-given photo dates and lists of occupations.
-   - **Before real data goes to the hub:** a review of the whole hub, not only of the last changes: who can see what (sign-in, invitations, roles), uploads and what relatives send, the way of private data from the app to the hub and back, the server's scripts. It reports; the user decides what to fix.
+   - **Before real data goes to the hub:** this PR merged, the app updated everywhere, the hub updated, the living in the share profile set as wanted (a new profile sends their name only).
    - Waiting for the user's approval: the entries of 2026-12-26 in `docs/decisions.md`. The defaults of the share profiles are approved (questions in `docs/specs/2026-12-26-share-profiles.md`).
    - Known gaps: *300 new: 120 go* is not shown; a phone edits only the first occupation on the hub; the browser's Back button on the hub loses an open draft; `PhotoPicker.tsx` has no caller; `scripts/hub_take_home.mjs` stops at an old text and `scripts/hub_desk.mjs` fails now and then; `.claude/rules/` still name the old sharing and event files.
 1. The user updates the app from its own banner. Faults go into small PRs.
@@ -41,12 +41,9 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 5. `mnemosyne.spec` still lists `httpx`/`httpcore`/`distro` as hidden imports, which the build no longer finds. Harmless.
 6. The other tabs of the app follow in the new styles.
 
-## The unattended run
-- `01-access` (2026-12-26): every route of the hub checked against its role, `tests/test_hub_every_route.py`; the findings are in `unattended/notes/01-access.md`.
-- `02-what-comes-in` (2026-12-26): bad files, texts, archives and answers tried against the hub and the app; three findings fixed on this branch, the rest in `unattended/notes/02-what-comes-in.md`. **Update the installed app before more is brought in from others.**
-- `03-private-data` (2026-12-26): a word in every text of every table, searched for in all that leaves, `tests/test_markers.py`; two findings fixed, the rest in `unattended/notes/03-private-data.md`.
-- `04-server` (2026-12-26): the scripts and services of the server read and, where it goes without root, run; one finding fixed, the rest and twelve commands that only read, for the real server, in `unattended/notes/04-server.md`. **Pack the next update of the hub from a branch with `abda933`.**
-- `05-summary` (2026-12-26): the fixes looked at again, two of them completed. **Read `unattended/notes/report.md` before real data goes to the hub.**
+## The review of the hub (2026-12-26)
+- Access, incoming files, private data and the server's scripts were reviewed; what was critical or high is fixed on `feat/app-wishes`, each with a test. **Update every installed app, and the hub, before more is brought in from others or real data goes up.** Pack the hub from a branch with `6fe5c5b`.
+- The report and what is still open are not in this public repository: `~/.cache/mnemosyne-review/unattended/notes/report.md` on the user's computer. Do not delete that clone.
 
 ## Testing a branch locally
 - Build into the scratchpad with `~/.venvs/mnemosyne/bin/python -m PyInstaller mnemosyne.spec --clean --noconfirm --distpath <scratch>/dist --workpath <scratch>/work`, about 2 minutes.
