@@ -751,9 +751,12 @@ def restore_share(profile_id: int, body: ShareRestore, db: Session = Depends(get
     p = db.get(DBShareProfile, profile_id)
     if not p:
         raise HTTPException(404, "Profile not found")
+    rows = _decided_rows(db, p.id)
     for entry in body.before.decisions:
-        db.query(DBShareDecision).filter_by(
-            profile_id=p.id, kind=body.before.kind, stable_id=entry.stable_id).delete()
+        if row := rows.pop((body.before.kind, entry.stable_id), None):
+            db.delete(row)
+    db.flush()          # the old ones are gone before the same records are written again
+    for entry in body.before.decisions:
         if entry.was:
             db.add(DBShareDecision(profile_id=p.id, **{
                 **entry.was.model_dump(), "kind": body.before.kind, "stable_id": entry.stable_id}))
@@ -799,10 +802,12 @@ def share_profile_items(
     offset: int = Query(0, ge=0),
     limit: int = Query(60, ge=1, le=500),
     one: Optional[int] = None,
+    everything: bool = Query(False, alias="all"),
     db: Session = Depends(get_db),
 ):
     """One page of what goes, waits or stays with the saved profile, each with its reason. `one` asks
-    about a single object, whatever its answer is."""
+    about a single object, whatever its answer is. `all` gives no page but the `ids` of everything
+    that matches, and in `said` those of them that were decided one by one."""
     p = db.get(DBShareProfile, profile_id)
     if not p:
         raise HTTPException(404, "Profile not found")
@@ -810,9 +815,13 @@ def share_profile_items(
     resolved = _share_resolve(db, rules, _json_or(p.options_json, {}), p.id)
     found = share_items.find(
         lambda sql: conn.exec_driver_sql(sql).fetchall(), resolved["data"], resolved["decided"], rules.get("stay"),
-        kind, answer=answer, because=because, q=q, offset=offset, limit=limit, one=one)
-    records = {r.id: r for r in _records(db, kind, [i["id"] for i in found["items"]])}
+        kind, answer=answer, because=because, q=q, offset=offset, limit=limit, one=one, numbers=everything)
     said = {d["stable_id"]: d for d in _share_decisions(db, rules, p.id) if d["kind"] == kind}
+    if everything:
+        model = _SHARE_KINDS[kind]
+        decided = {i for i, stable_id in db.query(model.id, model.stable_id) if stable_id in said}
+        return found | {"said": [i for i in found["ids"] if i in decided]}
+    records = {r.id: r for r in _records(db, kind, [i["id"] for i in found["items"]])}
     for item in found["items"]:
         item["set"] = said[sid]["answer"] if (sid := records[item["id"]].stable_id) in said else "rules"
     return found

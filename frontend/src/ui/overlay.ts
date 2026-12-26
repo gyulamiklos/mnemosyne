@@ -2,9 +2,9 @@ import { useEffect, useRef, type RefObject } from 'react'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-/** Everything in `root` that Tab stops at, in order. */
+/** Everything in `root` that Tab stops at, in order. What lies `inert` under something else is not. */
 export function focusable(root: HTMLElement): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(el => el.getClientRects().length > 0)
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(el => el.getClientRects().length > 0 && !el.closest('[inert]'))
 }
 
 /** Gives the focus back to the element that had it, when an overlay closes. */

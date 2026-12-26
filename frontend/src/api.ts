@@ -346,6 +346,10 @@ export const api = {
     items: (id: number, query: { kind: ShareKind; answer?: ShareAnswer; because?: string; q?: string; limit?: number; one?: number }) =>
       fetchJson<{ answers: Record<ShareAnswer, number>; items: ShareItem[] }>(`${BASE}/share-profiles/${id}/items?${new URLSearchParams(
         Object.entries(query).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
+    /** The ids of all that match, not only of a page, and which of them were decided one by one. */
+    itemIds: (id: number, query: { kind: ShareKind; answer: ShareAnswer; because?: string; q?: string }) =>
+      fetchJson<{ ids: number[]; said: number[] }>(`${BASE}/share-profiles/${id}/items?${new URLSearchParams(
+        Object.entries({ ...query, all: 'true' }).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
     stayChoices: () => fetchJson<ShareStayChoices>(`${BASE}/share-profiles/stay-choices`),
     /** Every item an archive of these rules would hold. Builds it, so it takes a moment. */
     contents: (rules: ShareRules, options: ShareOptions, profileId?: number) =>

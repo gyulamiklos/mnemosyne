@@ -2,6 +2,12 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-26 · What is ticked in a share profile survives a search (unattended decision, awaiting the user's approval)
+- **Decision:** ticks stay when the search changes, and the bar says how many of them are not among the matches. Another kind, another pile (*Goes*, *Waits*, *Stays*) or another reason clears them, as before.
+- **Why:** somebody who gathers photos searches several times, and losing the first ones is the loss they would notice. In another pile the same button would mean something else.
+- **Mine:** *Select all* under a search adds the matches and takes away only the matches; *Cancel* in the bar clears everything.
+- **To undo:** `show` in `ShareProfile.tsx`, and an effect on the search in `ShareItems.tsx` that calls `ticks.clear`.
+
 ## 2026-12-26 · What is deleted from the hub's tree is gone, and the living follow the profile everywhere
 - **Decision (the user):** the first package is not kept beside the hub's tree, and the link of its branch gives the tree as it is now. The comparison with the hub does not offer what the share profile holds back of the living. With the living set to *Everything* all of it goes up, as before.
 - **Why:** a deletion that leaves a readable copy is none; and a page that offers what the profile keeps back undoes the choice with one click.
