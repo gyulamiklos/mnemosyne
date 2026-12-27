@@ -410,6 +410,7 @@ a.note-page-ref:hover { text-decoration: underline; }
 .note-preview a:not(.note-ref):not(.note-person-ref) {
   color: var(--color-link);
   text-decoration: underline;
+  overflow-wrap: break-word;
 }
 
 /* Reading rhythm — a blank line the writer typed has to read as a blank line.

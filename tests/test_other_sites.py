@@ -82,6 +82,14 @@ class OtherSites(AppCase):
                 self.call(f"/api/documents/{json.loads(made)['id']}", method="DELETE", raw=True)
         self.assertEqual(self.ask("GET", "/", Sec_Fetch_Site="cross-site")[0], self.ask("GET", "/")[0], "a link to the app")
 
+    def test_no_other_site_shows_the_app_in_a_frame(self):
+        """On every answer; the app itself still frames its documents."""
+        for path in ("/", "/family", "/favicon.png", "/api/persons", "/api/documents", "/api/nowhere"):
+            with self.subTest(path):
+                self.assertIn("frame-ancestors 'self'", self.ask("GET", path)[1]["Content-Security-Policy"] or "")
+        refused = self.ask("GET", "/", Host="elsewhere.example")
+        self.assertEqual((refused[0], refused[1]["Content-Security-Policy"]), (403, "frame-ancestors 'self'"))
+
 
 class FilesOfOthers(AppCase):
     def test_a_document_cannot_act_as_the_app(self):

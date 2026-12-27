@@ -1,6 +1,6 @@
 // A script in every text somebody can type (hub_sample.py --hostile), and every page of the hub that
 // shows one, as each role, on a phone and on a computer. Nothing may run, and nothing of it may be
-// more than letters: the Content-Security-Policy would stop a script as well, but it is the second lock.
+// more than letters, nor bring a button or a picture from another site: the Content-Security-Policy would stop a script as well, but it is the second lock.
 //
 //   cd frontend && npm run build:hub && cd .. && node scripts/hub_attack.mjs [--out <folder> for pictures]
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -17,10 +17,13 @@ async function look(h, page) {
   await h.page.idle(150)
   const found = await h.run(`(() => {
     const all = [...document.querySelectorAll('*')], acts = all.flatMap(e => [...e.attributes].filter(a => /^on/i.test(a.name) || /^\\s*(javascript|data:text)/i.test(a.value) && /^(href|src|action|xlink:href)$/i.test(a.name)).map(a => e.tagName + ' ' + a.name))
-    return { ran: !!window.ranHere, acts, scripts: [...document.scripts].filter(s => !s.src).length, shown: document.body.innerText.includes('onerror=') || [...document.querySelectorAll('input, textarea')].some(i => i.value.includes('onerror=')) }
+    const foreign = [...document.querySelectorAll('.foreign, [style="top:0"], img[src*="elsewhere.example"]')].map(e => e.tagName)
+    return { ran: !!window.ranHere, acts, foreign, scripts: [...document.scripts].filter(s => !s.src).length, shown: document.body.innerText.includes('onerror=') || [...document.querySelectorAll('input, textarea')].some(i => i.value.includes('onerror=')) }
   })()`)
   if (found.ran) fail(h.where, `${page}: a script has run`)
   if (found.acts.length) fail(h.where, `${page}: ${[...new Set(found.acts)].join(', ')}`)
+  if (found.foreign.length) fail(h.where, `${page}: a text brought ${[...new Set(found.foreign)].join(', ')}`)
+  if ([...h.page.asked].some(a => a.includes('elsewhere.example'))) fail(h.where, `${page}: another site was asked`)
   if (found.scripts) fail(h.where, `${page}: a script stands in the page`)
   if (found.shown) (seen[h.where] ??= []).push(page)
   if (out) writeFileSync(join(out, `${h.where.replaceAll(' ', '-')}-${page.replace(/\W+/g, '-')}.png`), await h.page.shot())

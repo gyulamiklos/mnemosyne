@@ -46,7 +46,8 @@ export default function ImagesTab({
   /** The name of the page, where it is called something else. */
   title?: string
   navFilter?: { personIds: number[]; status?: 'missing'; key: number } | null
-  openImageTarget?: { imageId: number; personIds: number[]; key: number } | null
+  /** `select`: tick it where it stands and do not open it. */
+  openImageTarget?: { imageId: number; personIds: number[]; select?: boolean; key: number } | null
   onImageTargetConsumed?: () => void
   onNavToCluster?: (clusterId: number) => void
   onNavToEvent?: (eventId: number) => void
@@ -402,7 +403,10 @@ export default function ImagesTab({
     if (pendingOpenImageId === null || isFetching || !pageItems.length) return
     const idx = pageItems.findIndex(img => img.id === pendingOpenImageId)
     if (idx >= 0) {
-      setPreviewIdx(idx)
+      if (openImageTarget?.select) {
+        setSelected(new Set([pendingOpenImageId]))
+        requestAnimationFrame(() => document.querySelector(`[data-photo="${idx}"]`)?.scrollIntoView({ block: 'center' }))
+      } else setPreviewIdx(idx)
       setPendingOpenImageId(null)
       return
     }

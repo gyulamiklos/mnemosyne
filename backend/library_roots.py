@@ -15,6 +15,10 @@ code that reads it keeps working. Only this module writes it for existing rows
 (`refresh_paths`). A root that is not reachable keeps its images' cached paths
 and is skipped by the missing-files check (see maintenance.py).
 
+A folder that came with an archive (`from_archive`) is only a name until the user
+chooses it with Locate: `last_known_path` was written by whoever made the archive.
+After that it gives pictures from inside it and nothing else (`file_of_archive`).
+
 Everything above the "Database" line is pure: no backend imports, so it can be
 run from a script against a copy without booting the app.
 """
@@ -27,6 +31,10 @@ from pathlib import Path
 
 PROJECT_KIND = "project"
 EXTERNAL_KIND = "external"
+
+# What an archive may name as a photo and as a page of a scan, on every system.
+PICTURES = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".webp", ".heic", ".heif"}
+SCANS = PICTURES | {".pdf"}
 
 _SEP = re.compile(r"[\\/]+")
 _DRIVE = re.compile(r"^[A-Za-z]:")
@@ -201,23 +209,16 @@ def plan_roots(images: list[tuple[int, str]], project_id: str,
 # ── Locations on this machine (pure) ──────────────────────────────────────────
 
 def location(kind: str, stable_id: str, last_known_path: str | None,
-             project_dir: Path, roots_cfg: dict) -> str | None:
+             project_dir: Path, roots_cfg: dict, from_archive: bool = False) -> str | None:
     if kind == PROJECT_KIND:
         return str(project_dir)
-    return roots_cfg.get(stable_id) or last_known_path
+    return roots_cfg.get(stable_id) or (None if from_archive else last_known_path)
 
 
 def original_path(last_known_path: str, rel_path: str) -> str:
     """A root's old folder plus a relative path, in that folder's own style."""
     head, parts = split_path(last_known_path)
     return join_path(head, parts + [p for p in rel_path.split("/") if p])
-
-
-def same_file(a: str, b: str) -> bool:
-    try:
-        return Path(a).resolve() == Path(b).resolve()
-    except OSError:
-        return False
 
 
 def is_reachable(loc: str | None) -> bool:
@@ -234,6 +235,23 @@ def relative_to(path: str, loc: str) -> str | None:
         return Path(path).resolve().relative_to(Path(loc).resolve()).as_posix()
     except (ValueError, OSError):
         return None
+
+
+def file_of_archive(loc: str, rel_path: str, kinds: set[str] = PICTURES) -> str | None:
+    """The file an archive calls `rel_path` in folder `loc`, or None if that leads
+    out of the folder (a link too) or is not of these kinds. It need not exist."""
+    path = resolve(loc, rel_path)
+    inside = relative_to(path, loc)
+    if inside is None or ".." in split_path(rel_path)[1]:
+        return None
+    return path if {Path(path).suffix.lower(), Path(inside).suffix.lower()} <= kinds else None
+
+
+def waiting_path(project_dir: Path, image_id: int, rel_path: str) -> str:
+    """Where `images.path` points while a photo's folder is not chosen: into the
+    project, where there is nothing, under the name and folders it is known by."""
+    parts = [p for p in split_path(rel_path.replace("\0", ""))[1] if p != ".."]
+    return str(project_dir.joinpath("waiting", str(image_id), *parts))
 
 
 # ── Database ──────────────────────────────────────────────────────────────────
@@ -271,15 +289,17 @@ def assign_unrooted(conn, project_id: str, project_dir: Path | None = None,
     it only looks at `root_id IS NULL`, so it runs on every activation and also
     catches rows an import or an older code path inserted without a root.
     With `project_dir` and `roots_cfg`, a path under a root's location *here*
-    joins that root, not only one under its `last_known_path`."""
+    joins that root, not only one under its `last_known_path`. The latter says
+    nothing about a folder that came with an archive."""
     rows = _exec(conn, "SELECT id, path FROM images WHERE root_id IS NULL").fetchall()
     if not rows:
         return 0
     known = []
-    for rid, sid, kind, lkp in _exec(conn, "SELECT id, stable_id, kind, last_known_path FROM library_roots").fetchall():
-        paths = [lkp]
+    for rid, sid, kind, lkp, foreign in _exec(
+            conn, "SELECT id, stable_id, kind, last_known_path, from_archive FROM library_roots").fetchall():
+        paths = [None if foreign else lkp]
         if project_dir is not None and kind == EXTERNAL_KIND:
-            paths.append(location(kind, sid, lkp, project_dir, roots_cfg or {}))
+            paths.append(location(kind, sid, lkp, project_dir, roots_cfg or {}, foreign))
         known.append((rid, kind, paths))
     new_roots, assign = plan_roots([(r[0], r[1]) for r in rows], project_id, known)
     ids = {}
@@ -296,12 +316,14 @@ def assign_unrooted(conn, project_id: str, project_dir: Path | None = None,
 
 def roots_with_locations(conn, project_dir: Path, roots_cfg: dict) -> list[dict]:
     rows = _exec(conn,
-        "SELECT id, stable_id, name, kind, last_known_path FROM library_roots ORDER BY kind DESC, name").fetchall()
+        "SELECT id, stable_id, name, kind, last_known_path, from_archive "
+        "FROM library_roots ORDER BY kind DESC, name").fetchall()
     out = []
-    for rid, sid, name, kind, lkp in rows:
-        loc = location(kind, sid, lkp, project_dir, roots_cfg)
+    for rid, sid, name, kind, lkp, foreign in rows:
+        loc = location(kind, sid, lkp, project_dir, roots_cfg, foreign)
         out.append({"id": rid, "stable_id": sid, "name": name, "kind": kind,
-                    "last_known_path": lkp, "location": loc, "reachable": is_reachable(loc)})
+                    "last_known_path": lkp, "location": loc, "reachable": is_reachable(loc),
+                    "from_archive": bool(foreign)})
     return out
 
 
@@ -309,7 +331,7 @@ def refresh_paths(conn, project_dir: Path, roots_cfg: dict) -> int:
     """Rewrite `images.path` from root location + `rel_path` for every image of a
     reachable root. Returns how many rows changed. A path another image already
     holds is left alone (the column is unique), which only happens when two roots
-    point at the same folder."""
+    point at the same folder. So is one `file_of_archive` refuses."""
     taken = {p: i for i, p in _exec(conn, "SELECT id, path FROM images").fetchall()}
     changed = 0
     for root in roots_with_locations(conn, project_dir, roots_cfg):
@@ -321,6 +343,8 @@ def refresh_paths(conn, project_dir: Path, roots_cfg: dict) -> int:
         for img_id, old, rel in rows:
             new = resolve(root["location"], rel)
             if new == old or taken.get(new, img_id) != img_id:
+                continue
+            if root["from_archive"] and not file_of_archive(root["location"], rel):
                 continue
             _exec(conn, "UPDATE images SET path = :p WHERE id = :i", {"p": new, "i": img_id})
             taken.pop(old, None)
@@ -370,17 +394,20 @@ def local_roots_index(projects_dir: Path, exclude_id: str, cfg: dict) -> list[di
         try:
             conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
             try:
+                # Not opened since the column came, so nothing in it is marked.
+                marked = any(c[1] == "from_archive" for c in conn.execute("PRAGMA table_info(library_roots)"))
                 rows = conn.execute(
-                    "SELECT stable_id, kind, last_known_path FROM library_roots WHERE kind = ?",
+                    f"SELECT stable_id, kind, last_known_path, {'from_archive' if marked else '0'} "
+                    "FROM library_roots WHERE kind = ?",
                     (EXTERNAL_KIND,)).fetchall()
             finally:
                 conn.close()
         except Exception:
             continue
         rcfg = roots_config(cfg, proj_dir.name)
-        for sid, kind, lkp in rows:
+        for sid, kind, lkp, foreign in rows:
             out.append({"stable_id": sid, "last_known_path": lkp,
-                        "location": location(kind, sid, lkp, proj_dir, rcfg)})
+                        "location": location(kind, sid, lkp, proj_dir, rcfg, foreign)})
     return out
 
 
@@ -426,29 +453,23 @@ def guess_root_location(stable_id: str | None, last_known_path: str | None,
 
 
 def find_local_copy(content_hash: str | None, root_location: str | None, rel_path: str | None,
-                    source_path: str | None, local_roots: list[dict], sha256) -> tuple[str, bool] | None:
-    """A file on this machine with exactly this content, or None.
-    Returns `(path, via_root)`; `via_root` is True when it was found under
-    `root_location`, i.e. the incoming image can keep its root.
+                    source_path: str | None, local_roots: list[dict], sha256) -> str | None:
+    """A picture on this machine with exactly this content, or None.
     Without a content hash nothing is ever accepted."""
     if not content_hash:
         return None
-    candidates: list[tuple[str, bool]] = []
+    candidates: list[str] = []
     if root_location and rel_path:
-        candidates.append((resolve(root_location, rel_path), True))
+        candidates.append(resolve(root_location, rel_path))
     if source_path:
         moved = _translate(source_path, local_roots)
         if moved:
-            candidates.append((moved, False))
-        candidates.append((source_path, False))
-    seen = set()
-    for path, via_root in candidates:
-        if path in seen:
-            continue
-        seen.add(path)
+            candidates.append(moved)
+        candidates.append(source_path)
+    for path in dict.fromkeys(candidates):
         p = Path(path)
-        if p.is_file() and sha256(p) == content_hash:
-            return path, via_root
+        if p.suffix.lower() in PICTURES and p.is_file() and sha256(p) == content_hash:
+            return path
     return None
 
 

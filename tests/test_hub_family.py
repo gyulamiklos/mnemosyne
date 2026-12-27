@@ -22,7 +22,7 @@ from test_hub_accounts import ADA, EDDA, WRONG, WithAccounts, cookies
 from test_hub_drafts import FAIR, UNNAMED, picture
 from test_hub_live import CLARA, LETTER, OTTO, LiveCase
 from test_hub_review import ReviewCase
-from hub import access, database, family, live, roles, sight
+from hub import access, accounts, database, family, live, roles, sight
 from hub.app import MAX_ACCOUNT_FAILURES
 
 SIGHTS = (sight.TREE, sight.PHOTOS, sight.EVERYTHING)
@@ -559,6 +559,78 @@ class TheAdministrator(FamilyCase):
         self.assertIn("Willa Waiting", names())
 
 
+class HandedOut(FamilyCase):
+    """What an administrator has made to let others in ends with their role. Whoever is in stays."""
+
+    def administrator(self, name, password="twelve blue kettles") -> tuple[str, str]:
+        account_id, cookie = self.editor(name, password)
+        self.role(account_id, "administrator")
+        return account_id, cookie
+
+    def role(self, account_id, role):
+        self.assertEqual(self.as_ada(f"/api/admin/members/{account_id}/role", {"role": role}, "PUT").status, 204)
+
+    def hand_out(self, cookie, name) -> tuple[dict, dict, dict]:
+        def invite(role):
+            answer = self.hub("/api/admin/invitations", {"name": f"{name} {role}", "role": role}, cookie=cookie)
+            self.assertEqual(answer.status, 201, answer.text)
+            return answer.json()
+        return invite("editor"), self.code(cookie), invite("viewer")
+
+    def works(self, handed, name) -> list[int]:
+        """As somebody who tries all three."""
+        invitation, code, link = handed
+        return [self.accept(invitation, f"{name} Invited", "thirteen red apples").status, self.scan(code).status,
+                self.hub(link["path"], method="POST").status]
+
+    def account(self, account_id) -> dict:
+        return next(a for a in self.listed()["accounts"] if a["id"] == account_id)
+
+    def ends(self, name, step):
+        account_id, cookie = self.administrator(name)
+        others, theirs, used = self.hand_out(self.ada, f"{name} Ada"), self.hand_out(cookie, f"{name} open"), self.hand_out(cookie, f"{name} used")
+        came_in = [cookies(self.accept(used[0], f"{name} Friend", "fourteen tin drums"))["account"], self.join(used[1], f"{name} Scanned")[1],
+                   self.enter(used[2])]
+        self.assertEqual(self.account(account_id)["handed_out"], {"invitations": 1, "codes": 2, "links": 1})
+        self.assertEqual(sorted(self.account(account_id)["let_in"]), [f"{name} Scanned", f"{name} used viewer"])
+        step(account_id)
+        self.assertEqual(self.works(theirs, f"{name} open"), [404, 404, 404])
+        self.assertEqual(self.scan(used[1]).status, 404)
+        self.assertEqual([self.inside(c) for c in came_in], [200] * 3)
+        self.assertEqual(self.hub(used[2]["path"], method="POST").status, 303, "the link of somebody who is in stays theirs")
+        self.assertEqual(self.works(others, f"{name} Ada"), [201, 201, 303])
+        return account_id
+
+    def test_with_a_removal(self):
+        def remove(account_id):
+            self.assertEqual(self.as_ada(f"/api/admin/members/{account_id}", method="DELETE").status, 204)
+        self.ends("Rhea", remove)
+
+    def test_with_a_lower_role(self):
+        account_id = self.ends("Lois", lambda account_id: self.role(account_id, "editor"))
+        self.assertEqual(self.account(account_id)["handed_out"], {"invitations": 0, "codes": 0, "links": 0})
+        self.role(account_id, "administrator")
+        self.assertEqual(self.account(account_id)["handed_out"], {"invitations": 0, "codes": 0, "links": 0}, "nothing comes back")
+
+    def test_the_same_role_again_withdraws_nothing(self):
+        account_id, cookie = self.administrator("Same Again")
+        handed = self.hand_out(cookie, "Same")
+        self.role(account_id, "administrator")
+        self.assertEqual(self.works(handed, "Same"), [201, 201, 303])
+
+    def test_the_last_administrator_keeps_theirs(self):
+        handed = self.hand_out(self.ada, "Last")
+        self.assertEqual(self.as_ada(f"/api/admin/members/{self.id_of(ADA[0])}", method="DELETE").status, 409)
+        self.assertEqual(self.works(handed, "Last"), [201, 201, 303])
+
+    def test_a_link_without_a_maker_is_counted(self):
+        before = self.listed()["links_without_maker"]
+        self.invite("With a maker", "viewer")
+        self.assertEqual(self.listed()["links_without_maker"], before)
+        self.member(name="From the app")
+        self.assertEqual(self.listed()["links_without_maker"], before + 1)
+
+
 class Limits(FamilyCase):
     def test_too_many_from_one_address(self):
         code, address = self.code(), self.elsewhere()
@@ -680,6 +752,28 @@ class Migration(unittest.TestCase):
                     with self.assertRaises(access.UnknownToken):
                         access.member_link(conn, "other")
             self.assertEqual(seen[0], seen[1])
+
+    def test_a_link_from_before_has_no_maker_and_goes_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data, (token, token_hash) = Path(folder), access.new_token()
+            with mock.patch.object(database, "MIGRATIONS", database.MIGRATIONS[:13]):
+                database.migrate(data)
+            with contextlib.closing(sqlite3.connect(data / database.DB_NAME)) as conn, conn:
+                conn.execute("INSERT INTO branches (id, title, created_at) VALUES ('b', 'Oak', 1)")
+                conn.executemany("INSERT INTO accounts (id, name, name_key, role, password_hash, created_at) VALUES (?, ?, ?, 'administrator', 'x', 1)",
+                                 [("a", "Ada", "ada"), ("o", "Olga", "olga")])
+                conn.execute("INSERT INTO members (id, branch_id, name, token_hash, created_at, approved_at, sight) "
+                             "VALUES ('m', 'b', 'Vera', ?, 7, 7, 'everything')", (token_hash,))
+            seen = []
+            for _ in range(2):
+                database.migrate(data)
+                with contextlib.closing(database.connect(data)) as conn:
+                    seen.append("\n".join(conn.iterdump()))
+                    self.assertEqual(tuple(conn.execute("SELECT made_by, opened_at FROM members").fetchone()), (None, None))
+            self.assertEqual(seen[0], seen[1])
+            with contextlib.closing(database.connect(data)) as conn:
+                self.assertTrue(accounts.remove(conn, "o"))
+                self.assertEqual(access.member_link(conn, token), "m")
 
     def test_a_row_that_says_nothing_sees_nothing(self):
         with tempfile.TemporaryDirectory() as folder:

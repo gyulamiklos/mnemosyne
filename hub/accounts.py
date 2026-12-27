@@ -318,11 +318,43 @@ def _keep_an_administrator(conn: sqlite3.Connection, account_id: str) -> None:
         raise LastAdministrator
 
 
+# What an administrator has made to let others in, while it still lets somebody in: the table, the column
+# that ends a row, and which rows. A personal link that was opened belongs to whoever is in with it.
+_HANDED_OUT = {
+    "invitations": ("invitations", "withdrawn_at",
+                    "invited_by = :maker AND used_at IS NULL AND withdrawn_at IS NULL AND expires_at > :now"),
+    "codes": ("family_codes", "withdrawn_at", "made_by = :maker AND withdrawn_at IS NULL AND expires_at > :now"),
+    "links": ("members", "revoked_at", "made_by = :maker AND opened_at IS NULL AND revoked_at IS NULL"),
+}
+
+
+def handed_out(conn: sqlite3.Connection, account_id: str) -> dict[str, int]:
+    """How many of each `remove` and a lower role would withdraw."""
+    values = {"maker": account_id, "now": now()}
+    return {what: conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {which}", values).fetchone()[0]
+            for what, (table, _, which) in _HANDED_OUT.items()}
+
+
+def let_in(conn: sqlite3.Connection, account_id: str) -> list[str]:
+    """The names of those who are in with a link or a code this account made. They stay."""
+    return [row["name"] for row in conn.execute(
+        """SELECT m.name FROM members m LEFT JOIN family_codes c ON c.id = m.code_id
+           WHERE m.revoked_at IS NULL AND (c.made_by = :maker OR m.made_by = :maker AND m.opened_at IS NOT NULL)
+           ORDER BY m.created_at, m.rowid""", {"maker": account_id})]
+
+
+def _withdraw_handed_out(conn: sqlite3.Connection, account_id: str) -> None:
+    """Inside the transaction that takes the role away, so nobody comes in between."""
+    for table, ended, which in _HANDED_OUT.values():
+        conn.execute(f"UPDATE {table} SET {ended} = :now WHERE {which}", {"maker": account_id, "now": now()})
+
+
 def set_role(conn: sqlite3.Connection, account_id: str, role: str) -> bool:
     with transaction(conn):
         account = by_id(conn, account_id)
         if account and account.role == ADMIN and role != ADMIN:
             _keep_an_administrator(conn, account_id)
+            _withdraw_handed_out(conn, account_id)
         conn.execute("UPDATE accounts SET role = ? WHERE id = ? AND removed_at IS NULL", (role, account_id))
     return account is not None
 
@@ -334,6 +366,7 @@ def remove(conn: sqlite3.Connection, account_id: str) -> bool:
         if account:
             if account.role == ADMIN:
                 _keep_an_administrator(conn, account_id)
+            _withdraw_handed_out(conn, account_id)
             conn.execute("UPDATE accounts SET removed_at = ?, password_hash = '' WHERE id = ?", (now(), account_id))
             conn.execute("DELETE FROM account_sessions WHERE account_id = ?", (account_id,))
             conn.execute("DELETE FROM known_browsers WHERE account_id = ?", (account_id,))

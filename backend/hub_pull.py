@@ -179,9 +179,9 @@ def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: s
     read_body = body_reader(folder / "documents")
     here.received = pull_compare.describe(here.data, read_body)
     raw_base = json.loads(last["received_json"]) if last else None
-    private = 0
+    private, still_there = 0, None
     if here.side:
-        private = hub_home.set_aside(here.side, here.data, here.received, raw_base, links)
+        private, still_there = hub_home.set_aside(here.side, here.data, here.received, raw_base, links)
         here.received = pull_compare.describe(here.data, read_body)
     seen = raw_base["persons"] if raw_base else {}
 
@@ -221,7 +221,7 @@ def pull(project_id: str, project_dir: Path, branch: Branch | Live, branch_id: s
     shown = _shown(here, incoming, local, found, last)
     if not here.side:
         return shown
-    return shown | {"home": True, "private": private, "kept_by": here.side.kept.profile, "kept_lost": here.side.kept.lost,
+    return shown | {"home": True, "private": private, "still_there": still_there, "kept_by": here.side.kept.profile, "kept_lost": here.side.kept.lost,
                     "kept_names": len(here.side.kept.names & local["persons"].keys())}
 
 
@@ -241,6 +241,20 @@ def _previews(data: dict, rows: dict, persons: dict[str, str]) -> dict[str, dict
 
 def _plain(value: Any) -> Any:
     return re.sub(r"@?\[([^\]]*)\]\(#(?:pid|people|doc)-[\w,-]+\)", r"\1", value) if isinstance(value, str) else value
+
+
+def introduced(people: set[str], versions: list[Version], person: Callable[[str], dict | None]) -> tuple[dict, list]:
+    """What tells these people apart on the screen: names and years, and their close relations."""
+    family = {(r["type"], r["person_a"], r["person_b"]) for version in versions
+              for r in version["relations"].values() if people & {r["person_a"], r["person_b"]}}
+    names = {}
+    for sid in people.union(*((a, b) for _, a, b in family)):
+        if p := person(sid):
+            names[sid] = {k: p.get(k) for k in ("name", "title", "last_name", "first_name", "middle_name",
+                                                "birth_date", "birth_place", "death_date", "occupation",
+                                                "is_placeholder")}
+            names[sid]["occupation"] = positions.main(names[sid]["occupation"])
+    return names, sorted(f for f in family if f[1] and f[2])
 
 
 def _shown(here: Pull, incoming: Version, local: Version, found: dict, last) -> dict:
@@ -272,21 +286,12 @@ def _shown(here: Pull, incoming: Version, local: Version, found: dict, last) -> 
                 elif c["field"] == hub_home.PEOPLE_HERE:
                     mentioned.update(c["mine"])
             out[kind].append(shown)
-    names = {}
     arrived = {here.alike["persons"].get(s) or here.known["persons"].get(s, s): r
                for s, r in incoming["persons"].items()}
-    family = {(r["type"], r["person_a"], r["person_b"]) for version in (local, incoming)
-              for r in version["relations"].values() if mentioned & {r["person_a"], r["person_b"]}}
-    for sid in mentioned.union(*((a, b) for _, a, b in family)):
-        p = local["persons"].get(sid) or arrived.get(sid)
-        if p:
-            names[sid] = {k: p.get(k) for k in ("name", "title", "last_name", "first_name", "middle_name",
-                                                "birth_date", "birth_place", "death_date", "occupation",
-                                                "is_placeholder")}
-            names[sid]["occupation"] = positions.main(names[sid]["occupation"])
+    names, family = introduced(mentioned, [local, incoming], lambda sid: local["persons"].get(sid) or arrived.get(sid))
     return {"token": here.token, "branch_id": here.manifest["branch_id"], "title": here.manifest["title"],
             "published_at": here.manifest["published_at"], "first": last is None,
-            "last_pulled_at": last and last["pulled_at"], "names": names, "family": sorted(f for f in family if f[1] and f[2]),
+            "last_pulled_at": last and last["pulled_at"], "names": names, "family": family,
             "records": out}
 
 

@@ -37,7 +37,7 @@ finish() {
     [ -d "$kept" ] && rm -rf "$HUB_DATA_DIR" && mv "$kept" "$HUB_DATA_DIR"
     systemctl start "$SERVICE"
     healthy && say "The hub answers again, with the data from before" \
-      || echo "ERROR: the hub does not answer. See: journalctl -u $SERVICE -n 50" >&2
+      || echo "ERROR: the hub does not answer. See: $LOOK" >&2
   fi
   gpgconf --homedir "$keys" --kill all 2>/dev/null
   rm -rf "$fetched" "$sealed" "$keys"

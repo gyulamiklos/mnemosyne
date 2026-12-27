@@ -33,6 +33,7 @@ from . import access
 MAX_PHOTO_BYTES = 30 * 2**20
 MAX_RECORDING_BYTES = 25 * 2**20
 MAX_PIXELS = 120_000_000    # above the 108 megapixels some phones make
+MAX_TRANSPARENT_PIXELS = 40_000_000    # drawn on white in a second copy, so it takes more memory for each pixel
 MAX_WAITING = 5000          # undecided contributions per link
 WRITERS = 8                 # uploads that write to the disk at the same moment
 WRITE_BYTES = 2**20         # collected in memory before each write
@@ -238,20 +239,25 @@ async def received(request: Request, data_dir: Path, limit: int, min_free: int) 
         path.unlink(missing_ok=True)
 
 
+def transparent(picture: Image.Image) -> bool:
+    return picture.mode in ("RGBA", "LA", "PA") or "transparency" in picture.info
+
+
 def photo_type(path: Path) -> tuple[str, str]:
     """(media type, extension), from the content alone."""
     try:
         with Image.open(path, formats=["JPEG", "PNG", "WEBP", "HEIF"]) as picture:
             width, height = picture.size
             known = PHOTO_TYPES.get(picture.format or "")
+            most = MAX_TRANSPARENT_PIXELS if transparent(picture) else MAX_PIXELS
     except Image.DecompressionBombError:
         raise Refused(413, "The picture has too many pixels")
     except (OSError, ValueError, RuntimeError, EOFError, SyntaxError):
         known = None
-        width = height = 0
+        width = height = most = 0
     if known is None:
         raise Refused(415, "Not a photo in a known format")
-    if width * height > MAX_PIXELS:
+    if width * height > most:
         raise Refused(413, "The picture has too many pixels")
     return known
 

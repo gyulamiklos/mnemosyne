@@ -34,6 +34,42 @@ marked.setOptions({ breaks: true, gfm: true })
 // to its remaining block rules, which is how a tokenizer opts out.
 marked.use({ tokenizer: { code() { return undefined } } })
 
+// The box of a task list is a sign, not a field: nobody can tick it here.
+marked.use({ renderer: { checkbox: ({ checked }) => checked ? '☑ ' : '☐ ' } })
+
+// These bodies come from relatives, archives and models as well, so the page takes
+// only what a text is made of. The words inside anything else stay, as plain text.
+const TEXT_ONLY = {
+  ALLOWED_TAGS: ['a', 'b', 'blockquote', 'br', 'code', 'dd', 'del', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'small', 'span', 'strong', 'sub', 'sup',
+    'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul'],
+  ALLOWED_ATTR: ['align', 'alt', 'class', 'colspan', 'height', 'href', 'rowspan', 'src', 'start', 'title', 'width'],
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: false,
+}
+
+// A class is a style too; the only ones a body needs are those of the references below.
+DOMPurify.addHook('uponSanitizeAttribute', (_, data) => {
+  if (data.attrName === 'class' && !/^note-((person|page|image|people|document)-)?ref$/.test(data.attrValue)) data.keepAttr = false
+})
+
+// A picture from another site would tell that site when the text is read, and from where.
+// Its address stands in its place, as a link.
+DOMPurify.addHook('afterSanitizeAttributes', node => {
+  const src = node.nodeName === 'IMG' && node.getAttribute('src')
+  if (!src) return
+  let address: URL | undefined
+  try { address = new URL(src, document.baseURI) } catch { /* no address: only its words are shown */ }
+  if (address && (address.origin === location.origin || address.protocol === 'data:')) return
+  const href = address?.href ?? src, alt = node.getAttribute('alt')
+  const words = alt ? `${alt} (${href})` : href
+  if (node.closest('a') || !/^https?:/.test(href)) return node.replaceWith(words)
+  const link = node.ownerDocument.createElement('a')
+  link.href = href
+  link.textContent = words
+  node.replaceWith(link)
+})
+
 const MENTION_RE = /@\[([^\]]+)\]\(#pid-(\d+)\)/g
 
 /**
@@ -86,7 +122,7 @@ export function renderTitleMentions(text: string): string {
   const html = escapeHtml(text).replace(MENTION_RE, (_, name, id) =>
     `<a href="#person-ref-${id}" class="note-person-ref">${name}</a>`
   )
-  return DOMPurify.sanitize(html, { ADD_ATTR: ['href', 'class'] })
+  return DOMPurify.sanitize(html, TEXT_ONLY)
 }
 
 export function renderMarkdown(content: string, citations: NoteCitation[]): string {
@@ -118,5 +154,5 @@ export function renderMarkdown(content: string, citations: NoteCitation[]): stri
     return `<sup><a href="#note-ref-${nc.id}" class="note-ref" title="${label.replace(/"/g, '&quot;')}">[${n}]</a></sup>`
   })
   const html = marked.parse(processed) as string
-  return DOMPurify.sanitize(html, { ADD_ATTR: ['title', 'href', 'class'] })
+  return DOMPurify.sanitize(html, TEXT_ONLY)
 }

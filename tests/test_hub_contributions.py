@@ -37,11 +37,11 @@ def picture(shade: int, kind="JPEG", size=(80, 60)) -> bytes:
     return out.getvalue()
 
 
-def png_header(width: int, height: int) -> bytes:
-    """A small file that says it is an enormous picture."""
+def png_header(width: int, height: int, colours: int = 2) -> bytes:
+    """A small file that says it is an enormous picture. `colours` 6 has transparency."""
     def chunk(name, data):
         return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, colours, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(b"\0" * 100)) + chunk(b"IEND", b""))
 
 
@@ -176,6 +176,10 @@ class Sending(PackageCase):
             self.assertEqual(self.guest_photo(png_header(*size), filename="holiday.png")[0], 413, size)
         self.assertEqual(self.guest_photo(png_header(12_000, 9_000))[0], 201, "a 108 megapixel phone")
         self.assertEqual((len(self.waiting()), len(self.stored())), (1, 1))
+
+    def test_a_transparent_picture_may_have_fewer_pixels(self):
+        self.assertEqual(self.guest_photo(png_header(8_000, 5_001, 6), filename="logo.png")[0], 413)
+        self.assertEqual(self.guest_photo(png_header(8_000, 5_000, 6), filename="logo.png")[0], 201)
 
     def test_oversized_files_are_refused(self):
         limit = submissions.MAX_PHOTO_BYTES

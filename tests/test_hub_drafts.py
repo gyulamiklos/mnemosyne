@@ -721,8 +721,9 @@ class Interrupted(DraftCase):
     def test_a_change_still_in_the_write_ahead_file_is_copied(self):
         live_id = self.tree()["live"]
         path = live.tree_folder(self.data, live_id) / live.DB_NAME
-        with contextlib.closing(sqlite3.connect(path)) as open_:      # keeps the file from being folded in
-            open_.execute("SELECT * FROM persons").fetchone()
+        with contextlib.closing(sqlite3.connect(path)) as open_:
+            reading = open_.execute("SELECT * FROM persons")      # not finished: keeps the file from being folded in
+            reading.fetchone()
             self.work(HILDA, "weaver", self.ada)
             self.addCleanup(self.work, HILDA, None, self.ada)
             self.assertGreater(path.with_name(path.name + "-wal").stat().st_size, 0)

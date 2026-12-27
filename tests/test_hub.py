@@ -260,6 +260,14 @@ class Links(HubCase):
             self.assertEqual(a.headers["X-Content-Type-Options"], "nosniff")
             self.assertIn("default-src 'none'", a.headers["Content-Security-Policy"])
             self.assertNotIn("unsafe", a.headers["Content-Security-Policy"])
+            self.assertIn("frame-ancestors 'none'", a.headers["Content-Security-Policy"])
+
+    def test_only_the_page_of_a_link_may_send_a_form(self):
+        """Its button works without a script; every other page sends with one."""
+        link = self.member()["path"]
+        for path, allowed in ((link, "'self'"), ("/", "'none'"), ("/join", "'none'"), ("/nowhere", "'none'"), (link + "x", "'none'")):
+            with self.subTest(path):
+                self.assertIn(f"form-action {allowed};", self.hub(path).headers["Content-Security-Policy"])
 
 
 class RelativesPage(HubCase):

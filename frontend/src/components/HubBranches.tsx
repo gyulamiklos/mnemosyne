@@ -17,9 +17,11 @@ import { docTypeLabel } from '../docTypes'
 import { EVENT_TYPE_OPTIONS } from '../eventTypes'
 import { getFieldLabels, MatchedPersonRow, NewPersonRow, SectionHeader } from './MergeModal'
 import { errorText, failed, FIELD, follow, leftBehind, PRIMARY, QUIET, refusal, stageText, told } from './hubShared'
+import { Button } from '../ui'
+import { FOCUS } from '../ui/Button'
 import { OpenNetworkQuestion } from './OpenNetworkQuestion'
 import type {
-  HubBranch, HubJob, HubStatus, MergeAction, PersonFull, PullChange, PullKind, PullPreview, PullRecord, PullResult, Relation,
+  HubBranch, HubJob, HubStatus, MergeAction, PersonFull, PullChange, PullKind, PullPreview, PullRecord, PullResult, Relation, StillThere,
 } from '../types'
 
 const RECORDS: PullKind[] = ['relations', 'images', 'documents', 'events', 'person_notes', 'sources']
@@ -75,7 +77,7 @@ function Pick<T extends string>({ name, value, options, onChange }: {
 }
 
 /** Names, years and relatives for ids that are partly not in the project yet. */
-function usePeople(seen: PullPreview) {
+function usePeople(seen: Pick<PullPreview, 'names' | 'family'>) {
   const { nameOrder } = useSettings()
   const [people, relations, numbers] = useMemo(() => {
     const numbers = new Map(Object.keys(seen.names).map((sid, i) => [sid, i]))
@@ -88,6 +90,7 @@ function usePeople(seen: PullPreview) {
   const family = useFamilyContext(people, relations, nameOrder)
   return {
     name: (sid: string) => seen.names[sid] ? displayPersonName(seen.names[sid], nameOrder) : '?',
+    life: (sid: string) => seen.names[sid] && personLifeSummary(seen.names[sid]),
     relatives: (sid: string) => <FamilyContextLines fam={family.get(numbers.get(sid) ?? -1)} dim />,
     lines: (sid: string) => {
       const life = seen.names[sid] && personLifeSummary(seen.names[sid])
@@ -101,8 +104,47 @@ function usePeople(seen: PullPreview) {
   }
 }
 
-function Review({ seen, busy, onApply, onBack }: {
+/** What was made private here after it was sent. It is deleted on the hub's own page, which asks first. */
+function StillOnTheHub({ seen, hub }: { seen: StillThere; hub: string }) {
+  const t = useT()
+  const locale = useDateLocale()
+  const people = usePeople(seen)
+  const [limit, setLimit] = useState(PAGE)
+  if (seen.records.length === 0) return null
+  return (
+    <section data-still-there className="flex flex-col gap-3 rounded-xl border border-line bg-raised p-4">
+      <div>
+        <h4 className="text-base font-semibold text-ink">{t('home.stillThere', { n: seen.records.length })}</h4>
+        <p className="mt-1 text-sm text-soft">{t('home.stillThereAbout')}</p>
+      </div>
+      <ul className="flex flex-col divide-y divide-line">
+        {seen.records.slice(0, limit).map(r => {
+          const who = r.people.map(people.name).join(r.kind === 'relations' ? ' – ' : ', ')
+          const when = r.date == null ? '' : formatPartialDate(String(r.date).slice(0, 10), locale)
+          const title = r.kind === 'persons' || r.kind === 'relations' ? who : r.label || who || t('share.untitledRecord')
+          return (
+            <li key={`${r.kind}/${r.id}`} data-kind={r.kind} className="flex flex-wrap items-center gap-3 py-3">
+              {r.kind === 'images' && r.here_id != null && <img src={api.imageViewUrl(r.here_id, 300)} alt="" loading="lazy" className="size-14 shrink-0 rounded-lg object-cover" />}
+              <div className="min-w-48 flex-1">
+                <p className="break-words text-sm font-medium text-ink">{title}</p>
+                <p className="text-sm text-soft">{[t(`home.one.${r.kind}`), when, title === who ? '' : who].filter(Boolean).join(' · ')}</p>
+                {/* Whose it is, told apart like anybody one has to choose from. */}
+                {r.people.length === 1 && <>{people.life(r.people[0]) && <p className="text-sm text-soft">{people.life(r.people[0])}</p>}{people.relatives(r.people[0])}</>}
+              </div>
+              {r.there && <a href={`${hub}/${r.there}`} target="_blank" rel="noreferrer"
+                className={`inline-flex h-control items-center rounded-lg border border-line bg-sheet px-3 text-sm font-medium text-ink hover:border-edge ${FOCUS}`}>{t('home.openThere')}</a>}
+            </li>
+          )
+        })}
+      </ul>
+      {seen.records.length > limit && <Button size="md" className="self-start" onClick={() => setLimit(limit + PAGE)}>{t('review.showMore', { n: seen.records.length - limit })}</Button>}
+    </section>
+  )
+}
+
+function Review({ seen, hub, busy, onApply, onBack }: {
   seen: PullPreview
+  hub: string
   busy: boolean
   onApply: (choice: Parameters<typeof api.hub.applyPull>[0]) => void
   onBack: () => void
@@ -289,7 +331,7 @@ function Review({ seen, busy, onApply, onBack }: {
     <div className="rounded-2xl border border-zinc-800 bg-zinc-900 px-5 py-4 flex flex-col gap-3">
       <h3 className="text-sm font-semibold text-zinc-100">{seen.title}</h3>
       <p className="text-[11px] text-zinc-500 leading-snug">{t(seen.home ? (offers ? 'home.intro' : 'home.same') : offers ? 'pull.intro' : 'pull.nothingNew')}</p>
-      {!!seen.private && <p className="text-[11px] text-zinc-400 leading-snug">{t('home.private', { n: seen.private })}</p>}
+      {seen.still_there && <StillOnTheHub seen={seen.still_there} hub={hub} />}
       {!!seen.kept_names && seen.kept_by && <p className="text-[11px] text-zinc-400 leading-snug">{t('home.keptNames', { n: seen.kept_names, name: seen.kept_by })}</p>}
       {seen.kept_lost && <p className="text-xs text-amber-300 leading-snug">{t('home.keptLost')}</p>}
       {sections.map(({ status, color, rows }) => {
@@ -426,7 +468,7 @@ export default function HubBranches({ status, what }: { status: HubStatus; what:
       )}
       {busy && job && <p role="status" className="text-xs text-zinc-400">{stageText(t, job)}</p>}
       {seen ? (
-        <Review key={seen.token} seen={seen} busy={busy} onApply={apply} onBack={() => setSeen(null)} />
+        <Review key={seen.token} seen={seen} hub={status.url} busy={busy} onApply={apply} onBack={() => setSeen(null)} />
       ) : (
         <>
           {what === 'home' && (

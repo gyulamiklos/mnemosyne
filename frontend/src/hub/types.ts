@@ -65,6 +65,8 @@ export interface Home {
   news: News[]
   /** Only for an administrator, and only when an update of the server waits for one. */
   restart_due?: true
+  /** The same, when the server's Python packages are older than 60 days. */
+  packages_old?: true
 }
 
 /** Somebody in the tree. What is not known is not there; a placeholder has nothing but its number. */
@@ -246,10 +248,14 @@ export interface Entry { id: string; at: string; what: 'proposal' | 'contributio
 export interface HistoryPage { live: string; items: Entry[] }
 
 export interface Member extends Me { id: string; created_at: string; expires_at?: string; code_id?: string | null }
+/** `handed_out` is withdrawn when they are removed or no administrator any more; who is in `let_in` stays. */
+export interface Account extends Member { handed_out: Record<'invitations' | 'codes' | 'links', number>; let_in: string[] }
 export interface Members {
   tree: string | null
-  accounts: Member[]
+  accounts: Account[]
   viewers: Member[]
+  /** Personal links of which nobody knows who made them. */
+  links_without_maker: number
   /** Came with a family code and are not approved yet. */
   newcomers: Member[]
   invitations: Member[]

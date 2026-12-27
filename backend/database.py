@@ -46,6 +46,9 @@ class LibraryRoot(Base):
     name = Column(String, nullable=False)
     kind = Column(String, nullable=False, default="external")  # project / external
     last_known_path = Column(String, nullable=True)            # where it was when created
+    # Set by the import of an archive: `last_known_path` is somebody else's word, so
+    # the folder counts only once the user has chosen where it is.
+    from_archive = Column(Boolean, nullable=False, default=False, server_default="0")
 
 
 class Image(Base):
@@ -1527,6 +1530,17 @@ def init_db_schema(engine):
         current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
         if current_version < 27:
             conn.execute(text("UPDATE schema_version SET version = 27"))
+            conn.commit()
+
+        # v27 -> v28: `library_roots.from_archive`. The folders of a project that is here already
+        # go on counting; only the import marks one.
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(library_roots)")).fetchall()}
+        if "from_archive" not in cols:
+            conn.execute(text("ALTER TABLE library_roots ADD COLUMN from_archive BOOLEAN NOT NULL DEFAULT 0"))
+            conn.commit()
+        current_version = conn.execute(text("SELECT version FROM schema_version")).fetchone()[0]
+        if current_version < 28:
+            conn.execute(text("UPDATE schema_version SET version = 28"))
             conn.commit()
 
 

@@ -4,7 +4,7 @@
 the live tree needs on top of that:
 
     read_side    this project as the hub may know it, and what of it is private
-    set_aside    whatever over there is something private here leaves the comparison
+    set_aside    whatever over there is something private here leaves the comparison, and is listed
     both_ways    what only this computer has or changed is listed too
     send         a package with exactly what was chosen, into the sender's upload on the hub
     keep_copy    the project's database as it was, before anything is changed
@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from hub import package_format as fmt
-from . import export_utils, hub_package, hub_pull, merge_import, open_project, positions, privacy, pull_compare, share_contents
+from . import export_utils, hub_package, hub_pull, merge_import, open_project, photo_date, positions, privacy, pull_compare, share_contents
 from .hub_client import Hub, HubError, Live
 from .pull_compare import KINDS, SET_FIELD, Version
 from .pull_compare import PHOTO_DATES
@@ -82,6 +82,7 @@ class Side:
     hidden_ids: dict[str, set[str]]
     blocked: dict[str, set[str]]            # something private hangs on them
     private_names: list[re.Pattern]
+    raw_number: dict[str, dict[str, int]]   # of everything here: {kind: {stable id: number}}
     kept: KeptHome = field(default_factory=lambda: KeptHome({}))
 
 
@@ -124,7 +125,8 @@ def read_side(project_dir: Path) -> Side:
                                                     lambda i: i not in images)
     return Side(rows, pull_compare.describe(rows, body), pull_compare.describe(every, read), hidden,
                 {k: {number[k][i] for i in hidden[k]} for k in KINDS},
-                {k: {number[k][i] for i in blocked[k]} for k in KINDS}, names)
+                {k: {number[k][i] for i in blocked[k]} for k in KINDS}, names,
+                {k: {sid: i for i, sid in number[k].items()} for k in KINDS})
 
 
 def _pointing(db: sqlite3.Connection) -> list[tuple[str, str, str]]:
@@ -178,9 +180,9 @@ def _drop_loose(data: dict) -> None:
             return
 
 
-def set_aside(side: Side, data: dict, received: Version, base: Version | None, links: dict) -> int:
+def set_aside(side: Side, data: dict, received: Version, base: Version | None, links: dict) -> tuple[int, dict]:
     """Take everything out of `data` and `base` that is, or hangs on, something private here. How
-    many records of the hub that are."""
+    many records of the hub that are, and which, see `_still_there`."""
     raw = side.raw
     seen = base["persons"] if base else {}
     persons = pull_compare.match_persons({**seen, **received["persons"]}, raw["persons"], links.get("persons", {}))
@@ -194,8 +196,9 @@ def set_aside(side: Side, data: dict, received: Version, base: Version | None, l
         gone["person_notes"] |= {s for s, r in version["person_notes"].items() if r["person"] in gone["persons"]}
     # A "?" that stands for somebody private is how it should be, and so are the relations it holds.
     expected = {privacy.placeholder_stable_id(s) for s in side.hidden_ids["relations"]}
-    count = sum(1 for k in KINDS for s in gone[k] & received[k].keys()
-                if not received[k][s].get("is_placeholder") and s not in expected)
+    listed = {k: {s: {**known[k], **alike.get(k, {})}.get(s) for s in received[k] if s in gone[k]
+                  and not received[k][s].get("is_placeholder") and s not in expected} for k in KINDS}
+    still_there = _still_there(side, data, received, listed)
     for kind in KINDS:
         data[kind] = [r for r in data[kind] if r["stable_id"] not in gone[kind]]
         if base:
@@ -206,7 +209,44 @@ def set_aside(side: Side, data: dict, received: Version, base: Version | None, l
                 if SET_FIELD in record:
                     record[SET_FIELD] = [p for p in record[SET_FIELD] if p not in gone["persons"]]
     _drop_loose(data)
-    return count
+    return sum(map(len, listed.values())), still_there
+
+
+def _still_there(side: Side, data: dict, received: Version, listed: dict[str, dict[str, str | None]]) -> dict:
+    """What the user made private and the hub still has, `listed` as {kind: {id there: id here}}. It
+    is told in the hub's words, since it has to be found over there, and only to this computer.
+    What is deleted along with somebody who is listed is not told apart."""
+    number = {k: {r["stable_id"]: r["id"] for r in data[k]} for k in KINDS}
+    owner = {r["stable_id"]: r for r in data["sources"]}
+    documents, events, people = ({r["id"]: r["stable_id"] for r in data[k]} for k in ("documents", "events", "persons"))
+    citing = {c["source_id"]: c["person_id"] for c in data.get("citations", ())}
+    records, mentioned = [], set()
+    for kind in KINDS:
+        for sid, here in listed[kind].items():
+            record = received[kind][sid]
+            who = [sid] if kind == "persons" else record.get("people") or [
+                p for p in (record.get("person"), record.get("person_a"), record.get("person_b")) if p]
+            if kind in ("relations", "person_notes") and set(who) & listed["persons"].keys():
+                continue
+            page = {"persons": "person", "images": "photos/photo-", "documents": "documents", "events": "event"}.get(kind)
+            at = number[kind][sid]
+            if kind in ("relations", "person_notes"):
+                page, at = "person", number["persons"].get(who[0]) if who else None
+            elif kind == "sources":
+                made_from = owner[sid]
+                if documents.get(made_from["document_id"]) in listed["documents"] or events.get(made_from["event_id"]) in listed["events"]:
+                    continue
+                page, at = next(((p, n) for p, n in (("documents", made_from["document_id"]), ("event", made_from["event_id"]),
+                                                     ("person", citing.get(made_from["id"]))) if n), (None, None))
+            mentioned.update(who)
+            records.append({
+                "kind": kind, "id": sid, "people": who, "type": record.get("type"),
+                "label": hub_pull._plain(record.get("title") or (record.get("content") or "")[:80]) or record.get("filename") or "",
+                "date": record.get("date") or record.get("marriage_year") or photo_date.text({f: record.get(f) for f in PHOTO_DATES}),
+                "here_id": side.raw_number[kind].get(here),
+                "there": at and f"#/{page}{'' if page.endswith('-') else '/'}{at}"})
+    names, family = hub_pull.introduced(mentioned, [received], received["persons"].get)
+    return {"records": records, "names": names, "family": family}
 
 
 def both_ways(side: Side, found: dict[str, list[dict]], base: Version | None, incoming: Version,
@@ -489,7 +529,8 @@ class Parcel:
     def _bare(kind: str, row: dict, fields: set[str] | None) -> dict:
         if fields is None:
             return row
-        kept = {"id", "stable_id", "type", "is_text", "is_placeholder", *merge_import.columns_of(fields - {"body"})}
+        # `sort_order` tells nothing, and a project takes no note without one.
+        kept = {"id", "stable_id", "type", "is_text", "is_placeholder", "sort_order", *merge_import.columns_of(fields - {"body"})}
         if "body" in fields:
             kept |= {"stored_name", "filename", "mime_type"}
         kept |= {c for c, target, optional in fmt.REFERENCES[kind] if not optional}

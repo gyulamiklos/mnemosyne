@@ -1,0 +1,12 @@
+[Unit]
+Description=Deletes the family hub's record of visits after 28 days
+# Without this socket the journal of a closed hub cannot be asked to begin a new file.
+Wants=systemd-journald-varlink@mnemosyne-hub.socket
+After=systemd-journald-varlink@mnemosyne-hub.socket
+
+[Service]
+Type=oneshot
+# Only whole, finished files are deleted, so each day gets one of its own. The namespace holds
+# the hub's lines alone (LogNamespace in mnemosyne-hub.service).
+ExecStart=/usr/bin/journalctl --namespace=mnemosyne-hub --rotate
+ExecStart=/usr/bin/journalctl --namespace=mnemosyne-hub --vacuum-time=28d

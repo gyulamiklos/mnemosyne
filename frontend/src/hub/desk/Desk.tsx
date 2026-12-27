@@ -134,13 +134,15 @@ function Pictures() {
   // The photos of the people in the address: whoever comes from the connections wants to see those two together.
   const filter = useMemo(() => screen === 'photos' && id && /^\d+(,\d+)*$/.test(id) ? { personIds: id.split(',').map(Number), key: 1 } : null, [screen, id])
   const edit = useMemo(() => screen === 'documents' && id && /^\d+-edit$/.test(id) ? { docId: parseInt(id), editMode: true, key: 1 } : null, [screen, id])
+  // One photo to be deleted, from the list of the desktop app (hub_home.py): ticked, with what can be done with it.
+  const photo = useMemo(() => { const one = screen === 'photos' && id?.match(/^photo-(\d+)$/); return one ? { imageId: Number(one[1]), personIds: [], select: true, key: 1 } : null }, [screen, id])
   const toGroup = (group: number) => { const one = persons?.find(p => p.clusters.some(c => c.id === group)); if (one) toPerson(one.id) }
   const wrong = useWrong(LIST[screen])
   const list = () => {
     if (screen === 'documents') return <main className="h-full"><DocumentsTab openId={number} onOpen={to => navigate(href('documents', to), { replace: to == null })} onNavToGenealogy={toPerson} navTarget={edit} onNavConsumed={() => navigate(href('documents'), { replace: true })} /></main>
     if (screen === 'connections') return <main className="h-full px-6 pt-1 pb-5"><ConnectionsTab onEdgeClick={ids => navigate(href('photos', ids.join()))} onNodeClick={toPerson} /></main>
     return <Scroller className="h-full">
-      {screen === 'photos' ? <div className="ui-page"><ImagesTab key={id ?? ''} title={t('hub.nav.photos')} navFilter={filter} onNavToCluster={toGroup} onNavToEvent={toEvent} /></div>
+      {screen === 'photos' ? <div className="ui-page"><ImagesTab key={id ?? ''} title={t('hub.nav.photos')} navFilter={filter} openImageTarget={photo} onNavToCluster={toGroup} onNavToEvent={toEvent} /></div>
         : <EventsTab eventId={number} onEvent={to => navigate(to == null ? href('events') : href('event', to))} onNavToCluster={toGroup} onNavToGenealogy={toPerson} />}
     </Scroller>
   }

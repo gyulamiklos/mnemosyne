@@ -296,7 +296,7 @@ def decide(tree: drafts.Access, proposal_id: str, seen: str, choices: dict[str, 
             close()
     else:
         with history.copied(tree.data_dir, tree.live_id) as new_id:
-            with closing(sqlite3.connect(live.tree_folder(tree.data_dir, new_id) / live.DB_NAME)) as db:
+            with closing(live.opened(live.tree_folder(tree.data_dir, new_id) / live.DB_NAME)) as db:
                 outcome = tree_apply.apply(db, v.base, v.draft, how, tree_apply.Files(live.files_folder(tree.data_dir)))
             if outcome.refused:
                 raise drafts.NotSettled(outcome.refused)

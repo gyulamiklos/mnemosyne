@@ -19,7 +19,7 @@ previous=$(readlink -f "$HUB_APP/current" 2>/dev/null || true)
 [ "$source_folder" != "$previous" ] || die "this is the running version; run the script from the newly unpacked folder"
 release=$HUB_APP/releases/$(date -u +%Y-%m-%d_%H%M%S)
 before=$STAGING/before-update.db
-switching=0
+switching=0 installed=0
 
 schema() {
   (cd / && as_hub "$previous/venv/bin/python" -c \
@@ -29,7 +29,10 @@ schema() {
 finish() {
   local code=$?
   set +e
-  [ $code = 0 ] && exit 0
+  [ $installed = 1 ] && exit $code
+  # Interrupted (Ctrl+C, a lost connection) the code can be 0 all the same. Nothing may stop the way back.
+  trap '' HUP INT TERM PIPE
+  [ $code = 0 ] && code=1
   if [ $switching = 1 ]; then
     systemctl stop "$SERVICE"
     if [ -n "$previous" ]; then
@@ -42,7 +45,7 @@ finish() {
       fi
       systemctl start "$SERVICE"
       healthy && say "The version before answers again" \
-        || echo "ERROR: the version before does not answer either. See: journalctl -u $SERVICE -n 50" >&2
+        || echo "ERROR: the version before does not answer either. See: $LOOK" >&2
     else
       rm -f "$HUB_APP/current"
     fi
@@ -54,10 +57,11 @@ trap finish EXIT
 
 say "Installing into $release"
 mkdir -p "$release"
-cp -r "$source_folder/hub" "$source_folder/backend" "$source_folder/deploy" "$source_folder/requirements-hub.txt" "$release/"
+cp -r "$source_folder/hub" "$source_folder/backend" "$source_folder/deploy" "$source_folder/requirements-hub.lock" "$release/"
 python3 -m venv "$release/venv"
 "$release/venv/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary=:all: \
-  -r "$release/requirements-hub.txt"
+  --require-hashes -r "$release/requirements-hub.lock"
+cp "$release/requirements-hub.lock" "$release/venv/"      # says what is installed here, and from when
 # Loading the handlers opens an empty project, so they get a folder that goes away again.
 hub_python "$release" -c 'import pathlib, tempfile, hub.app, hub.backup
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -75,8 +79,8 @@ if [ -n "$previous" ]; then
 fi
 ln -sfn "$release" "$HUB_APP/current"
 systemctl start "$SERVICE"
-healthy || die "the new version does not answer. See: journalctl -u $SERVICE -n 50"
-switching=0
+healthy || die "the new version does not answer. See: $LOOK"
+installed=1
 rm -f "$before"
 
 for folder in "$HUB_APP"/releases/*; do

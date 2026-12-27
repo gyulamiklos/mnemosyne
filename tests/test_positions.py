@@ -101,7 +101,7 @@ class Migration(Case):
         self.sql("DROP TABLE person_positions")
         self.sql("UPDATE schema_version SET version = 26")
         first = self.start()
-        self.assertEqual(first["schema_version"], [(27,)])
+        self.assertEqual(first["schema_version"], [(28,)])
         self.assertEqual(self.sql("SELECT kind, what, place, date_from, date_to FROM person_positions WHERE person_id = ? ORDER BY kind", OTTO),
                          [("education", "milling", None, None, None), ("occupation", "miller, innkeeper", None, None, None)])
         self.assertEqual(self.start(), first)

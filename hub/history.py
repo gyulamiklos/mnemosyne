@@ -59,14 +59,16 @@ def go_live(conn: sqlite3.Connection, live_id: str, tree_id: str, what: str, don
 
 def tidy(conn: sqlite3.Connection, data_dir: Path, trees: live.Trees) -> None:
     """After a decision: let go of the earliest states, and of trees and files nothing names."""
-    conn.execute("""UPDATE history SET kept = 0 WHERE kept AND number NOT IN
-                    (SELECT number FROM history ORDER BY number DESC LIMIT ?)""", (KEPT,))
+    let_go = conn.execute("""UPDATE history SET kept = 0 WHERE kept AND number NOT IN
+                             (SELECT number FROM history ORDER BY number DESC LIMIT ?)""", (KEPT,)).rowcount
     known = live.known_trees(conn)
     for folder in (data_dir / "trees").iterdir():
         if folder.name not in known:
             trees.forget(folder.name)
             live.remove_trees(data_dir, folder.name)
     live.tidy_files(conn, data_dir)
+    if let_go:      # nobody can go back to it, so nothing of it stays in the unused pages of live either
+        live.forget_deleted(live.tree_folder(data_dir, live.current(conn)["tree_id"]) / live.DB_NAME, anew=True)
 
 
 def back(conn: sqlite3.Connection, data_dir: Path, live_id: str, entry_id: str, done_by: str) -> None:

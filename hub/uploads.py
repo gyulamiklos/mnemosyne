@@ -202,7 +202,7 @@ def take(tree: drafts.Access, submit: bool, message: str | None) -> dict:
     draft, tree_id = own or made, None
     try:
         tree_id = live.copy_tree(tree.data_dir, draft["tree_id"])
-        with closing(sqlite3.connect(live.tree_folder(tree.data_dir, tree_id) / live.DB_NAME)) as db:
+        with closing(live.opened(live.tree_folder(tree.data_dir, tree_id) / live.DB_NAME)) as db:
             done = tree_apply.apply(db, now.here, now.plan.tree, {i.id: compare.THEIRS for i in changes}, files)
         if done.refused:
             raise drafts.NotSettled(done.refused)

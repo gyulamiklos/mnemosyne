@@ -1632,13 +1632,22 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
             suffix += 1
         project_dir = projects_dir / new_id
         project_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            return _fill_project(zf, project_info, projects_dir, project_dir)
+        except BaseException:
+            # One that is not finished was not looked at to the end, so it must not be there to open.
+            shutil.rmtree(project_dir, ignore_errors=True)
+            raise
 
-        project_dir_resolved = project_dir.resolve()
-        for member in zf.infolist():
-            target = (project_dir / member.filename).resolve()
-            if not target.is_relative_to(project_dir_resolved):
-                raise ValueError(f"Unsafe path in ZIP: {member.filename}")
-            zf.extract(member, str(project_dir))
+
+def _fill_project(zf: zipfile.ZipFile, project_info: dict, projects_dir: Path, project_dir: Path) -> dict:
+    new_id = project_dir.name
+    project_dir_resolved = project_dir.resolve()
+    for member in zf.infolist():
+        target = (project_dir / member.filename).resolve()
+        if not target.is_relative_to(project_dir_resolved):
+            raise ValueError(f"Unsafe path in ZIP: {member.filename}")
+        zf.extract(member, str(project_dir))
 
     project_info["id"] = new_id
     (project_dir / "project.json").write_text(
@@ -1651,17 +1660,12 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
     if src_db.exists():
         src_db.rename(dest_db)
 
-    try:
-        _refuse_paths_outside(dest_db, project_dir)
-    except BaseException:
-        shutil.rmtree(project_dir, ignore_errors=True)
-        raise
+    _refuse_paths_outside(dest_db, project_dir)
 
     images_reused = 0
     images_new = 0
     scans_restored = 0
     images_waiting = 0   # not in the archive, kept in a photo folder not found here
-    root_locations: dict[str, str] = {}   # sender root stable id → folder on this machine
     if dest_db.exists():
         # Ensure identity columns exist even in legacy imported DBs
         _ensure_identity_columns(dest_db)
@@ -1673,15 +1677,15 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
         conn = sqlite3.connect(str(dest_db))
         conn.row_factory = sqlite3.Row
         try:
-            cols = [r[1] for r in conn.execute("PRAGMA table_info(images)")]
-            has_roots = "root_id" in cols
-            # The sender's library roots, and where each probably is here.
-            archive_roots: dict[int, tuple[str, str | None, str | None]] = {}
+            has_roots = _mark_archive_roots(conn)
+            # The sender's library roots, and where each probably is here: a guess,
+            # good for finding a photo by its content and for nothing else.
+            archive_roots: dict[int, tuple[str | None, str | None]] = {}
             if has_roots:
                 for r in conn.execute(
                         "SELECT id, stable_id, last_known_path FROM library_roots WHERE kind = ?",
                         (library_roots.EXTERNAL_KIND,)):
-                    archive_roots[r[0]] = (r[1], library_roots.guess_root_location(r[1], r[2], local_roots, cfg), r[2])
+                    archive_roots[r[0]] = (library_roots.guess_root_location(r[1], r[2], local_roots, cfg), r[2])
             keep_root = set()
             rows = conn.execute(
                 "SELECT id, path, stable_id, content_hash, source_path"
@@ -1695,8 +1699,8 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
                 source_path  = row['source_path']
 
                 local_path: str | None = None
-                root_sid, root_loc, root_lkp = (
-                    archive_roots.get(row['root_id'], (None, None, None)) if has_roots else (None, None, None))
+                root_loc, root_lkp = (
+                    archive_roots.get(row['root_id'], (None, None)) if has_roots else (None, None))
                 root_rel = row['rel_path'] if has_roots else None
 
                 # Step 1 — stable_id match (same logical image)
@@ -1712,19 +1716,8 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
                 # path (as is, or translated through a local root). Only a file
                 # with the same content hash counts.
                 if not local_path:
-                    found = library_roots.find_local_copy(
+                    local_path = library_roots.find_local_copy(
                         content_hash, root_loc, root_rel, source_path, local_roots, _sha256_file)
-                    if found:
-                        local_path, via_root = found
-                        if via_root:
-                            keep_root.add(img_id)
-                            root_locations[root_sid] = root_loc
-                # Found by steps 1-2 at exactly the place its own root points to
-                # here: keep the root too, so the photo folder keeps its identity.
-                elif root_loc and root_rel and library_roots.same_file(
-                        local_path, library_roots.resolve(root_loc, root_rel)):
-                    keep_root.add(img_id)
-                    root_locations[root_sid] = root_loc
 
                 if local_path:
                     conn.execute(
@@ -1741,13 +1734,19 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
                 elif root_lkp and root_rel and not (project_dir / rel_path).is_file():
                     # Not in the archive — the sender did not have the file at
                     # hand either — and not found here. Keep it in its photo
-                    # folder at its old path, so it shows as "folder not
-                    # available" and Locate can bring it back later.
+                    # folder, so it shows as "folder not available" and Locate
+                    # can bring it back later. Its old path is somebody else's
+                    # word about this machine: nothing is read from there.
                     keep_root.add(img_id)
                     conn.execute(
-                        "UPDATE images SET path=? WHERE id=?",
-                        (library_roots.original_path(root_lkp, root_rel), img_id))
+                        "UPDATE images SET path=?, source_path=COALESCE(source_path, ?) WHERE id=?",
+                        (library_roots.waiting_path(project_dir, img_id, root_rel),
+                         library_roots.original_path(root_lkp, root_rel), img_id))
                     images_waiting += 1
+                elif Path(rel_path).suffix.lower() not in library_roots.PICTURES:
+                    # A file of the project that is no photo, its database for one.
+                    conn.execute("UPDATE images SET path=? WHERE id=?",
+                                 (library_roots.waiting_path(project_dir, img_id, rel_path), img_id))
                 else:
                     abs_path = str(project_dir / rel_path)
                     conn.execute(
@@ -1755,18 +1754,20 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
                     )
                     images_new += 1
 
-            # Every path above is a path on this machine now. An image found
-            # under its sender's root keeps that root (its location is saved
-            # for this project by the caller, from `root_locations`); for every
-            # other one the sender's assignment describes the sender's folders,
-            # so it is cleared and activation derives a root from the local
-            # path (library_roots.assign_unrooted). An archive from before
-            # library roots has no such columns.
+            # An image that waits for its folder keeps the sender's root. Every
+            # other one has a path on this machine now, and the sender's
+            # assignment describes the sender's folders, so it is cleared and
+            # activation derives a root from the local path
+            # (library_roots.assign_unrooted). An archive from before library
+            # roots has no such columns.
             if has_roots:
                 conn.execute(
                     "UPDATE images SET root_id = NULL, rel_path = NULL WHERE id NOT IN (%s)"
                     % ",".join(str(i) for i in keep_root) if keep_root else
                     "UPDATE images SET root_id = NULL, rel_path = NULL")
+                # A folder nothing waits for would only be listed as not available.
+                conn.execute("DELETE FROM library_roots WHERE kind != ? AND id NOT IN "
+                             "(SELECT root_id FROM images WHERE root_id IS NOT NULL)", (library_roots.PROJECT_KIND,))
             conn.commit()
         finally:
             conn.close()
@@ -1778,9 +1779,29 @@ def import_project_zip(zip_data: bytes, projects_dir: Path) -> dict:
     project_info["images_reused"] = images_reused
     project_info["images_new"] = images_new
     project_info["scans_restored"] = scans_restored
-    project_info["root_locations"] = root_locations
     project_info["images_waiting"] = images_waiting
     return project_info
+
+
+def _mark_archive_roots(conn: sqlite3.Connection) -> bool:
+    """Mark the photo folders of an archive as such; False if it is from before there were any."""
+    def columns(table: str) -> set[str]:
+        names = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if any(name != name.lower() for name in names):     # the same column to SQLite, another one to us
+            raise ValueError("The database of the archive is not one of ours")
+        return names
+
+    roots = columns("library_roots")
+    if roots:
+        if "from_archive" not in roots:
+            conn.execute("ALTER TABLE library_roots ADD COLUMN from_archive BOOLEAN NOT NULL DEFAULT 0")
+        conn.execute("UPDATE library_roots SET from_archive = 1")
+        if conn.execute("SELECT 1 FROM library_roots WHERE from_archive IS NOT 1").fetchone():
+            raise ValueError("The database of the archive is not one of ours")   # a table can ignore an update
+    rooted = {"root_id", "rel_path"} & columns("images")
+    if rooted and (len(rooted) < 2 or not roots):
+        raise ValueError("The database of the archive is not one of ours")
+    return bool(rooted)
 
 
 def _refuse_paths_outside(db_path: Path, project_dir: Path) -> None:
@@ -1812,28 +1833,31 @@ def _refuse_paths_outside(db_path: Path, project_dir: Path) -> None:
 def _restore_scan_paths(dest_db: Path, project_dir: Path) -> int:
     """Turn the archive-relative scan paths back into paths on this machine.
 
-    The mirror of `_stage_scan_files`. Only rows whose file actually arrived are
-    rewritten: an archive exported **without** the scans has no such rows at all,
-    and one exported from a machine where a page's file had already gone keeps
-    the original absolute path — which will not resolve here, and should not,
-    because inventing a path would turn a missing file into a broken one.
+    The mirror of `_stage_scan_files`. Only a picture or a PDF that arrived in
+    the archive's `scans/` is a page's file. Every other row loses its path: an
+    archive exported from a machine where the file had already gone carries the
+    path it had *there*, and here that could be any file. The transcript stays,
+    and the batch still says which folder it was read from.
     """
     restored = 0
     conn = sqlite3.connect(str(dest_db))
     try:
-        try:
-            rows = conn.execute(
-                "SELECT id, source_path FROM transcript_pages WHERE source_path LIKE 'scans/%'"
-            ).fetchall()
-        except sqlite3.OperationalError:
+        if not conn.execute("PRAGMA table_info(transcript_pages)").fetchone():
             return 0                       # archive predates the transcript tables
+        rows = conn.execute("SELECT id, source_path FROM transcript_pages WHERE source_path IS NOT NULL").fetchall()
+        conn.execute("UPDATE transcript_pages SET source_path = NULL")
+        if conn.execute("SELECT 1 FROM transcript_pages WHERE source_path IS NOT NULL").fetchone():
+            raise ValueError("The database of the archive is not one of ours")   # a table can ignore an update
+        scans = str(project_dir / "scans")
         for page_id, rel in rows:
-            extracted = project_dir / rel
-            if not extracted.is_file():
+            if not str(rel).startswith("scans/"):
+                continue
+            extracted = library_roots.file_of_archive(scans, rel[len("scans/"):], library_roots.SCANS)
+            if not extracted or not Path(extracted).is_file():
                 continue
             conn.execute(
                 "UPDATE transcript_pages SET source_path=? WHERE id=?",
-                (str(extracted), page_id),
+                (extracted, page_id),
             )
             restored += 1
         conn.commit()
