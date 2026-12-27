@@ -5,7 +5,7 @@ import { Button, EmptyState, Icon, Tag } from '../ui'
 import { api } from './api'
 import { Column, Foot, Head, Part, PRIMARY } from './bits'
 import { ChangeItem, useWords } from './change'
-import { useDoing, useKept, useOwnDecided, useTold, useWork } from './data'
+import { useDoing, useKept, useMe, useOwnDecided, useTold, useWork } from './data'
 import { useWide } from './frame'
 import { useAgo } from './people'
 import { href, navigate, openOver, stays, useOverlay } from './route'
@@ -15,7 +15,7 @@ import { Problem, say } from './states'
 import type { Decided, Said } from './types'
 
 export function DraftPage() {
-  const t = useT(), ago = useAgo(), wide = useWide(), { draft, upload } = useWork(), message = useOverlay('message')
+  const t = useT(), ago = useAgo(), wide = useWide(), { role } = useMe(), { own: draft, upload } = useWork(), message = useOverlay('message')
   const told = useTold(!!draft), decided = useOwnDecided(), { busy, run } = useDoing(), wrongWords = useWrong()
   const data = draft ? told.data : undefined, items = data?.items ?? [], editable = !!draft && draft.state !== 'submitted'
   async function undo(said: Said) {
@@ -38,12 +38,26 @@ export function DraftPage() {
         {draft && !data ? told.error ? <Problem error={told.error} retry={() => told.refetch()} /> : <LoadingRows /> : !items.length && <EmptyState icon="edit" title={t('hub.draft.none')} hint={t('hub.draft.noneHint')} />}
         {data && <Groups told={data} heading={some => { const { record, action } = some[0] ?? {}, who = some.find(s => s.kind === 'persons')?.record ?? record
           const number = who?.kind === 'persons' ? who.number : null
-          return editable && number != null && action !== 'deleted' && <Button size="sm" icon="edit" className="mt-1 scroll-my-28" onClick={() => openOver('edit', number)}>{t('hub.person.edit')}</Button> }}
+          // An administrator edits the shared tree, where this number can be somebody else.
+          return editable && role === 'editor' && number != null && action !== 'deleted' && <Button size="sm" icon="edit" className="mt-1 scroll-my-28" onClick={() => openOver('edit', number)}>{t('hub.person.edit')}</Button> }}
           item={(said, key) => <ChangeItem key={said.id} said={said} about={key} people={data.people}>{editable && <Button size="md" variant="quiet" icon="trash" data-undo className="mt-2 -ml-3.5 scroll-my-28 wide:mt-0 wide:ml-0" disabled={busy} onClick={() => undo(said)}>{t('hub.draft.undo')}</Button>}</ChangeItem>} />}
         {!!decided.data?.length && <Part title={t('hub.draft.earlier')}><ul className={LIST}>{decided.data.map(d => <Earlier key={d.id} one={d} />)}</ul></Part>}
       </Column>
       {!wide && submit && <Foot>{submit}</Foot>}
     </>
+  )
+}
+
+/** Above every page while something waits in the draft: saving or sending is not yet publishing, and nobody noticed. */
+export function DraftBar() {
+  const t = useT(), admin = useMe().role === 'administrator', { own } = useWork()
+  if (!own?.count || own.state === 'submitted') return null
+  const returned = own.state === 'returned'
+  return (
+    <div role="status" data-draft-bar={own.state} className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-sheet px-4 pt-[calc(0.5rem+var(--safe-top))] pb-2 wide:px-6">
+      <a href={href('draft')} className="flex min-h-control min-w-36 flex-1 items-center gap-3 text-sm font-medium hover:underline"><Icon name={returned ? 'refresh' : 'edit'} className="size-5 shrink-0 text-link" />{returned && !admin ? t('hub.start.returned') : counted(t, admin ? 'hub.bar.left' : 'hub.bar.draft', own.count)}</a>
+      <Button size="md" variant="primary" onClick={() => openOver('message', 'submit')}>{t(returned ? 'hub.draft.again' : 'hub.draft.submit')}</Button>
+    </div>
   )
 }
 
@@ -62,20 +76,20 @@ function Earlier({ one }: { one: Decided }) {
 }
 
 export function SubmitSheet({ onClose }: { onClose: () => void }) {
-  const t = useT(), { draft, upload } = useWork(), { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useKept(['submit'], ''), [wrong, setWrong] = useState<string | null>(null)
+  const t = useT(), admin = useMe().role === 'administrator', { own: draft, upload } = useWork(), { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useKept(['submit'], ''), [wrong, setWrong] = useState<string | null>(null)
   if (!busy && (!draft || draft.state === 'submitted')) return <Sheet title={t('hub.draft.submit')} onClose={onClose}><p className="px-5 pb-8">{t(draft ? 'hub.start.submitted' : 'hub.draft.none')}</p></Sheet>
   if (!busy && upload) return <Sheet title={t('hub.draft.submit')} onClose={onClose}><div className="px-5 pb-6"><p>{t('hub.settle.first')}</p><a href={href('settle')} className={`mt-4 ${PRIMARY}`}>{t('hub.settle.title')}</a></div></Sheet>
   async function send() {
     setWrong(null)
     const here = stays(), error = await run(() => api.submitDraft(text.trim()))
     if (error) setWrong(wrongWords(error))
-    else { setText(''); if (here()) navigate(href('draft'), { replace: true }); say(t('hub.draft.sent')) }
+    else { setText(''); if (here()) navigate(href(admin ? 'review' : 'draft'), { replace: true }); say(t(admin ? 'hub.draft.sentOwn' : 'hub.draft.sent')) }
   }
   return (
     <Sheet title={t('hub.draft.submit')} onClose={onClose} footer={<><Button size="md" onClick={() => { setText(''); onClose() }}>{t('hub.cancel')}</Button><Button size="md" variant="primary" busy={busy} onClick={send}>{t('hub.draft.submit')}</Button></>}>
       <div className="space-y-4 px-5 pb-6">
         {wrong && <p role="alert" className="rounded-lg border border-danger px-3 py-2">{wrong}</p>}
-        <p>{t('hub.draft.submitHint')}</p>
+        <p>{t(admin ? 'hub.draft.submitOwn' : 'hub.draft.submitHint')}</p>
         <Words autoFocus optional label={t('hub.draft.message')} value={text} onChange={setText} />
       </div>
     </Sheet>

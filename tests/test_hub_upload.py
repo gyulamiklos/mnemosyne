@@ -381,6 +381,21 @@ class Broken(UploadCase):
         with self.assertRaises(HubError) as refused:
             self.send(key=key)
         self.assertEqual((refused.exception.status, uploads.OLD_DRAFT in str(refused.exception)), (409, True))
+        # The page still shows it to them, and what they undo there no longer stands in the way.
+        [change] = self.ok("/api/draft/told", cookie=cookie)["items"]
+        self.ok(f"/api/draft/changes/{change['id']}", "DELETE", cookie=cookie)
+        self.send(key=key)
+        self.assertEqual(self.db("SELECT COUNT(*) FROM drafts WHERE account_id = ?", account_id), [(0,)])
+
+    def test_a_new_administrator_submits_and_accepts_the_draft_they_had(self):
+        account_id, cookie = self.editor("Paul Promoted", "nine narrow boats")
+        self.work(CLARA, "lace maker", cookie)
+        self.assertEqual(self.as_ada(f"/api/admin/members/{account_id}/role", {"role": "administrator"}, "PUT").status, 204)
+        self.ok("/api/draft/submit", "POST", {}, cookie)
+        [proposal] = [i["id"] for i in self.ok("/api/review?state=waiting", cookie=cookie)["items"]]
+        seen = self.ok(f"/api/review/{proposal}", cookie=cookie)
+        self.ok(f"/api/review/{proposal}/decide", "POST", {"version": seen["version"], "rest": "accept"}, cookie)
+        self.assertEqual(self.ok("/api/draft", cookie=cookie)["state"], None)
 
     def test_somebody_who_is_removed_leaves_nothing_behind(self):
         trees = self.trees()

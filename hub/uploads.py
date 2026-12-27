@@ -77,7 +77,12 @@ def check_room(tree: drafts.Access) -> None:
     if own and own["state"] not in drafts.EDITABLE:
         raise Refused(409, IN_REVIEW)
     if own and not tree.edits_draft:
-        raise Refused(409, OLD_DRAFT)
+        if drafts.versions(tree.data_dir, own, tree.live_id).own():
+            raise Refused(409, OLD_DRAFT)
+        # Everything in it was undone: there is nothing left to submit, and it would stand in the way for ever.
+        drafts.discard(tree.conn, tree.data_dir, own)
+        for tree_id in (own["tree_id"], own["base_id"]):
+            tree.trees.forget(tree_id)
 
 
 def receive(tree: drafts.Access, unpacked: Path, manifest: dict) -> dict:

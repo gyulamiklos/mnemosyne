@@ -1696,6 +1696,7 @@ mnemosyne/
 │   ├── hub_desk_hands.mjs   # What these two share
 │   ├── hub_kept.mjs         # What is being written stays when the page changes under it: a draft begun elsewhere, a late answer
 │   ├── hub_back.mjs         # What is being written stays when somebody goes back and forward, on a phone and on a computer
+│   ├── hub_draft_bar.mjs    # An editor hears on every page that their changes wait; a new administrator still has the draft they had
 │   ├── hub_gathering.mjs    # A gathering: the link and its paper, guests and a viewer on phones, the review
 │   ├── hub_family.mjs       # The code for the family: joining, waiting, approving, withdrawing, inviting from a person, one's own name
 │   ├── hub_whole.mjs        # The whole end-to-end check of the shared hub, points 1 to 9, in one command; `hub_whole.py` starts its hub
@@ -2449,7 +2450,7 @@ With a personal app key, `POST /api/hub/home/compare` runs the pull above agains
 | `Review.tsx`, `Sent.tsx`, `SentPhotos.tsx`, `History.tsx` | What waits, one proposal by person, what relatives have sent and their photos, what went live and the way back. On both |
 | `Gatherings.tsx` | The links for guests, and the sheet of paper with the QR code. On both |
 | `Codes.tsx`, `Family.tsx` | The code for the whole family: making and withdrawing it; what whoever scans it sees, and the page of those who wait. On both |
-| `DraftPage.tsx` | The editor's side: what is in the draft, submitting, undoing, what came back and what became of the earlier ones. On both |
+| `DraftPage.tsx` | The editor's side: what is in the draft, submitting, undoing, what came back and what became of the earlier ones; `DraftBar`, which stands above every other page while something in the draft is not submitted. On both |
 | `Settle.tsx` | What one's own app has sent: the questions with both sides beside each other, the key for the app, and the three steps to the first tree. On both |
 | `change.tsx` | One change in words, its values side by side and the choice. The review, the draft and the history draw with it |
 | `Who.tsx`, `Give.tsx` | A name for a face, a story, a correction |
@@ -2461,6 +2462,7 @@ With a personal app key, `POST /api/hub/home/compare` runs the pull above agains
 - **One arrangement in every style**, the one of Alap: `data-arrangement="base"` on the frame brings its rules (`frame.css`). A style changes colours, letters and corners. The hub starts in Alap, light; `hub-public/first.js` decides it before the first paint, as a file of its own because of the CSP.
 - **`wide:` instead of `md:`**, because the design has the size of its frame.
 - **The address after `#` holds the place** (`route.ts`), so the back button works and the server only sees `/`. A sheet is a history entry of its own: open it with `useOverlay(name).open()`, never with a state. It closes only itself (`closeOnly`), and what goes on to another page after an answer first asks whether the reader is still there (`stays`).
+- **An editor hears on every page that a change is not public yet.** `DraftBar` stands above the page, with the button to submit; on the pages of the desk `DeskBar` says it, and the draft page itself. An editor who was made an administrator may still have a draft: `useWork` gives it as `own`, and the bar and the draft page show it. `draft` is only what an editor works in, so an old draft never stops an administrator from editing the shared tree. They submit it and accept it themselves; once everything in it is undone, the next upload throws it away (`check_room` in `hub/uploads.py`).
 - **Back does not lose what is being written.** On a phone, and in every sheet with a text, it closes the form and `useKept` keeps the words until they are sent or cancelled. The editors on a computer are those of the desktop app, each with a draft of its own that goes with the page: while one holds something unsaved, Back and Forward to another page stay where they are and a line says why (`holdBack` in `route.ts`, `desk/writing.ts`). With nothing written they lead on as always. An editor made with `EditWindow` reports itself; of any other one, a field somebody has typed into counts until it is gone from the page. `scripts/hub_back.mjs` tries it.
 - **A person has one face everywhere**, the one on their latest photo: `faces_of` in `hub/home.py` and `_faces` in `hub/review.py` follow `_best_thumb_id` of the app, which draws the tree and the panel on a computer. `tests/test_hub_people.py` compares them.
 - **Home and search are made on the server** (`hub/home.py`: `GET /api/home`, `GET /api/search?q=`), with the years and close relatives that go with each name. News are accepted proposals and contributions, not an administrator's own changes.

@@ -4,10 +4,10 @@ import { createPortal } from 'react-dom'
 import { useT } from '../SettingsContext'
 import { SkeletonList } from '../ui'
 import { Head } from './bits'
-import { MeContext, useHasTree, useHome, useForgetAfterwards, useMay, useMe, useOtherMe, useSession } from './data'
+import { MeContext, useHasTree, useHome, useForgetAfterwards, useMay, useMe, useOtherMe, useSession, useWork } from './data'
 import { Door } from './Door'
 import { CodeSheet } from './Codes'
-import { DraftPage, SubmitSheet, UndoSheet } from './DraftPage'
+import { DraftBar, DraftPage, SubmitSheet, UndoSheet } from './DraftPage'
 import { EditSheet } from './Edit'
 import { EventPage, Events } from './Events'
 import { Family, MyselfSheet, WaitingRoom } from './Family'
@@ -81,6 +81,8 @@ function Inside() {
     had.current = hasTree
   }, [hasTree, asked, t])
   const home = useHome().data, places = usePlaces(), { work } = places
+  // The draft page says it itself, and so does the bar of the desk about the draft of an editor.
+  const { own } = useWork(), bar = !!own?.count && own.state !== 'submitted' && screen !== 'draft' && !(wide && onDesk(screen) && me.role === 'editor')
   const mine = home?.me, name = mine ? nameOf(mine) : me.name
   const later = (place: { icon: Parameters<typeof Later>[0]['icon']; label: string }) => <Later icon={place.icon} title={place.label} />
   const here = screen === 'home' ? null : [places.tree, places.people, places.photos, places.events, places.documents, places.connections, ...work].find(p => p.here)?.label
@@ -117,9 +119,9 @@ function Inside() {
       case 'give': return me.role === 'viewer' && <GiveSheet key={value} about={value} onClose={close} />
       // The photo is the one under it, or it is named: on a computer the viewer is not in the address.
       case 'who': { const [face, photo = over.get('photo') ?? ''] = value.split('@'); return may.send && may.seesPhotos && /^\d+(,\d+,\d+,\d+)?$/.test(face) && /^\d+$/.test(photo) && <WhoSheet key={value} face={face} photo={Number(photo)} onClose={close} /> }
-      case 'message': return screen === 'review' && id && me.role === 'administrator' ? <ProposalSheet key={value} id={id} what={value} onClose={close} /> : (screen === 'draft' || onDesk(screen)) && me.role === 'editor' && <SubmitSheet onClose={close} />
+      case 'message': return value === 'submit' ? may.edit && <SubmitSheet onClose={close} /> : screen === 'review' && id && me.role === 'administrator' ? <ProposalSheet key={value} id={id} what={value} onClose={close} /> : null
       case 'settling': return may.edit && <SettlingSheet key={value} what={value} onClose={close} />
-      case 'undo': return me.role === 'editor' && <UndoSheet key={value} id={value} onClose={close} />
+      case 'undo': return may.edit && <UndoSheet key={value} id={value} onClose={close} />
       case 'restore': return me.role === 'administrator' && <RestoreSheet key={value} id={value} onClose={close} />
       case 'look': return may.edit && <LookSheet value={value} onClose={close} />
       case 'menu': return <MenuSheet onClose={close} />
@@ -143,6 +145,7 @@ function Inside() {
         <OfflineBar />
         <div className="min-h-0 flex-1">
           <Shell fills={wide ? onDesk(screen) : screen === 'tree'} foot={!hasTree ? [places.home, ...work] : [places.home, places.tree, places.people, ...places.pictures.filter(p => p.to === 'photos' || p.to === 'events')]} waiting={work.some(p => !!p.count)}
+            above={bar && <DraftBar />}
             groups={[{ title: t('hub.nav.family'), places: hasTree ? [places.home, places.tree, places.people] : [places.home] }, { title: t('hub.nav.pictures'), places: hasTree ? places.pictures : [] }, { title: t('hub.nav.work'), places: work }].filter(g => g.places.length)}
             me={mine && { href: href('person', mine.id), name, face: <Portrait project={home!.tree} face={mine.face} name={mine} className="size-9!" /> }}
             actions={[{ icon: 'settings', label: t('hub.set.title'), onClick: () => openOver('settings') }, other, { icon: 'power', label: t('hub.leave.title'), onClick: () => openOver('leave') }]}>
