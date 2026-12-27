@@ -18,6 +18,10 @@ UMask=0077
 # What comes in larger than 1 MB is put down for a moment: on the encrypted disk, not in /tmp.
 Environment=TMPDIR=/var/lib/mnemosyne-hub/tmp
 LimitCORE=0
+# Its own journal: the record of visits goes after 28 days, the system's log stays as it is.
+LogNamespace=mnemosyne-hub
+# The rest stays with the system; a larger server gives more by itself.
+MemoryMax=70%
 
 # It may write its data and nothing else, and talk only to this machine (Caddy is in front).
 ProtectSystem=strict

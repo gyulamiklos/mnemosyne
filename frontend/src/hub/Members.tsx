@@ -15,7 +15,7 @@ import { PersonPicker } from './Search'
 import { Sheet } from './Sheet'
 import { alert, useTrouble } from './SignIn'
 import { Problem, say } from './states'
-import type { Invited, Member, Members as Everybody, OnePerson, PersonLine, Sight } from './types'
+import type { Account, Invited, Member, Members as Everybody, OnePerson, PersonLine, Sight } from './types'
 
 const roleName = (role: Member['role']) => `hub.role.${role}`
 
@@ -141,16 +141,27 @@ export function useDay() {
   return (at: string) => new Date(at).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
+/** What goes with an administrator who is removed or made an editor, and who stays. */
+function Goes({ account: a, unknown }: { account: Account; unknown: number }) {
+  const t = useT(), NAMED = 5, kinds = (['invitations', 'codes', 'links'] as const).filter(k => a.handed_out[k])
+  const more = a.let_in.length - NAMED, names = a.let_in.slice(0, NAMED).join(', ') + (more > 0 ? ` ${t('hub.member.andMore', { n: more })}` : '')
+  const about = [
+    kinds.length > 0 && t('hub.member.goes', { what: kinds.map(k => t(`hub.member.goes.${k}`, { n: a.handed_out[k] })).join(', ') }),
+    a.let_in.length > 0 && t('hub.member.letIn', { names }),
+    a.role === 'administrator' && unknown > 0 && t('hub.member.noMaker', { n: unknown })].filter(Boolean)
+  return <div data-goes>{about.map(line => <p key={String(line)} className="mt-2 text-sm [overflow-wrap:anywhere]">{line}</p>)}</div>
+}
+
 /** One member: who they are in the tree, what they may do, and the way out. */
 export function MemberSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const t = useT(), day = useDay(), trouble = useTrouble(), me = useMe(), { does, busy, error } = useDoes(), waits = useWaits()
   const members = useMembers(), all = members.data
   const m = all && [...all.accounts, ...all.viewers, ...all.newcomers, ...all.invitations].find(o => o.id === id)
-  const [choosing, setChoosing] = useState(false), [sure, setSure] = useState<'away' | 'password' | null>(null), [made, setMade] = useState<Invited | null>(null)
+  const [choosing, setChoosing] = useState(false), [sure, setSure] = useState<'away' | 'password' | 'editor' | null>(null), [made, setMade] = useState<Invited | null>(null)
   const leave = (done: string) => () => { onClose(); say(done) }
   if (!all || !m) return <Sheet title={t('hub.members.title')} onClose={onClose}><p className="px-5 pb-6 text-soft">{members.error ? trouble(members.error) : all ? t('hub.member.gone') : t('hub.loading')}</p></Sheet>
   if (made) return <Sheet key="made" title={t('hub.member.newPassword')} onClose={onClose}><LinkReady made={made} text={t('hub.member.passwordReady', { name: m.name })} /></Sheet>
-  const open = !!m.expires_at, newcomer = m.role === 'newcomer', account = !open && !newcomer && m.role !== 'viewer', mine = account && m.name === me.name
+  const open = !!m.expires_at, newcomer = m.role === 'newcomer', account = !open && !newcomer && m.role !== 'viewer', mine = account && m.name === me.name, signsIn = all.accounts.find(a => a.id === id)
   const claim = claimOf(all, m), who = personOf(all, m) ?? claim, { outside } = waits(m), also = claim && alsoOf(all, m, claim.id)
   return (
     <Sheet title={m.name} onClose={onClose}>
@@ -164,10 +175,15 @@ export function MemberSheet({ id, onClose }: { id: string; onClose: () => void }
         {account && !mine && (
           <div>
             <p aria-hidden="true" className="mb-1.5 text-sm text-soft">{t('hub.member.role')}</p>
-            <Segmented label={t('hub.member.role')} value={m.role} disabled={busy} className="w-full *:h-control! *:flex-1"
-              onChange={r => { if (r !== m.role && (r === 'editor' || r === 'administrator')) does(() => api.setRole(m.id, r), () => say(t('hub.member.roleSet'))) }}
+            <Segmented label={t('hub.member.role')} value={sure === 'editor' ? sure : m.role} disabled={busy} className="w-full *:h-control! *:flex-1"
+              onChange={r => { if (r === m.role) setSure(null); else if (r === 'editor') setSure(r); else if (r === 'administrator') does(() => api.setRole(m.id, r), () => say(t('hub.member.roleSet'))) }}
               options={[{ value: 'editor', label: t('hub.role.editor') }, { value: 'administrator', label: t('hub.role.administrator') }]} />
-            <p className="mt-1.5 text-sm text-soft">{t(`hub.role.${m.role}About`)}</p>
+            <p className="mt-1.5 text-sm text-soft">{t(`hub.role.${sure === 'editor' ? sure : m.role}About`)}</p>
+            {sure === 'editor' && signsIn && <div className="mt-4">
+              <p className="font-medium">{t('hub.member.editorSure', { name: m.name })}</p>
+              <Goes account={signsIn} unknown={all.links_without_maker} />
+              <div className="mt-3 buttons"><Button size="md" onClick={() => setSure(null)}>{t('hub.cancel')}</Button><Button size="md" variant="danger" busy={busy} onClick={() => does(async () => { await api.setRole(m.id, 'editor'); setSure(null) }, () => say(t('hub.member.roleSet')))}>{t('hub.member.editorGo')}</Button></div>
+            </div>}
           </div>
         )}
         {!open && all.tree && <div>
@@ -183,9 +199,10 @@ export function MemberSheet({ id, onClose }: { id: string; onClose: () => void }
             <p className="font-medium">{t('hub.member.passwordSure', { name: m.name })}</p>
             <p className="mt-1 text-sm text-soft">{t('hub.member.passwordAbout')}</p>
             <div className="mt-3 buttons"><Button size="md" onClick={() => setSure(null)}>{t('hub.cancel')}</Button><Button size="md" variant="primary" busy={busy} onClick={() => does(async () => setMade(await api.forgetPassword(m.id)))}>{t('hub.member.passwordGo')}</Button></div>
-          </> : sure ? <>
+          </> : sure === 'away' ? <>
             <p className="font-medium">{t(open ? 'hub.member.withdrawSure' : newcomer ? 'hub.new.refuseSure' : 'hub.member.removeSure', { name: m.name })}</p>
             <p className="mt-1 text-sm text-soft">{t(open ? 'hub.member.withdrawAbout' : newcomer ? 'hub.new.refuseAbout' : m.role === 'viewer' ? 'hub.member.removeViewer' : 'hub.member.removeAccount')}</p>
+            {signsIn && <Goes account={signsIn} unknown={all.links_without_maker} />}
             <div className="mt-3 buttons"><Button size="md" onClick={() => setSure(null)}>{t('hub.cancel')}</Button><Button size="md" variant="danger" busy={busy} onClick={() => does(() => api.remove(m.id), leave(t(open ? 'hub.member.withdrawn' : 'hub.member.removed', { name: m.name })))}>{t(open ? 'hub.member.withdraw' : newcomer ? 'hub.new.refuse' : 'hub.member.remove')}</Button></div>
           </> : <div className="buttons">
             {!open && !newcomer && <Button size="md" disabled={busy} onClick={() => does(() => api.endSessions(m.id), () => say(t('hub.member.ended', { name: m.name })))}>{t('hub.member.end')}</Button>}

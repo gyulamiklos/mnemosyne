@@ -12,20 +12,20 @@ same content) and `documents.stored_name` is the file. No path of the disk is in
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
 import sqlite3
 import threading
 from contextlib import closing
-from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, String, create_engine, select
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, create_engine, event, select
 from sqlalchemy.orm import Session
 
-from backend.database import Base, Event, Face, Image, Person, Relation, configure_engine, configure_readonly_engine, init_db_schema
+from backend.database import Event, Face, Image, Person, configure_engine, configure_readonly_engine, init_db_schema
 from backend.open_project import OpenProject
 from backend.tree_apply import Files, flushed, flushed_folder
 
@@ -38,8 +38,8 @@ NO_FILE = "-"      # a document whose file the sender did not have either
 FILLED_IN = {"images": {"mtime": 0.0, "scan_status": "done"}, "faces": {"embedding": b""},
              "event_persons": {"featured": 0}}
 
-WEB_ADDRESS = re.compile(r"https?://|www\.", re.I)      # as in the package: anything else may be a path, or a script
-RELATIONS = ("parent", "spouse", "sibling")
+OVERWRITE = "PRAGMA secure_delete = ON"      # what is deleted is overwritten; for every connection that writes
+SPARE_BYTES = 256 * 2**20
 
 # Held by everything that changes a tree, adds a file, or removes trees and files. So no file is
 # taken for unused between being stored and being named by a row, a draft is not written to while
@@ -178,8 +178,36 @@ class Trees:
 
 def make_engine(path: Path, configure):
     engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
+    event.listen(engine, "connect", lambda connection, _: connection.execute(OVERWRITE))
     configure(engine)
     return engine
+
+
+def opened(path: Path) -> sqlite3.Connection:
+    """For writing without the ORM."""
+    conn = sqlite3.connect(path)
+    conn.execute(OVERWRITE)
+    return conn
+
+
+def forget_deleted(path: Path, anew: bool = False) -> None:
+    """After a change: the write-ahead file, which still has the pages of before, is emptied.
+    `anew` also writes the whole database again, so its file holds what the tree holds and nothing
+    else, whichever version made it.
+
+    Those who read are not held up. The change counts already, so nothing here is an error: what
+    a long reader or a full disk prevents is done after a later change or at the next start."""
+    steps = ["PRAGMA wal_checkpoint(TRUNCATE)"]
+    # Once in the write-ahead file, once in the temporary folder, and some to spare.
+    if anew and shutil.disk_usage(path.parent).free > 3 * path.stat().st_size + SPARE_BYTES:
+        steps.insert(0, "VACUUM")
+    with closing(opened(path)) as db:
+        db.execute("PRAGMA busy_timeout = 500")
+        for step in steps:
+            try:
+                db.execute(step).fetchall()
+            except sqlite3.Error as error:
+                logging.getLogger(__name__).warning("%s of a tree has to wait: %s", step, error)
 
 
 # --- filling it ------------------------------------------------------------------------
@@ -230,12 +258,6 @@ def _write_tree(unpacked: Path, dest: Path, files: Path) -> None:
         image["content_hash"] = image["original_hash"]
         for only_in_package in ("original_hash", "width", "height"):
             del image[only_in_package]
-    for row in tables["documents"]:
-        if row["is_text"] and row["stored_name"]:
-            try:
-                (unpacked / "documents" / row["stored_name"]).read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                raise PackageError("documents: a text that is none")
     for row in tables["documents"] + tables["document_files"]:
         row["stored_name"] = store(unpacked / "documents" / row["stored_name"], files) if row["stored_name"] else NO_FILE
 
@@ -262,7 +284,6 @@ def _write_tree(unpacked: Path, dest: Path, files: Path) -> None:
             raise PackageError("a row points at something that is not in the package")
         refuse_private(db)
     _upgrade(dest, notes=True)
-    _check_readable(dest)
 
 
 def store(source: Path, files: Path) -> str:
@@ -311,59 +332,17 @@ def refuse_private(db: sqlite3.Connection) -> None:
                       f"SELECT 1 FROM {table} WHERE person_id IN {hidden}")
 
 
-def _is_number(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value.bit_length() < 64
+_KINDS = ((Boolean, "flag"), (DateTime, "moment"), (Float, "decimal"), (Integer, "number"), (String, "text"))
 
 
-# SQLite stores a text in a column of numbers, and neither a package nor a handler that takes a
-# plain dict has to come from a program of ours.
-_FITS = (
-    (Boolean, lambda v: isinstance(v, bool) or v in (0, 1)),
-    (DateTime, lambda v: isinstance(v, datetime)),
-    (Float, lambda v: isinstance(v, float) or _is_number(v)),
-    (Integer, _is_number),
-    (String, lambda v: isinstance(v, str)),
-)
+def kind_of(column) -> str | None:
+    """What a column of the tables holds, in the words of `package_format`."""
+    return next((kind for type_, kind in _KINDS if isinstance(column.type, type_)), None)
 
 
 def unfit(column, value) -> str | None:
-    """Why no tree may hold this value in this column of a mapper, without repeating it."""
-    kind = column.columns[0].type
-    fits = next((check for type_, check in _FITS if isinstance(kind, type_)), None)
-    if value is not None and fits and not fits(value):
-        return f"{column.key} cannot be this"
-    if value and column.key == "hidden_auto_events" and not _is_list_of_texts(value):
-        return f"{column.key} cannot be this"
-    if value and column.key == "url" and not WEB_ADDRESS.match(value):
-        return "An address begins with http:// or https://"
-    return None
-
-
-def _is_list_of_texts(value: str) -> bool:
-    try:
-        said = json.loads(value)
-    except (ValueError, RecursionError):
-        return False
-    return isinstance(said, list) and all(isinstance(v, str) for v in said)
-
-
-def _check_readable(path: Path) -> None:
-    """One value nobody can read would break the whole list it is in, for everybody."""
-    engine = make_engine(path, configure_readonly_engine)
-    try:
-        with Session(engine) as db:
-            for mapper in Base.registry.mappers:
-                if mapper.local_table.name in fmt.TABLES:
-                    for row in db.query(mapper.class_):
-                        for column in mapper.column_attrs:
-                            if wrong := unfit(column, getattr(row, column.key)):
-                                raise PackageError(f"{mapper.local_table.name}: {wrong}")
-            if db.scalar(select(Relation.id).where(Relation.type.not_in(RELATIONS)).limit(1)):
-                raise PackageError("relations: unknown type")
-    except (ValueError, TypeError) as error:
-        raise PackageError(f"a value that cannot be read: {type(error).__name__}") from error
-    finally:
-        engine.dispose()
+    """Why no tree may hold this value in this column of a mapper: the rule a package is checked by."""
+    return fmt.unfit(column.key, kind_of(column.columns[0]), value)
 
 
 # --- copies ----------------------------------------------------------------------------
@@ -385,6 +364,9 @@ def copy_tree(data_dir: Path, tree_id: str) -> str:
     folder.mkdir(parents=True)
     try:
         copy_sqlite(source, folder / DB_NAME)
+        # Before anybody reads it: with a write-ahead file no reader and no writer waits for the other.
+        with closing(opened(folder / DB_NAME)) as db:
+            db.execute("PRAGMA journal_mode = WAL")
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
@@ -430,7 +412,7 @@ def _upgrade(path: Path, notes: bool = False) -> None:
     finally:
         engine.dispose()
     if not notes:
-        with closing(sqlite3.connect(path)) as db, db:
+        with closing(opened(path)) as db, db:
             made = [(n,) for (n,) in db.execute("SELECT id FROM person_notes") if n not in there]
             db.executemany("DELETE FROM person_notes WHERE id = ?", made)
 
@@ -446,6 +428,8 @@ def start(conn: sqlite3.Connection, data_dir: Path) -> None:
     for folder in _inside(data_dir / "trees"):
         if folder.name not in known:
             shutil.rmtree(folder, ignore_errors=True)
+    if now := current(conn):
+        forget_deleted(tree_folder(data_dir, now["tree_id"]) / DB_NAME, anew=True)
     tidy_files(conn, data_dir)
 
 

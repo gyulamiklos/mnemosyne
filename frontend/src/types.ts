@@ -1315,8 +1315,12 @@ export interface PullPreview {
   records: Record<PullKind, PullRecord[]>
   /** The hub's live tree, compared in both directions (`hub_home.py`). */
   home?: boolean
-  /** Records of the hub that belong to something private here, and are left out. */
-  private?: number
+  still_there?: StillThere
+}
+
+/** What is private here and still on the hub, in the hub's words. Only this computer is told. `there` is its page on the hub. */
+export interface StillThere extends Pick<PullPreview, 'names' | 'family'> {
+  records: (Pick<PullRecord, 'id' | 'people' | 'label' | 'type' | 'date' | 'here_id'> & { kind: PullKind; there: string | null })[]
 }
 
 export interface PullChoice {

@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from backend import photo_date, positions, tree_apply, tree_compare as compare
 from backend.tree_compare import TABLES, Item, Record, Tree
 
-from . import access, history, live, sight, writing
+from . import access, history, live, package_format as fmt, sight, writing
 from .submissions import Refused
 
 DRAFT, SUBMITTED, RETURNED = "draft", "submitted", "returned"
@@ -263,7 +263,7 @@ def check_own_values(items: list[Item], choices: dict[str, Any]) -> dict[str, An
             out[item_id] = {"value": photo_date.read(value)}
         elif fields[item_id] in ("type", "bbox_json", "stored_name"):
             raise ValueError("only one of the two")
-        elif fields[item_id] == "url" and not live.WEB_ADDRESS.match(value):
+        elif fields[item_id] == "url" and not fmt.WEB_ADDRESS.match(value):
             raise Refused(422, "An address begins with http:// or https://")
     return out
 
@@ -296,7 +296,7 @@ def _rebuild(conn: sqlite3.Connection, data_dir: Path, draft: sqlite3.Row, live_
         if live_id:
             base_id = live.copy_tree(data_dir, live_id)
         tree_id = live.copy_tree(data_dir, base_id)
-        with closing(sqlite3.connect(_database(data_dir, tree_id))) as tree:
+        with closing(live.opened(_database(data_dir, tree_id))) as tree:
             outcome = tree_apply.apply(tree, base, theirs, choices, tree_apply.Files(live.files_folder(data_dir)))
         if outcome.refused:
             raise NotSettled(outcome.refused)

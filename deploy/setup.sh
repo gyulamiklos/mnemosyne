@@ -62,7 +62,9 @@ load_env
 
 say "Services"
 install -m 644 "$here"/mnemosyne-hub.service "$here"/mnemosyne-hub-backup.service \
-  "$here"/mnemosyne-hub-backup.timer /etc/systemd/system/
+  "$here"/mnemosyne-hub-backup.timer "$here"/mnemosyne-hub-visits.service "$here"/mnemosyne-hub-visits.timer \
+  /etc/systemd/system/
+install -m 644 "$here"/journald@mnemosyne-hub.conf /etc/systemd/
 cat > /usr/local/bin/hub-admin <<'ADMIN'
 #!/usr/bin/env bash
 # python3 -m hub.admin with the hub's settings, as the hub's user. See docs/hub-server.md
@@ -125,7 +127,7 @@ fi
 install -d -m 700 -o "$HUB_USER" -g "$HUB_USER" "$HUB_STATE/data" "$STAGING" "$HUB_STATE/tmp"
 
 bash "$here/update.sh"
-systemctl enable --quiet --now mnemosyne-hub-backup.timer
+systemctl enable --quiet --now mnemosyne-hub-backup.timer mnemosyne-hub-visits.timer
 
 say "Caddy"
 new=$(mktemp)

@@ -7,6 +7,7 @@ this Python, and its `pip` does nothing. setup.sh is only checked for syntax.
 
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -43,7 +44,7 @@ esac
 """
 PYTHON3 = """#!/bin/bash
 mkdir -p "$3/bin"
-printf '#!/bin/bash\\n[ "$1 $2" = "-m pip" ] && exit 0\\nexec "%s" "$@"\\n' "$REAL_PYTHON" > "$3/bin/python"
+printf '#!/bin/bash\\n[ "$1 $2" = "-m pip" ] && { echo "$*" >> "$STUB/pip"; exit 0; }\\nexec "%s" "$@"\\n' "$REAL_PYTHON" > "$3/bin/python"
 chmod +x "$3/bin/python"
 """
 
@@ -93,7 +94,7 @@ def new_version(folder: Path, change=None) -> Path:
     shutil.copytree(ROOT / "hub", folder / "hub", ignore=shutil.ignore_patterns("dist", "__pycache__"))
     shutil.copytree(ROOT / "backend", folder / "backend", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(ROOT / "deploy", folder / "deploy")
-    shutil.copy(ROOT / "requirements-hub.txt", folder)
+    shutil.copy(ROOT / "requirements-hub.lock", folder)
     stand_in_page(folder / "hub" / "dist")
     if change:
         change(folder / "hub")
@@ -240,6 +241,20 @@ class Backup(DeployCase):
         listed = self.done(self.server.run(self.script("restore.sh"))).stdout.splitlines()
         self.assertEqual(listed[:-1], [day(13), first, second], "the unfinished one is not offered")
 
+    def test_without_a_target_the_night_is_no_failure_but_a_backup_by_hand_is(self):
+        conf = self.server.root / "etc" / "backup.conf"
+        conf.write_text('BACKUP_TARGET=""\n')
+        self.assertIn("No backup is set up", self.done(self.server.run(self.script("backup.sh"), "nightly")).stdout)
+        by_hand = self.server.run(self.script("backup.sh"))
+        self.assertNotEqual(by_hand.returncode, 0)
+        self.assertIn("BACKUP_TARGET is empty", by_hand.stderr)
+        self.assertFalse(self.target.exists())
+        conf.write_text(f'BACKUP_TARGET="{self.target}"\n')
+        self.done(self.server.run(self.script("backup.sh"), "nightly"))
+        self.assertEqual(len(self.backups()), 1)
+        conf.unlink()
+        self.assertNotEqual(self.server.run(self.script("backup.sh"), "nightly").returncode, 0)
+
     def test_a_failed_backup_deletes_nothing(self):
         old = self.target / "2020-01-01_010000"
         old.mkdir(parents=True)
@@ -365,6 +380,38 @@ class Update(DeployCase):
         self.assertEqual((self.server.current(), self.schema()), (old, schema))
         self.assertEqual(self.clara(), clara)
 
+    def test_an_interrupted_update_starts_the_hub_again(self):
+        clara, old = self.clara(), self.server.current()
+        script, copying = old / "hub" / "backup.py", self.box / "copying"
+        script.write_text(script.read_text().replace("    live.copy_sqlite(source, dest)\n", f"""    Path({str(copying)!r}).touch()
+    __import__("time").sleep(60)
+""", 1))
+        for name, number in (("v2", signal.SIGINT), ("v3", signal.SIGHUP), ("v4", signal.SIGTERM)):
+            with self.subTest(name):
+                # In a group of its own, which a terminal would stop as a whole.
+                update = subprocess.Popen(["bash", str(new_version(self.box / name) / "update.sh")], env=self.server.env,
+                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                end = time.monotonic() + 60
+                while not copying.exists() and time.monotonic() < end:
+                    time.sleep(0.05)
+                self.assertTrue(copying.exists())
+                os.killpg(update.pid, number)
+                said = update.communicate(timeout=60)[0]
+                self.assertNotEqual(update.returncode, 0, said)
+                self.assertIn("The version before answers again", said)
+                self.assertEqual(list((self.server.root / "app" / "releases").iterdir()), [old], "the running one is still there")
+                self.assertEqual(self.server.current(), old)
+                self.assertEqual(self.clara(), clara)
+                self.assertEqual(list((self.server.state / "staging").iterdir()), [])
+                copying.unlink()
+
+    def test_only_the_tested_packages_are_installed(self):
+        said = (self.server.root / "stub" / "pip").read_text()
+        self.assertIn("--require-hashes -r", said)
+        self.assertIn("requirements-hub.lock", said)
+        self.assertEqual((self.server.current() / "venv" / "requirements-hub.lock").read_bytes(),
+                         (ROOT / "requirements-hub.lock").read_bytes())
+
     def test_a_copy_that_fails_never_takes_the_place_of_the_data(self):
         clara, schema, old = self.clara(), self.schema(), self.server.current()
         script = old / "hub" / "backup.py"
@@ -390,10 +437,72 @@ class Sealed(unittest.TestCase):
         self.assertEqual(sealed._place(Path("/data"), "a/b.jpg"), Path("/data/a/b.jpg"))
 
 
+class Packages(unittest.TestCase):
+    def test_every_package_has_one_version_and_hashes(self):
+        first, *lines = (ROOT / "requirements-hub.lock").read_text().splitlines()
+        self.assertRegex(first, r"^# Renewed \d{4}-\d\d-\d\d$")
+        entries = [e.strip() for e in re.sub(r"\\\n", "", "\n".join(lines)).splitlines() if e.strip() and e[0] != "#"]
+        for entry in entries:
+            self.assertRegex(entry, r"^[a-z0-9-]+==\S+( ;.*?)?(\s+--hash=sha256:[0-9a-f]{64})+$")
+        locked = {entry.split("==")[0] for entry in entries}
+        wanted = {name.strip().lower() for name in (ROOT / "requirements-hub.txt").read_text().split()}
+        self.assertEqual(wanted - locked, set(), "run deploy/renew-packages.sh")
+
+
+@unittest.skipUnless(shutil.which("cryptsetup"), "cryptsetup is not installed")
+class DiskHeader(unittest.TestCase):
+    """On a small file. Reading and changing a header needs no root, opening the disk does."""
+
+    def test_the_copy_opens_a_disk_whose_header_is_damaged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            image, header = Path(folder) / "disk", Path(folder) / "header"
+            with open(image, "wb") as file:
+                file.truncate(32 * 2**20)
+
+            def cryptsetup(*args, said: str) -> int:
+                return subprocess.run(["cryptsetup", *args], input=said, text=True, capture_output=True, timeout=60).returncode
+
+            def opens(said: str) -> bool:
+                return cryptsetup("open", "--test-passphrase", "--key-file", "-", str(image), said=said) == 0
+
+            def disk(command: str, said="") -> subprocess.CompletedProcess:
+                env = {**os.environ, "HUB_APP": folder, "HUB_IMAGE": str(image), "HUB_HEADER": str(header)}
+                return subprocess.run(["bash", str(ROOT / "deploy" / "disk.sh"), command], input=said, env=env, text=True,
+                                      capture_output=True, timeout=60)
+
+            old, new = "an invented passphrase", "another invented one"
+            self.assertEqual(cryptsetup("luksFormat", "--type", "luks2", "--batch-mode", "--pbkdf", "pbkdf2",
+                                        "--pbkdf-force-iterations", "1000", "--key-file", "-", str(image), said=old), 0)
+            for _ in range(2):      # the second takes the place of the first
+                result = disk("header")
+                self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(header.stat().st_mode & 0o077, 0, "root alone may read it")
+            first = header.read_bytes()
+            result = disk("passphrase", f"{old}\n{new}\n")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotEqual(header.read_bytes(), first, "the one with the old passphrase is gone")
+            with open(image, "r+b") as file:
+                file.write(bytes(16 * 2**20))
+            self.assertFalse(opens(new))
+            self.assertEqual(cryptsetup("luksHeaderRestore", "--batch-mode", str(image), "--header-backup-file", str(header), said=""), 0)
+            self.assertEqual((opens(new), opens(old)), (True, False))
+
+
 class Scripts(unittest.TestCase):
+    def test_the_record_of_visits_has_a_journal_of_its_own_and_an_end(self):
+        def unit(name: str) -> str:
+            return (ROOT / "deploy" / name).read_text()
+        self.assertIn("\nLogNamespace=mnemosyne-hub\n", unit("mnemosyne-hub.service"))
+        commands = [line for line in unit("mnemosyne-hub-visits.service").splitlines() if line.startswith("ExecStart=")]
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertIn("--namespace=mnemosyne-hub ", command, "the system's own log stays as it is")
+        for name in ("mnemosyne-hub-visits.service", "mnemosyne-hub-visits.timer", "journald@mnemosyne-hub.conf"):
+            self.assertIn(name, unit("setup.sh"))
+
     def test_syntax(self):
         scripts = sorted((ROOT / "deploy").glob("*.sh"))
-        self.assertEqual(len(scripts), 8)
+        self.assertEqual(len(scripts), 9)
         for script in scripts:
             result = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
             self.assertEqual((result.returncode, result.stderr), (0, ""), script.name)

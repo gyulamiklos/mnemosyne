@@ -27,7 +27,7 @@ from PIL import Image as Pil
 
 from hub import package_format as fmt
 from . import export_utils, privacy
-from .hub_client import HubError, api_of, open_request  # noqa: F401  (callers catch hub_package.HubError)
+from .hub_client import HubError, an_object, api_of, open_request, read_answer  # noqa: F401  (callers catch hub_package.HubError)
 from .image_utils import IMAGE_EXTENSIONS, load_image_bgr
 
 WEB_QUALITY = 85
@@ -385,4 +385,4 @@ def send(package: Path, hub_url: str, key: str, timeout: float = 600, progress: 
                 hub_url, key, f"{api_of(key)}/{to}", method="PUT", timeout=timeout,
                 body=_Counted(body, size, progress) if progress else body,
                 headers={"Content-Type": "application/zip", "Content-Length": str(size)}) as answer:
-            return json.loads(answer.read())
+            return an_object(read_answer(answer))

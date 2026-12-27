@@ -149,6 +149,7 @@ def open_member_session(conn: sqlite3.Connection, member_id: str, old_token: str
     conn.execute("BEGIN IMMEDIATE")
     try:
         _drop_sessions(conn, old_token)
+        conn.execute("UPDATE members SET opened_at = COALESCE(opened_at, ?) WHERE id = ?", (created, member_id))
         conn.executemany(
             "INSERT INTO sessions (token_hash, member_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
             [(token_hash, m, created, expires) for m in members])

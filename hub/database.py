@@ -260,6 +260,12 @@ MIGRATIONS = [
     # Of a member who came with a family code: they come back with their name and this. NULL is somebody
     # with a personal link only, and '' somebody who has to choose a new one first.
     "ALTER TABLE members ADD COLUMN password_hash TEXT",
+    # Which administrator made a personal link, and when it was first opened. NULL is not known: a link
+    # from before, or one that the desktop app made with the key of the branch.
+    """
+    ALTER TABLE members ADD COLUMN made_by TEXT REFERENCES accounts(id);
+    ALTER TABLE members ADD COLUMN opened_at INTEGER;
+    """,
 ]
 
 

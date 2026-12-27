@@ -23,8 +23,9 @@ import re
 import sqlite3
 import zipfile
 import zlib
+from datetime import datetime
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
 
 from backend import photo_date, positions      # neither imports anything of the app
 
@@ -42,6 +43,8 @@ ONLY_AN_ADMINISTRATOR = "The hub has no tree yet, and only an administrator can 
 SEVERAL_BRANCHES = "The hub has several branches, so it cannot tell which one the first tree belongs to"
 MAX_ENTRIES = 200_000
 MAX_DATABASE_BYTES = 512 * 2**20
+MAX_VALUE_BYTES = 16 * 2**20     # one text; SQLite counts a whole row with it
+MAX_ROWS = 2_000_000             # of all tables together
 
 
 def connection_code(address: str, key: str) -> str:
@@ -112,6 +115,15 @@ for _table, _columns in _LAYOUT.items():
     REFERENCES[_table] = [(name, target.rstrip("?"), target.endswith("?"))
                           for name, _, target in _split if target]
 
+# What a column holds. Everything that is not named here is a text.
+_NUMBERS = set("""id person_id person_a_id person_b_id relation_id image_id cluster_id document_id note_id source_id event_id
+    thumbnail_face_id sort_order marker year birth_year christening_year death_year burial_year marriage_year divorce_year
+    width height""".split())
+_KINDS = {"det_score": "decimal", "is_text": "flag", "is_placeholder": "flag", "exif_date": "moment"}
+
+WEB_ADDRESS = re.compile(r"https?://|www\.", re.I)      # anything else may be a path, or a script
+RELATIONS = ("parent", "spouse", "sibling")
+
 _STABLE_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 _STORED_NAME = re.compile(r"[A-Za-z0-9-]{1,80}(\.[a-z0-9]{1,10})?")
 
@@ -119,6 +131,75 @@ _STORED_NAME = re.compile(r"[A-Za-z0-9-]{1,80}(\.[a-z0-9]{1,10})?")
 class PackageError(Exception):
     """This is not a package of this format, or it is damaged."""
 
+
+# --- what a value may be ---------------------------------------------------------------
+
+def kind_of(table: str, column: str) -> str:
+    if column in _NUMBERS or (table, column) == ("clusters", "label"):
+        return "number"
+    return _KINDS.get(column, "text")
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value.bit_length() < 64
+
+
+# SQLite stores a text in a column of numbers, and neither a package nor a handler that takes a
+# plain dict has to come from a program of ours. A moment is a text only in the database.
+_FITS: dict[str, Callable[[Any], bool]] = {
+    "flag": lambda v: isinstance(v, bool) or v in (0, 1),
+    "moment": lambda v: isinstance(v, datetime),
+    "decimal": lambda v: isinstance(v, float) or _is_number(v),
+    "number": _is_number,
+    "text": lambda v: isinstance(v, str),
+}
+
+
+def unfit(column: str, kind: str | None, value: Any) -> str | None:
+    """Why no tree may hold this value in this column, without repeating it. No `kind`: it may be anything."""
+    if value is not None and kind and not _FITS[kind](value):
+        return f"{column} cannot be this"
+    if value and column == "hidden_auto_events" and not _is_list_of_texts(value):
+        return f"{column} cannot be this"
+    if value and column == "url" and not WEB_ADDRESS.match(value):
+        return "An address begins with http:// or https://"
+    return None
+
+
+def _is_list_of_texts(value: str) -> bool:
+    try:
+        said = json.loads(value)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(said, list) and all(isinstance(v, str) for v in said)
+
+
+def _is_stored_moment(value: Any) -> bool:
+    """As a project keeps it: a day, or a day with a time, and no time zone."""
+    try:
+        return re.match(r"\d{4}-\d\d-\d\d", value) is not None and datetime.fromisoformat(value).tzinfo is None
+    except (TypeError, ValueError):
+        return False
+
+
+def check_values(tables: dict[str, list[list]]) -> None:
+    """One value nobody can read would break the whole list it is in, for everybody."""
+    for table, columns in TABLES.items():
+        kinds = [(at, column, kind_of(table, column)) for at, column in enumerate(columns)]
+        for row in tables[table]:
+            for at, column, kind in kinds:
+                if kind == "moment":
+                    wrong = None if row[at] is None or _is_stored_moment(row[at]) else f"{column} cannot be read"
+                else:
+                    wrong = unfit(column, kind, row[at])
+                if wrong:
+                    raise PackageError(f"{table}: {wrong}")
+    at = TABLES["relations"].index("type")
+    if any(row[at] not in RELATIONS for row in tables["relations"]):
+        raise PackageError("relations: unknown type")
+
+
+# --- the tables ------------------------------------------------------------------------
 
 def format_of(tables: dict[str, list]) -> int:
     """The oldest format that can say it. The rows are dicts, or lists as `read_rows` gives them."""
@@ -335,6 +416,13 @@ def _unpack(zf: zipfile.ZipFile, dest: Path, branch_id: str, max_bytes: int, nee
     for folder in ("images", "thumbs", "documents"):
         (dest / folder).mkdir()
     hashes = {name: _extract(zf, name, dest / name) for name in files}
+    at, text = (TABLES["documents"].index(c) for c in ("stored_name", "is_text"))
+    for row in rows["documents"]:
+        if row[text] and row[at]:
+            try:
+                (dest / "documents" / row[at]).read_text(encoding="utf-8")
+            except UnicodeDecodeError as error:
+                raise PackageError("documents: a text that is none") from error
     if digest(manifest, rows, hashes) != manifest["digest"]:
         raise PackageError("the digest does not match the content")
     return manifest
@@ -345,6 +433,8 @@ def _manifest(raw: bytes, branch_id: str) -> dict:
         manifest = json.loads(raw)
         if type(manifest["format"]) is not int or manifest["format"] not in FORMATS:
             raise PackageError(f"format {manifest['format']!r}, this program reads {' and '.join(map(str, FORMATS))}")
+        for name in ("title", "published_at"):      # half a character can be neither stored nor shown
+            str(manifest[name]).encode()
         good = (set(manifest) == {"format", "branch_id", "title", "published_at", "digest", "counts"}
                 and all(isinstance(manifest[k], str) for k in ("title", "published_at", "digest"))
                 and 0 < len(manifest["title"].strip()) <= 200 and isinstance(manifest["counts"], dict))
@@ -371,24 +461,35 @@ def _own_database(sent: Path, dest: Path, number: int) -> tuple[set[str], dict[s
     """Copy the expected rows into a database made here.
 
     A SQLite file can carry views, triggers and expressions. None of that is ever opened
-    again after this.
+    again after this, and what would give more than the file holds is refused before it is read.
     """
     conn = sqlite3.connect(f"{sent.as_uri()}?mode=ro&immutable=1", uri=True)
     try:
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
         conn.execute("PRAGMA trusted_schema = OFF")
-        if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-            raise PackageError(f"{DATABASE} is damaged")
-        found = {}
+        conn.execute("PRAGMA ignore_check_constraints = ON")     # they would be worked out, and ours has none
+        found, computed = {}, False
         for kind, name in conn.execute(
                 "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall():
             if kind != "table" or name not in TABLES:
                 raise PackageError(f"unexpected {kind} in {DATABASE}")
-            found[name] = {r[1] for r in conn.execute(f"PRAGMA table_xinfo({name})")}
+            columns = conn.execute(f"PRAGMA table_xinfo({name})").fetchall()
+            computed |= any(default is not None or hidden for *_, default, _, hidden in columns)
+            found[name] = {c[1] for c in columns}
         if found != {t: set(columns_in(number, t)) for t in tables_in(number)}:
             raise PackageError(f"{DATABASE} does not have the expected tables")
+        if computed:
+            raise PackageError(f"computed columns in {DATABASE}")
+        if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise PackageError(f"{DATABASE} is damaged")
+        if sum(conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in found) > MAX_ROWS:
+            raise PackageError(f"too many rows in {DATABASE}")
         rows = read_rows(conn)
+    except sqlite3.DataError as error:       # SQLite's word for more than the limit
+        raise PackageError(f"a value in {DATABASE} is too long") from error
     finally:
         conn.close()
+    check_values(rows)
     conn = sqlite3.connect(dest)
     try:
         create_tables(conn, number)

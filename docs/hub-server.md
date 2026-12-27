@@ -31,6 +31,13 @@ Prices change, so look at the provider's page, for example [Hetzner Cloud](https
    ```
    It asks for a **passphrase for the encrypted disk**, twice, at least 14 characters. Put it into your password manager first: it is nowhere on the server, and without it nobody can open the disk. The disk takes all the free room but 8 GB.
 
+   It also makes a copy of the disk's **header**. If those few megabytes are ever damaged, the passphrase alone opens nothing. On your own computer, fetch the copy and delete it on the server:
+   ```bash
+   scp root@203.0.113.10:/root/mnemosyne-hub-disk-header.img .
+   ssh root@203.0.113.10 rm /root/mnemosyne-hub-disk-header.img
+   ```
+   Keep it where you keep the passphrase, never on the server.
+
    At the end it must say `https://hub.example.com answers`. It does not change how you log in. If you still log in with a password, change that to a key yourself.
 7. Open `https://hub.example.com/healthz` in a browser. It says `ok`.
 
@@ -79,6 +86,11 @@ Prices change, so look at the provider's page, for example [Hetzner Cloud](https
   sudo bash mnemosyne-hub/deploy/update.sh
   ```
   If the new version does not answer, the one before runs again by itself. Running `setup.sh` as in step 6 instead does the same and also renews the system settings.
+- **Newer packages for the hub:** the first page tells an administrator when they are more than 60 days old. On your own computer, in the project's folder ([uv](https://docs.astral.sh/uv/) has to be installed):
+  ```bash
+  deploy/renew-packages.sh
+  ```
+  It takes the newest ones, runs the hub's tests with them, which takes some minutes, and writes them into `requirements-hub.lock`. Then install as a new version of the hub. The server installs exactly what is in that file.
 - **Is the backup running?** Nothing sends you a message if it fails, so look now and then:
   ```bash
   systemctl list-timers mnemosyne-hub-backup.timer
@@ -90,7 +102,9 @@ Prices change, so look at the provider's page, for example [Hetzner Cloud](https
   ```
   The provider may restart the server too, so look at the page now and then. `sudo hub-lock` closes the hub by hand.
 - **Restarts:** security updates install themselves, but the server never restarts by itself. When one is due, the first page of the hub says so to an administrator. Then: `sudo reboot`, wait a minute, `hub-unlock`.
-- **Another passphrase for the disk:** `sudo bash /opt/mnemosyne-hub/current/deploy/disk.sh passphrase`
+- **Another passphrase for the disk:** `sudo bash /opt/mnemosyne-hub/current/deploy/disk.sh passphrase`. It makes a new copy of the header too: fetch it as in step 6, and delete the old one, which still opens the disk with the old passphrase.
+- **A new copy of the header of the disk:** `sudo bash /opt/mnemosyne-hub/current/deploy/disk.sh header`, then as in step 6.
+- **Who visited, and when,** is kept for 28 days, apart from the system's log: `sudo journalctl --namespace=mnemosyne-hub`. The addresses of visitors are in it.
 - **What is in the backup:** everything on the hub, encrypted. Only `secret.asc` opens it, neither the server nor the storage box. What you withdraw from the hub stays in the backups for 14 days. The server can also delete its backups, so switch on the storage box's own snapshots if it has them.
 
 ## If something goes wrong
@@ -98,13 +112,14 @@ Prices change, so look at the provider's page, for example [Hetzner Cloud](https
 | What you see | What to do |
 |---|---|
 | `https://… does not answer yet` | Usually the domain. Repeat the check in step 4. When it is right: `sudo systemctl restart caddy`, wait a minute. Otherwise `sudo journalctl -u caddy -n 50` says why there is no certificate. A firewall on the provider's page must let ports 80 and 443 through |
-| The page says it is closed for maintenance | Usually the server was restarted: `sudo hub-unlock`. If that says the hub is open already: `sudo systemctl restart mnemosyne-hub`, then `sudo journalctl -u mnemosyne-hub -n 50` |
+| The page says it is closed for maintenance | Usually the server was restarted: `sudo hub-unlock`. If that says the hub is open already: `sudo systemctl restart mnemosyne-hub`, then `sudo journalctl -u mnemosyne-hub --namespace=+mnemosyne-hub -n 50` |
 | The app says the key is wrong | Copy it again without spaces. A lost key cannot be shown again. The hub goes on without it: sign in as administrator, take a key of your own under **Sync** (Szinkronizálás) and use that in the app. **Never `revoke` the branch the tree came from**: every link of a viewer and a guest would stop working, new ones too |
 | An administrator forgot the password | `sudo hub-admin password "Name"` sets a new one and signs them out everywhere; `sudo hub-admin accounts` shows the names |
 | Photos are refused, or "no room" | `df -h /var/lib/mnemosyne-hub` shows the encrypted disk. Accept or refuse what waits under **Review** (Átnézés) on the hub; a decided photo no longer waits in full size |
 | The backup fails | `sudo bash /opt/mnemosyne-hub/current/deploy/backup.sh` shows the reason. `Permission denied`: the key of step 8 is not on the storage box. `Host key verification failed`: the storage box has a new identity; ask its provider whether that is right before you delete `/etc/mnemosyne-hub/known_hosts` |
 | You cannot log in over SSH | Use the console on the provider's page. `sudo ufw status` must list your SSH port |
 | Data is lost or damaged | From your own computer: `ssh root@203.0.113.10 'bash /opt/mnemosyne-hub/current/deploy/restore.sh latest' < ~/mnemosyne-backup-key/secret.asc`. Without `latest` it lists the backups, and takes a name from the list instead. The secret key is only in the server's memory while this runs |
+| `hub-unlock` refuses the right passphrase | The header of the disk may be damaged. Copy yours back to the server, then `sudo cryptsetup luksHeaderRestore /var/lib/mnemosyne-hub.luks --header-backup-file mnemosyne-hub-disk-header.img` and `sudo hub-unlock`. Only with the copy made last: another one makes it worse |
 | The passphrase of the disk is lost | While the hub is open, make a backup at once. Then set the server up anew and restore. If it is closed as well, the last backup is what is left |
 | The whole server is gone | Order a new one, then steps 4 to 6 and 8 to 9 with the `public.asc` you have (do **not** make a new pair of keys), then restore as in the row above. The old links and the key work again if the domain is the same |
 

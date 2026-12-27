@@ -5,7 +5,7 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -112,6 +112,21 @@ class FirstPage(ReviewCase):
             self.assertFalse(told("administrator"))
             app.RESTART_DUE.touch()
             self.assertEqual([told(r) for r in ("administrator", "editor", "viewer", "newcomer")], [True, False, False, False])
+
+    def test_an_administrator_hears_when_the_packages_are_old(self):
+        def told(role: str = "administrator") -> bool:
+            with mock.patch.object(app, "identity", return_value=("Somebody", role, None)), \
+                    mock.patch.object(home, "page", return_value={}):
+                return app.show_home(None, None, None).get("packages_old", False)
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(app, "PACKAGES", Path(folder) / "lock"):
+            self.assertFalse(told(), "at home there is no such file")
+            for days, old in ((0, False), (60, False), (61, True)):
+                app.PACKAGES.write_text(f"# Renewed {date.today() - timedelta(days=days)}\nsegno==1.0\n")
+                self.assertEqual(told(), old, days)
+            self.assertEqual([told(r) for r in ("editor", "viewer", "newcomer")], [False] * 3)
+            app.PACKAGES.write_text("segno==1.0\n")
+            self.assertFalse(told())
 
     def test_news_are_what_went_live_and_disappear_when_it_goes_back(self):
         self.ok(f"/api/persons/{CLARA}", "PATCH", {"occupation": "beekeeper"})

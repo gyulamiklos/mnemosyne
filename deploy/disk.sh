@@ -5,6 +5,7 @@
 #   sudo hub-unlock              after a restart
 #   sudo hub-lock                closes it again
 #   sudo bash disk.sh passphrase another passphrase
+#   sudo bash disk.sh header     a copy of the header, without which no passphrase opens the disk
 # Without a terminal the passphrase is read from standard input.
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/common.sh"
@@ -12,7 +13,7 @@ LEAVE_GB=8            # for the system, its updates and two versions of the hub
 SMALLEST_GB=5
 SHORTEST=14
 
-[ "$(id -u)" = 0 ] || die "run this with sudo"
+need_root
 
 ask() {   # ask <question> -> $answer
   if [ -t 0 ]; then read -rsp "$1: " answer; echo >&2; else IFS= read -r answer || true; fi
@@ -83,6 +84,17 @@ create() {
   mount_disk "$HUB_STATE"
   chmod 755 "$HUB_STATE"
   say "The encrypted disk is open"
+  header || echo "WARNING: no copy of the disk's header was made; try: sudo bash disk.sh header" >&2
+}
+
+# A few damaged megabytes at the start of the file would lock everybody out for good.
+header() {
+  [ -e "$HUB_IMAGE" ] || die "there is no encrypted disk yet; run setup.sh"
+  rm -f "$HUB_HEADER.new"
+  (umask 077; cryptsetup luksHeaderBackup "$HUB_IMAGE" --header-backup-file "$HUB_HEADER.new") || return 1
+  mv -f "$HUB_HEADER.new" "$HUB_HEADER"
+  say "A copy of the disk's header: $HUB_HEADER"
+  echo "Copy it to your own computer, keep it with the passphrase, then delete it here."
 }
 
 unlock() {
@@ -97,7 +109,7 @@ unlock() {
   fi
   load_env
   systemctl start "$SERVICE"
-  healthy || die "the disk is open, but the hub does not answer. See: journalctl -u $SERVICE -n 50"
+  healthy || die "the disk is open, but the hub does not answer. See: $LOOK"
   say "The hub is open"
 }
 
@@ -121,9 +133,11 @@ passphrase() {
   # In memory only; cryptsetup takes the second one from a file.
   printf %s "$old" | cryptsetup luksChangeKey --key-file - "$HUB_IMAGE" <(printf %s "$answer")
   say "The passphrase is changed"
+  header || die "the passphrase is changed, but no new copy of the disk's header was made"
+  echo "Delete the copies you had before: with one of them the old passphrase opens the disk."
 }
 
 case "${1:-}" in
-  create|unlock|lock|passphrase) "$1" ;;
-  *) die "usage: disk.sh create | unlock | lock | passphrase" ;;
+  create|unlock|lock|passphrase|header) "$1" ;;
+  *) die "usage: disk.sh create | unlock | lock | passphrase | header" ;;
 esac

@@ -9,7 +9,7 @@ from anyio import CapacityLimiter, to_thread
 from PIL import Image, ImageCms, ImageOps
 
 from . import access
-from .submissions import MAX_RECORDING_BYTES, Refused, photo_type, recording_type
+from .submissions import MAX_RECORDING_BYTES, Refused, photo_type, recording_type, transparent
 
 QUALITY = 92
 EXIF_PART, TAKEN, DIGITIZED = 0x8769, 0x9003, 0x9004
@@ -80,7 +80,7 @@ def _plain(picture: Image.Image) -> Image.Image:
                                                 ImageCms.createProfile("sRGB"), outputMode="RGB")
         except (ImageCms.PyCMSError, OSError, ValueError):
             pass
-    if picture.mode in ("RGBA", "LA", "PA") or "transparency" in picture.info:
+    if transparent(picture):
         picture = picture.convert("RGBA")
         out = Image.new("RGB", picture.size, "white")
         out.paste(picture, mask=picture.getchannel("A"))

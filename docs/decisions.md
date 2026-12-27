@@ -2,6 +2,41 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-27 · The hub's server gets tested packages and limits (unattended decision, awaiting the user's approval)
+- **Decision:** the server installs only what `requirements-hub.lock` names, with hashes. The file, the 60 days, the memory limit, the copy of the disk's header and the 30 days for visits are the task; how is mine.
+- **Mine:** the 60 days count from the day the file was renewed, not from the installation, because old packages installed today are old. The memory limit is 70 % of the server's memory. Visits are kept for 28 days, because whole days are deleted, once a day. The copy of the header lies in `/root` until the user takes it away.
+- **The price:** renewing needs `uv` and some minutes, for the hub's tests run with the new packages.
+- **To undo:** `LogNamespace` and `MemoryMax` in `deploy/mnemosyne-hub.service`, `packages_old` in `hub/app.py`, the `pip` line in `deploy/update.sh`.
+
+## 2026-12-27 · What became private at home is deleted on the hub's own page (unattended decision, awaiting the user's approval)
+- **Decision:** the comparison names what is private here and still on the hub, with a link to each. The app itself deletes nothing there.
+- **Why:** the app key can fetch the tree and send a package, no more. Deleting with it would make a stolen key able to empty the tree. The hub's page has the deletion, the question before it and the history.
+- **Mine:** the list has what the export holds back as private, not what only a share profile keeps at home. A photo opens ticked in the hub's gallery.
+- **The price:** many records are deleted one by one.
+- **To undo:** `_still_there` in `backend/hub_home.py`, `StillOnTheHub` in `HubBranches.tsx`.
+
+## 2026-12-27 · A photo folder of an archive counts only after Locate (unattended decision, awaiting the user's approval)
+- **Decision:** every photo folder that comes with a project ZIP waits for Locate, also when a folder of that name is here. The rule is the task; how it is kept is mine.
+- **Mine:** a mark in the database (`library_roots.from_archive`, schema v28). A photo found here by its content is used at once, as before, but no longer brings its folder along: the project gets a new entry for it, and a name given to the folder by hand is lost then. A picture is told by its file name ending, not by looking inside. A page of a scan whose file did not come in the archive loses its path and keeps its transcript.
+- **The price:** the user's own ZIP, opened on the computer where the folder is at the same place, asks for Locate too if the photos were not at hand when it was made.
+- **To undo:** `_mark_archive_roots` in `backend/export_utils.py`; without the mark a folder counts as before.
+
+## 2026-12-27 · With an administrator go the invitations they made (unattended decision, awaiting the user's approval)
+- **Decision:** removing an administrator, or making them an editor, withdraws their open invitations, family codes and personal links. The withdrawal is the task; the rest is mine.
+- **Mine:** relatives who are already in stay in. The page names those who came in with a link or a code of this administrator and asks to look through them. Making somebody an editor now asks first, also when nothing is withdrawn.
+- **To undo:** `_HANDED_OUT` in `hub/accounts.py`, `Goes` in `frontend/src/hub/Members.tsx`. What was withdrawn does not come back.
+
+## 2026-12-27 · Every package is checked value by value, with limits (unattended decision, awaiting the user's approval)
+- **Decision:** a published branch and what the app pulls are now checked like the tree of the hub: one value that does not suit its column refuses the whole package, with the table and the column in the message.
+- **Mine, the limits:** one value up to 16 MB, 2 million rows in all tables together, no computed columns or default values. No package the app makes comes near them.
+- **The price:** a branch with a damaged value, which went through before, is refused until the value is corrected. A branch published earlier stays readable on the hub, but an app refuses to pull it if it holds such a value.
+- **To undo:** `check_values`, `MAX_VALUE_BYTES` and `MAX_ROWS` in `hub/package_format.py`.
+
+## 2026-12-27 · A text brings no control and no picture from another site (the pictures: decided by the user; the rest an unattended decision, awaiting the user's approval)
+- **Decision:** in notes, stories, descriptions and answers of the assistant a picture from another site is shown nowhere; its address stands there as a link. The user decided this. Pictures of the app and the project still appear.
+- **Mine:** the renderer has a list of what may pass, not of what may not: headings, lists, tables, emphasis, links, pictures. Of HTML typed by hand, colours, sound, video and drawings go too; the words inside a button or a field stay. The box of a task list is a sign (☐ ☑). On the hub only the page of a link may send a form.
+- **Why:** a list of what is forbidden misses what nobody thought of.
+- **To undo:** `TEXT_ONLY` and the two hooks in `frontend/src/markdown.ts`; `form-action` in `SECURITY_HEADERS` of `hub/app.py`.
 ## 2026-12-27 · Back waits for an open editor on the hub (unattended decision, awaiting the user's approval)
 - **Decision:** on a computer, Back and Forward do not leave a page whose editor holds something unsaved; one line says to save or close it first. With nothing written nothing is held. On a phone Back closes the form, and the words are there when it is opened again.
 - **Why:** the editors on a computer are those of the desktop app, a dozen of them with drafts of their own. Keeping each draft beyond its page would mean changing all of them, and an old draft could come back over a tree that has changed.
@@ -254,10 +289,10 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 - **Decision:** found by attacking the hub on purpose; these are mine:
   1. **A package with a value that does not suit its column is refused whole**, with the table and the column in the message: a word as a year, an unknown kind of relation, a source link that is not `http(s)`, a text document that is not UTF-8.
   2. **Every request body is read as JSON where JSON is expected**, whatever content type it claims, so the check for private fields cannot be passed by. A broken body is 422.
-  3. **A large picture is handled in one copy.** The limit of 120 megapixels stays.
+  3. **A large picture is handled in one copy.** The limit of 120 megapixels stays; a transparent one may have 40 (decided by the user, 2026-12-27), because it needs a second copy.
 - **Why:** 1: repairing a value would change somebody's tree without asking, and leaving it in breaks pages for everybody. The cost is that an honest but damaged project is refused until the named value is corrected.
 - **Left as it was, for the user to decide:** the original file of a refused contribution stays on the hub, with the place a phone wrote into it; ending a member's sessions does not end the key of their desktop app.
-- **Undo:** 1 is `unfit` and `_check_readable` in `hub/live.py`; 2 is `refuse_unwanted` in `hub/allowlist.py`; 3 is `hub/media.py` and `hub/alike.py`.
+- **Undo:** 1 is `unfit` and `check_values` in `hub/package_format.py`; 2 is `refuse_unwanted` in `hub/allowlist.py`; 3 is `hub/media.py` and `hub/alike.py`.
 - **Affects:** `hub/live.py`, `hub/writing.py`, `hub/allowlist.py`, `hub/app.py`, `hub/media.py`, `hub/alike.py`.
 
 ## 2026-12-25 · One code for the whole family, with rights the administrator chooses

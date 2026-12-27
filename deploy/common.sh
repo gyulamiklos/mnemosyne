@@ -14,8 +14,10 @@ HUB_ETC=${HUB_ETC:-/etc/mnemosyne-hub}
 HUB_USER=mnemosyne-hub
 SERVICE=mnemosyne-hub
 HEALTH_SECONDS=${HEALTH_SECONDS:-30}
-HUB_IMAGE=/var/lib/mnemosyne-hub.luks
+HUB_IMAGE=${HUB_IMAGE:-/var/lib/mnemosyne-hub.luks}
 HUB_MAPPER=mnemosyne-hub
+HUB_HEADER=${HUB_HEADER:-/root/mnemosyne-hub-disk-header.img}      # to be taken off the server, see disk.sh
+LOOK="journalctl -u $SERVICE --namespace=+$SERVICE -n 50"           # the hub's own journal and what systemd says of it
 BACKUP_PUBLIC_KEY=$HUB_ETC/backup-public.asc
 STAGING=$HUB_STATE/staging      # belongs to the hub's user, on the same disk as the data
 
@@ -39,8 +41,9 @@ as_hub() {
 
 # hub_python <release folder> <arguments>
 hub_python() {
-  local release=$1; shift
-  (cd "$release" && as_hub venv/bin/python "$@")
+  # Not called `release`: interrupted in here, a script's way back would see this folder as its own.
+  local version_folder=$1; shift
+  (cd "$version_folder" && as_hub venv/bin/python "$@")
 }
 
 load_env() {
@@ -66,10 +69,14 @@ healthy() {
 # --- the backup's target -------------------------------------------------------------
 # Everything goes through rsync, so the storage box needs no shell and a folder works too.
 
-load_target() {
+read_target() {
   [ -f "$HUB_ETC/backup.conf" ] || die "$HUB_ETC/backup.conf is missing; run setup.sh first"
   BACKUP_TARGET="" BACKUP_SSH_PORT=22
   . "$HUB_ETC/backup.conf"
+}
+
+load_target() {
+  read_target
   [ -n "$BACKUP_TARGET" ] || die "no backup is set up: BACKUP_TARGET is empty in $HUB_ETC/backup.conf"
   BACKUP_TARGET=${BACKUP_TARGET%/}
   export RSYNC_RSH="ssh -p $BACKUP_SSH_PORT -i $HUB_ETC/backup_key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$HUB_ETC/known_hosts"

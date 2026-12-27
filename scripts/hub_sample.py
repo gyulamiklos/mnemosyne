@@ -203,7 +203,8 @@ def odd_files(folder: Path, data: Path, address: str) -> None:
 
 
 HOSTILE = """<img src=x onerror="top.ranHere=1"><svg onload="top.ranHere=1"></svg><script>top.ranHere=1</script>""" \
-    """ [link](javascript:top.ranHere=1) <a href="javascript:top.ranHere=1">a</a> \"'>{{7*7}}"""
+    """ [link](javascript:top.ranHere=1) <a href="javascript:top.ranHere=1">a</a> \"'>{{7*7}}""" \
+    """ ![p](https://elsewhere.example/p.png) <button style="top:0" class="foreign">b</button>"""
 # What the program itself writes and reads: a name of a file or a kind of thing, and not a text somebody has typed.
 NOT_TYPED = {"stable_id", "stored_name", "path", "mime_type", "key", "type", "sex", "doc_type", "event_type", "source_type", "fact",
              "bbox_json", "content_hash", "hidden_auto_events", "scan_status", "url", "role"}

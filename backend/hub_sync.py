@@ -182,7 +182,7 @@ def review(session_factory, source_db: Path, hub: Hub, selection: dict,
            splits: Callable[[Path], list], progress) -> dict:
     """The contents of the package that would be sent, read out of that package."""
     progress("connecting", 0, 0)
-    branch = hub.call("/branch")
+    branch = hub.branch()
 
     def look(package_db: Path) -> tuple[dict, dict]:
         contents = share_contents.describe(source_db, package_db)
@@ -232,7 +232,7 @@ def publish(session_factory, source_db: Path, hub: Hub, selection: dict, profile
     `seen` is the highest number of each kind now, kept with the profile to tell later what is new.
     `proband` is whom the project has pinned: the hub's tree opens there."""
     progress("connecting", 0, 0)
-    branch = hub.call("/branch")
+    branch = hub.branch()
     if first:
         _nothing_waits(session_factory, hub, branch["id"])
     cache = source_db.parent / CACHE_DIR
@@ -345,7 +345,7 @@ def _settle(db, hub: Hub, branch_id: str) -> None:
     decided = ours.filter(HubSubmission.hub_status != HubSubmission.status)
     # A hub with a tree of its own takes no decision from here. Its "not found" would look as if all were told.
     if not saved.count() and not decided.count() or is_personal(hub.key) or \
-            hub.call("/submissions?limit=1").get("reviewed_here") is True:
+            hub.submissions("limit=1").get("reviewed_here") is True:
         return
 
     def told(call: Callable[[], Any]) -> None:
@@ -371,11 +371,11 @@ def _settle(db, hub: Hub, branch_id: str) -> None:
 def collect(session_factory, project_dir: Path, hub: Hub, progress) -> dict:
     """Fetch what is new. A file is saved and recorded here before the hub is told that it
     may delete its own; stopping anywhere in between only means that a step is repeated."""
-    branch_id = hub.call("/branch")["id"]
+    branch_id = hub.branch()["id"]
     items: list[dict] = []
     reviewed_there = False      # the hub has a tree of its own, and decides there what is sent for it
     while True:
-        page = hub.call(f"/submissions?status=new&limit=200&offset={len(items)}")
+        page = hub.submissions(f"status=new&limit=200&offset={len(items)}")
         items += page["items"]
         reviewed_there = page.get("reviewed_here") is True
         if not page["items"] or len(items) >= page["total"]:
@@ -417,7 +417,7 @@ def collect(session_factory, project_dir: Path, hub: Hub, progress) -> dict:
 
 def settle(session_factory, hub: Hub) -> None:
     """After a decision, without holding it up."""
-    branch_id = hub.call("/branch")["id"]
+    branch_id = hub.branch()["id"]
     db = session_factory()
     try:
         _settle(db, hub, branch_id)

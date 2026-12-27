@@ -112,32 +112,51 @@ def open_request(url: str, key: str, path: str, *, method: str = "GET", body: by
     except urllib.error.HTTPError as error:
         with error:
             try:
-                detail = json.loads(error.read(MAX_ANSWER))["detail"]
-            except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException):
+                detail = str(_json(error.read(MAX_ANSWER))["detail"])[:500]
+            except (ValueError, KeyError, TypeError, OSError, RecursionError, http.client.HTTPException):
                 detail = error.reason
         code = {401: "refused", 429: "wait"}.get(error.code) or {
-            ONLY_AN_ADMINISTRATOR: "no_tree", SEVERAL_BRANCHES: "several_branches"}.get(str(detail))
+            ONLY_AN_ADMINISTRATOR: "no_tree", SEVERAL_BRANCHES: "several_branches"}.get(detail)
         raise HubError(f"The hub refused: {detail}", error.code, code) from error
     except (OSError, ValueError, http.client.HTTPException) as error:
         raise HubError(f"The hub could not be reached: {error}", code="unreachable") from error
 
 
-def _read(answer) -> Any:
+def _json(raw: bytes) -> Any:
+    """ValueError or RecursionError for what could not be passed on as JSON again: half a character,
+    a number that is none, a list without an end."""
+    said = json.loads(raw)
+    json.dumps(said, ensure_ascii=False, allow_nan=False).encode()
+    return said
+
+
+def read_answer(answer) -> Any:
     """What the hub says, None for nothing."""
     try:
         raw = answer.read(MAX_ANSWER + 1)
         if len(raw) > MAX_ANSWER:
-            raise HubError("The hub's answer is not as expected")
-        return json.loads(raw) if raw else None
-    except (OSError, ValueError, http.client.HTTPException) as error:
+            raise _unexpected()
+        return _json(raw) if raw else None
+    except (OSError, ValueError, RecursionError, http.client.HTTPException) as error:
         raise HubError(f"The hub's answer could not be read: {error}") from error
 
 
+def _unexpected() -> HubError:
+    return HubError("The hub's answer is not as expected")
+
+
 def _checked(info) -> dict:
-    """It names a folder here, so nothing the hub says is taken unchecked."""
-    if not (isinstance(info, dict) and re.fullmatch(r"[A-Za-z0-9-]{1,64}", str(info.get("id")))):
-        raise HubError("The hub's answer is not as expected")
+    """What a hub says of a branch. The id names a folder here, so nothing is taken unchecked."""
+    if not (isinstance(info, dict) and isinstance(info.get("id"), str) and re.fullmatch(r"[A-Za-z0-9-]{1,64}", info["id"])
+            and isinstance(info.get("title"), str) and type(info.get("bytes", 0)) is int and info.get("bytes", 0) >= 0):
+        raise _unexpected()
     return info
+
+
+def an_object(said: Any) -> dict:
+    if not isinstance(said, dict):
+        raise _unexpected()
+    return said
 
 
 def is_personal(key: str) -> bool:
@@ -161,7 +180,31 @@ class Hub:
         with open_request(self.url, self.key, f"{self.api}{path}", body=data,
                           method=method or ("GET" if body is None else "POST"),
                           headers={"Content-Type": "application/json"} if data else None) as answer:
-            return _read(answer)
+            return read_answer(answer)
+
+    def branch(self) -> dict:
+        return _checked(self.call("/branch"))
+
+    def submissions(self, query: str) -> dict:
+        page = an_object(self.call(f"/submissions?{query}"))
+        if not (isinstance(page.get("items"), list) and type(page.get("total")) is int):
+            raise _unexpected()
+        return page
+
+    def links(self, kind: str) -> list[dict]:
+        """`kind`: members or events."""
+        listed = self.call(f"/{kind}")
+        if not (isinstance(listed, list) and all(isinstance(link, dict) for link in listed)):
+            raise _unexpected()
+        return listed
+
+    def make_link(self, kind: str, about: dict) -> dict:
+        """`link` is the whole address, which an older hub leaves to the app."""
+        made = an_object(self.call(f"/{kind}", about))
+        link = made.get("link") or made.get("path")
+        if not isinstance(link, str):
+            raise _unexpected()
+        return {**made, "link": link if made.get("link") else self.url + link}
 
     def file(self, submission_id: str):
         return open_request(self.url, self.key, f"/api/publisher/submissions/{submission_id}/file", timeout=120)
@@ -209,7 +252,7 @@ def set_up(project_id: str, url: str, key: str) -> dict:
     if not key:
         raise HubError("The key is missing", code="key")
     try:
-        title = str(_checked(Hub(url, key).call("/branch")).get("title") or "")[:200]
+        title = Hub(url, key).branch()["title"][:200]
     except HubError as error:
         if error.code is None:
             # A hub of before has other words for its refusal. Without one, something else answers here.
@@ -260,15 +303,15 @@ class Branch:
     def info(self) -> dict:
         try:
             with self.open("branch") as answer:
-                info = _read(answer)
+                info = read_answer(answer)
         except HubError as error:
             if error.status == 401:
                 raise HubError("The link of the branch is not valid, or it was revoked", 401, "branch_refused") from error
             if error.status == 404:
                 raise HubError("Nothing is published in this branch yet", 404, "branch_empty") from error
             raise
-        if type(_checked(info).get("bytes")) is not int:
-            raise HubError("The hub's answer is not as expected")
+        if "bytes" not in _checked(info):
+            raise _unexpected()
         return info
 
 
@@ -285,7 +328,7 @@ class Live:
         return open_request(self.hub.url, self.hub.key, f"{self.hub.api}/{what}", timeout=max(timeout, 900))
 
     def info(self) -> dict:
-        return _checked(self.hub.call("/branch"))
+        return self.hub.branch()
 
 
 def read_link(link: str) -> Branch:

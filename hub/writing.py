@@ -38,6 +38,8 @@ def transaction(project: live.HubProject) -> Iterator[Session]:
                 numbers.remember()
     finally:
         engine.dispose()
+    if db.info["changed"]:
+        live.forget_deleted(project.folder / live.DB_NAME)
 
 
 def _configure(engine) -> None:

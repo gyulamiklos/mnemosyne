@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sends a consistent copy of the hub's data to the target in backup.conf and keeps 14 days.
 # Every file is encrypted before it leaves, and sent once; hub/sealed.py says what lies there.
-# The timer mnemosyne-hub-backup runs it every night. By hand: sudo bash backup.sh
+# The timer mnemosyne-hub-backup runs it every night, with `nightly`. By hand: sudo bash backup.sh
 set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/common.sh"
 KEEP_DAYS=14
@@ -9,6 +9,11 @@ KEEP_DAYS=14
 need_root
 need_open
 load_env
+if [ "${1:-}" = nightly ]; then
+  read_target
+  # Not a failure every night, which would hide a real one.
+  if [ -z "$BACKUP_TARGET" ]; then say "No backup is set up: BACKUP_TARGET is empty in $HUB_ETC/backup.conf"; exit 0; fi
+fi
 load_target
 [ -s "$BACKUP_PUBLIC_KEY" ] || die "$BACKUP_PUBLIC_KEY is missing: make the keys with deploy/backup-key.sh on your own computer"
 if grep -q "PRIVATE KEY" "$BACKUP_PUBLIC_KEY"; then

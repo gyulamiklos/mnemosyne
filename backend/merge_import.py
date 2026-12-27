@@ -1422,7 +1422,7 @@ def execute_merge(
                         img.get('source_path'), lr_local, _sha256_file)
                     zip_path = img['path']   # e.g. "images/42_photo.jpg"
                     if found:
-                        new_abs, owns_file = found[0], False
+                        new_abs, owns_file = found, False
                         if conn.execute("SELECT 1 FROM images WHERE path = ?", (new_abs,)).fetchone():
                             img_id_remap[img['id']] = conn.execute(
                                 "SELECT id FROM images WHERE path = ?", (new_abs,)).fetchone()[0]

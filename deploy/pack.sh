@@ -5,5 +5,5 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 out=${1:-mnemosyne-hub.tar.gz}
 (cd frontend && npm run build:hub --silent)
-tar -czf "$out" --exclude=__pycache__ --transform='s,^,mnemosyne-hub/,' hub backend deploy requirements-hub.txt
+tar -czf "$out" --exclude=__pycache__ --transform='s,^,mnemosyne-hub/,' hub backend deploy requirements-hub.lock
 echo "$out"

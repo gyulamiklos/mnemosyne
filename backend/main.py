@@ -937,9 +937,6 @@ async def import_project(file: UploadFile = File(...)):
         info = export_utils.import_project_zip(data, PROJECTS_DIR)
     except (ValueError, KeyError, Exception) as e:
         raise HTTPException(400, f"Import failed: {e}")
-    # Photo folders the archive's photos were found in on this machine.
-    for root_sid, folder in (info.get("root_locations") or {}).items():
-        project_manager.set_root_location(info["id"], root_sid, folder)
 
     try:
         project = project_manager.switch_project(info["id"])
@@ -1374,7 +1371,8 @@ LOCATE_SAMPLE = 20
 def locate_library_root(root_id: int, body: dict, db: Session = Depends(get_db)):
     """Tell the app where a root's folder is on this machine. Checked first: of
     up to LOCATE_SAMPLE of the root's photos, at least one must exist under the
-    given folder, so a wrong pick is refused instead of saved. On success the
+    given folder, so a wrong pick is refused instead of saved; of a folder that
+    came with an archive only pictures inside it count. On success the
     location goes to config.json, cached paths are refreshed and the missing
     check re-runs."""
     root = db.get(DBLibraryRoot, root_id)
@@ -1388,7 +1386,8 @@ def locate_library_root(root_id: int, body: dict, db: Session = Depends(get_db))
     rels = [r[0] for r in db.query(DBImage.rel_path)
             .filter(DBImage.root_id == root_id, DBImage.rel_path.isnot(None))
             .order_by(DBImage.id).limit(LOCATE_SAMPLE).all()]
-    matched = sum(1 for rel in rels if Path(library_roots.resolve(folder, rel)).exists())
+    found = library_roots.file_of_archive if root.from_archive else library_roots.resolve
+    matched = sum(1 for rel in rels if (path := found(folder, rel)) and Path(path).exists())
     if rels and matched == 0:
         return {"ok": False, "matched": 0, "sampled": len(rels)}
     pid, pdir, _ = library_roots.active_context()
@@ -4953,12 +4952,12 @@ def hub_connect(body: HubConnect):
 @app.get("/api/hub/tree")
 def hub_tree():
     """Whether the hub has a tree yet. Asks the hub, so it is not part of the status."""
-    return {"has_tree": _hub().call("/branch").get("has_tree") is not False}
+    return {"has_tree": _hub().branch().get("has_tree") is not False}
 
 
 @app.post("/api/hub/test")
 def hub_test():
-    return {"title": _hub().call("/branch")["title"]}
+    return {"title": _hub().branch()["title"]}
 
 
 # ── Family hub: publishing
@@ -5023,15 +5022,13 @@ def hub_publish_status():
 
 @app.get("/api/hub/members")
 def hub_list_members():
-    return _hub().call("/members")
+    return _hub().links("members")
 
 
 @app.post("/api/hub/members", status_code=201)
 def hub_create_member(body: HubMemberCreate):
     """`link` is shown now and never again: the hub keeps only its hash."""
-    hub = _hub()
-    made = hub.call("/members", {"name": body.name, "can_download": body.can_download})
-    return {**made, "link": made.get("link") or hub.url + made["path"]}
+    return _hub().make_link("members", {"name": body.name, "can_download": body.can_download})
 
 
 @app.delete("/api/hub/members/{member_id}", status_code=204)
@@ -5042,14 +5039,12 @@ def hub_revoke_member(member_id: str):
 
 @app.get("/api/hub/events")
 def hub_list_events():
-    return _hub().call("/events")
+    return _hub().links("events")
 
 
 @app.post("/api/hub/events", status_code=201)
 def hub_create_event(body: HubEventCreate):
-    hub = _hub()
-    made = hub.call("/events", {"name": body.name, "expires_at": body.expires_at})
-    return {**made, "link": made.get("link") or hub.url + made["path"]}
+    return _hub().make_link("events", {"name": body.name, "expires_at": body.expires_at})
 
 
 @app.delete("/api/hub/events/{link_id}", status_code=204)
@@ -5089,7 +5084,7 @@ def hub_connect_branch(body: HubBranchConnect):
     if body.open_network:
         hub_client.allow_open_network(branch.url)
     info = branch.info()
-    title = str(info.get("title") or "")[:200]
+    title = info["title"][:200]
     hub_client.save_branch(project_id, info["id"], {"url": branch.url, "token": branch.token, "title": title})
     return {"id": info["id"], "title": title}
 

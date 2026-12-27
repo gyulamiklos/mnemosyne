@@ -2,9 +2,11 @@
 comparison in both directions. Point 6 of the spec's end-to-end check, over HTTP; the clicks are in
 scripts/hub_take_home.mjs. Every byte the app sends goes through `Between`, which keeps it to be searched."""
 
+import contextlib
 import http.server
 import io
 import json
+import shutil
 import socketserver
 import sqlite3
 import sys
@@ -15,6 +17,9 @@ import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
+
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,6 +32,8 @@ from test_hub_drafts import DraftCase
 from test_hub_exchange import ExchangeCase
 from test_hub_package import LARGE, UNREADABLE
 from backend import hub_home
+from backend.database import Base
+from hub import package_format as fmt
 
 OTTO, HILDA, PRIVATE, CLARA, EMIL, FRIDA, JONAS, LEO = 1, 2, 3, 4, 6, 9, 13, 15
 KINDS = ("persons", "relations", "images", "documents", "events", "person_notes", "sources")
@@ -545,6 +552,65 @@ class Sending(HomeCase):
         self.assertEqual(len(self.ok(f"/api/timeline/{there['id']}")["photos"]), 1)
 
 
+class SendingChanges(HomeCase):
+    def test_a_changed_note_among_other_changes(self):
+        """One change of every kind, each of which leaves most of its record at home."""
+        self.addCleanup(self.db, "DELETE FROM drafts")      # `clean` cannot reopen what is decided
+        self.start_from_what_was_sent()
+        second = self.root / "second"
+        shutil.copytree(self.app, second)
+        server = Server(second)
+        second_call = server.__enter__()
+        self.addCleanup(server.__exit__)
+        second_call("/api/hub/settings", {"url": self.address, "key": self.own_key}, "PUT")
+        [(note, order)] = self.here("SELECT stable_id, id FROM person_notes WHERE title = 'Childhood'")
+        self.here("UPDATE person_notes SET content = 'Told anew.', sort_order = 7 WHERE id = ?", order)
+        self.app_call(f"/api/persons/{JONAS}", {"religion": "chosen"}, "PATCH")
+        for table, field in (("events", "place"), ("sources", "author"), ("documents", "description")):
+            self.here(f"UPDATE {table} SET {field} = 'Sampleford' WHERE id = 1")
+        self.here("UPDATE relations SET marriage_place = 'Sampleford' WHERE type = 'spouse' AND person_a_id = ?", OTTO)
+        [(marriage,)] = self.here("SELECT stable_id FROM relations WHERE type = 'spouse' AND person_a_id = ? LIMIT 1", OTTO)
+        fields = {"person_notes": {note: ["content"]}, "persons": {self.stable("persons", JONAS): ["religion"]},
+                  "relations": {marriage: ["marriage_place"]}}
+        for table, field in (("events", "place"), ("sources", "author"), ("documents", "description")):
+            fields[table] = {self.here(f"SELECT stable_id FROM {table} WHERE id = 1")[0][0]: [field]}
+        Between.said.clear()
+        done = self.settle(self.look(), send_fields=fields)
+        self.assertEqual(done["left_out"], 0)
+        self.nothing_private_was_said()
+        [package] = [s for s in Between.said if b"PK\x03\x04" in s]
+        self.assertNotIn(b"Childhood", opened(package), "what was not chosen stays at home")
+        for question in self.ok("/api/upload")["questions"]:
+            self.ok("/api/upload/answer", "POST", {"question": question["id"], "answer": "upload"}, project=None)
+        self.assertTrue(self.ok("/api/upload/take", "POST", {"submit": True}, project=None)["submitted"])
+        [proposal] = [i for i in self.ok("/api/review", cookie=self.ada)["items"] if i["what"] == "proposal"]
+        seen = self.ok(f"/api/review/{proposal['id']}", cookie=self.ada)
+        self.ok(f"/api/review/{proposal['id']}/decide", "POST", {
+            "version": seen["version"], "rest": "accept"}, self.ada)
+
+        with self.subTest("the app of somebody else takes all of it home"):
+            self.app_call, self.their_db = second_call, second / self.their_db.relative_to(self.app)
+            seen = self.look()
+            changed = {kind: {r["id"]: [c["field"] for c in r["changes"]] for r in self.find(seen, kind, "changed")} for kind in fields}
+            self.assertEqual(changed, fields)
+            self.settle(seen, fields=changed)
+            self.assertEqual(self.here("SELECT title, content FROM person_notes WHERE stable_id = ?", note), [("Childhood", "Told anew.")])
+            for table, field in (("events", "place"), ("sources", "author"), ("documents", "description"), ("relations", "marriage_place")):
+                self.assertIn(("Sampleford",), self.here(f"SELECT {field} FROM {table}"), table)
+
+
+class Bare(unittest.TestCase):
+    def test_nothing_a_package_must_say_is_emptied(self):
+        """Every column the hub does not take empty, in a record of which nothing was chosen."""
+        with contextlib.closing(sqlite3.connect(":memory:")) as empty:
+            engine = create_engine("sqlite://", creator=lambda: empty, poolclass=StaticPool)
+            Base.metadata.create_all(engine)
+            for kind in hub_home.KINDS:
+                columns = {r[1]: r[3] or r[5] for r in empty.execute(f"PRAGMA table_info({kind})")}
+                bare = hub_home.Parcel._bare(kind, dict.fromkeys(fmt.TABLES[kind], 1), set())
+                self.assertEqual([c for c, v in bare.items() if columns.get(c) and v is None], [], kind)
+
+
 class KeptHome(HomeCase):
     """`test_sync_marks_what_stays_home` of the share profiles spec."""
 
@@ -717,6 +783,52 @@ class Private(HomeCase):
         [change] = [c for c in row["changes"] if c["field"] == "description"]
         self.assertEqual((change["conflict"], change["hides"]), (True, True))
         self.assertIn(MARKER, change["mine"])
+
+
+class StillThere(HomeCase):
+    def test_what_became_private_here_is_named_until_it_is_deleted_there(self):
+        self.start_from_what_was_sent()
+        house = self.here("SELECT id FROM documents WHERE title = 'House plan'")[0][0]
+        note = self.here("SELECT id FROM person_notes WHERE title = 'Childhood'")[0][0]
+        self.live(f"/api/persons/{LEO}/notes", "POST", {"title": "Hangs on Leo", "content": "words"})
+        self.assertEqual(self.look()["still_there"]["records"], [])
+        self.app_call(f"/api/persons/{LEO}", {"is_private": True}, "PATCH")
+        self.app_call(f"/api/images/{LARGE}/privacy", {"is_private": True}, "PATCH")
+        self.app_call(f"/api/documents/{house}", {"is_private": True}, "PATCH")
+        self.app_call(f"/api/notes/{note}", {"is_private": True}, "PATCH")
+        private = {"persons": self.stable("persons", LEO), "images": self.stable("images", LARGE),
+                   "documents": self.stable("documents", house), "person_notes": self.stable("person_notes", note)}
+
+        Between.said.clear()
+        there = self.look()["still_there"]
+        rows = {r["kind"]: r for r in there["records"]}
+        # Leo's relations and note go with him, and are not told one by one.
+        self.assertEqual([(r["kind"], r["id"]) for r in there["records"]], list(private.items()))
+        self.assertEqual((rows["documents"]["label"], rows["person_notes"]["label"]), ("House plan", "Childhood"))
+        self.assertEqual(rows["images"]["here_id"], LARGE)
+        self.assertEqual(rows["person_notes"]["people"], [self.stable("persons", CLARA)])
+        leo = there["names"][private["persons"]]
+        self.assertEqual((leo["first_name"], leo["birth_date"][:4]), ("Leo", "1970"))
+        self.assertIn(["parent", self.stable("persons", JONAS), private["persons"]], there["family"])
+        self.assertIn("Jonas", [p["first_name"] for p in there["names"].values()])
+        # The hub hears nothing of it: only its tree was asked for.
+        self.assertEqual({said.split(b"\n")[0] for said in Between.said}, {b"GET /api/app/branch", b"GET /api/app/package"})
+        for said in Between.said:
+            for word in (*private.values(), "Leo", "House plan", "Childhood"):
+                self.assertNotIn(word.encode(), said)
+
+        # The links lead to the very records.
+        number = {k: r["there"].rsplit("/", 1)[1].removeprefix("photo-") for k, r in rows.items()}
+        self.assertEqual({k: r["there"].rsplit("/", 1)[0] for k, r in rows.items()}, {
+            "persons": "#/person", "images": "#/photos", "documents": "#/documents", "person_notes": "#/person"})
+        self.assertEqual(self.ok(f"/api/persons/{number['person_notes']}/notes", cookie=self.ada)[0]["title"], "Childhood")
+        self.live(f"/api/persons/{number['persons']}", "DELETE")
+        self.live(f"/api/images/{number['images']}", "DELETE")
+        self.live(f"/api/documents/{number['documents']}", "DELETE")
+        self.assertEqual([r["kind"] for r in self.look()["still_there"]["records"]], ["person_notes"])
+        self.live(f"/api/notes/{self.ok(f'/api/persons/{CLARA}/notes', cookie=self.ada)[0]['id']}", "DELETE")
+        seen = self.look()
+        self.assertEqual((seen["still_there"]["records"], seen["private"]), ([], 0))
 
 
 class Refused(HomeCase):

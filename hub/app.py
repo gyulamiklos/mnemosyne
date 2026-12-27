@@ -12,6 +12,7 @@ import json
 import mimetypes
 import shutil
 import sqlite3
+import sys
 import time
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
@@ -51,7 +52,7 @@ SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; "
         "media-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; "
-        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
+        "form-action 'none'; frame-ancestors 'none'; base-uri 'none'"),
 }
 
 
@@ -73,7 +74,7 @@ class Gate:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 for name, value in SECURITY_HEADERS.items():
-                    headers[name] = value
+                    headers.setdefault(name, value)
                 headers.setdefault("Cache-Control", "no-store")
             await send(message)
 
@@ -272,7 +273,11 @@ def check_link(request: Request, conn: sqlite3.Connection, kind: str, token: str
 
 def show_link(request: Request, conn: sqlite3.Connection, kind: str, token: str) -> Response:
     found = check_link(request, conn, kind, token)
-    return found if isinstance(found, Response) else pages.open_link_page()
+    if isinstance(found, Response):
+        return found
+    page = pages.open_link_page()   # the one form that is sent without a script
+    page.headers["Content-Security-Policy"] = SECURITY_HEADERS["Content-Security-Policy"].replace("form-action 'none'", "form-action 'self'")
+    return page
 
 
 def enter(request: Request, conn: sqlite3.Connection, kind: str, token: str) -> Response:
@@ -482,6 +487,18 @@ def shown_tree(tree: TreeAccess, conn: Db):
 
 RESTART_DUE = Path("/run/reboot-required")    # Ubuntu's own mark that an update waits for a restart
 
+PACKAGES = Path(sys.prefix) / "requirements-hub.lock"       # put there by deploy/update.sh; not there at home
+PACKAGES_DAYS = 60
+
+
+def packages_old() -> bool:
+    try:
+        with open(PACKAGES, encoding="utf-8") as file:
+            renewed = date.fromisoformat(file.readline().removeprefix("# Renewed ").strip())
+    except (OSError, ValueError):
+        return False
+    return (date.today() - renewed).days > PACKAGES_DAYS
+
 
 @root.get("/api/home")
 def show_home(tree: TreeAccess, caller: Reader, conn: Db, today: date | None = None):
@@ -490,6 +507,8 @@ def show_home(tree: TreeAccess, caller: Reader, conn: Db, today: date | None = N
     page = home.page(tree, person, today or date.today())
     if role == allowlist.ADMIN and RESTART_DUE.exists():
         page["restart_due"] = True
+    if role == allowlist.ADMIN and packages_old():
+        page["packages_old"] = True
     return page
 
 
@@ -1460,6 +1479,7 @@ def is_viewer(conn: sqlite3.Connection, member_id: str) -> bool:
 
 @root.get("/api/admin/members")
 def list_everybody(request: Request, conn: Db):
+    """`handed_out` is what would be withdrawn with the account or its role, `let_in` who would stay."""
     def entry(row: sqlite3.Row, role: str) -> dict:
         return {"id": row["id"], **who(request, conn, row["name"], role, row["person"]),
                 "created_at": iso(row["created_at"])}
@@ -1475,7 +1495,9 @@ def list_everybody(request: Request, conn: Db):
         project = live.HubProject(request.app.state.settings.data_dir, tree["tree_id"])
         with request.app.state.trees.session(project) as db:
             people = home.people_of(db, {r["person"] for r in (*signed_up, *links)} | {r["claims"] for r in links})
-    return {"tree": tree and tree["tree_id"], "people": people, "accounts": [entry(r, r["role"]) for r in signed_up],
+    return {"tree": tree and tree["tree_id"], "people": people, "links_without_maker": sum(r["code_id"] is None and r["made_by"] is None for r in links),
+            "accounts": [{**entry(r, r["role"]), "handed_out": accounts.handed_out(conn, r["id"]), "let_in": accounts.let_in(conn, r["id"])}
+                         for r in signed_up],
             "viewers": [link_entry(r, roles.VIEWER) for r in links if r["approved_at"] is not None],
             "newcomers": [link_entry(r, roles.NEWCOMER) for r in links if r["approved_at"] is None],
             "invitations": [{**entry(r, r["role"]), "expires_at": iso(r["expires_at"])}
@@ -1502,7 +1524,7 @@ def invite(body: Invitation, account: SignedIn, request: Request, conn: Db):
         # Behind the #, a browser keeps it to itself.
         return {"id": invitation_id, **as_link(request, f"/join#{token}"),
                 "expires_at": iso(access.now() + accounts.INVITATION_SECONDS)}
-    link_id, token = new_member_link(conn, branch_for_links(conn), body.name, person=person)
+    link_id, token = new_member_link(conn, branch_for_links(conn), body.name, person=person, made_by=account.id)
     return {"id": link_id, **as_link(request, f"/i/{token}"), "expires_at": None}
 
 
@@ -1525,6 +1547,7 @@ def as_link(request: Request, path: str) -> dict:
 
 @root.put("/api/admin/members/{member_id}/role", status_code=204)
 def change_role(member_id: str, body: NewRole, conn: Db):
+    """Who is an administrator no more has nothing open left that lets others in."""
     if is_viewer(conn, member_id):
         raise HTTPException(409, "A viewer stays one. Remove them and invite them as an editor")
     if not accounts.set_role(conn, member_id, body.role):
@@ -1987,13 +2010,13 @@ def revoke(conn: sqlite3.Connection, table: str, link_id: str, branch_id: str) -
 
 
 def new_member_link(conn: sqlite3.Connection, branch_id: str, name: str, can_download: bool = False,
-                    person: str | None = None) -> tuple[str, str]:
+                    person: str | None = None, made_by: str | None = None) -> tuple[str, str]:
     """(id, token)"""
     link_id, (token, token_hash) = access.new_id(), access.new_token()
     conn.execute(
-        """INSERT INTO members (id, branch_id, name, can_download, token_hash, person, created_at, approved_at, sight)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (link_id, branch_id, name, can_download, token_hash, person, access.now(), access.now(), sight.EVERYTHING))
+        """INSERT INTO members (id, branch_id, name, can_download, token_hash, person, created_at, approved_at, sight, made_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (link_id, branch_id, name, can_download, token_hash, person, access.now(), access.now(), sight.EVERYTHING, made_by))
     return link_id, token
 
 
@@ -2111,6 +2134,9 @@ async def fill_live_tree(request: Request, current: Publisher, conn: Db, start: 
     return await take_package(request, settings, current.branch_id, fill)
 
 
+SPACE_STEP = 4 * 2**20      # how much of a package without a stated size comes between two looks at the disk
+
+
 async def take_package(request: Request, settings: Settings, branch_id: str,
                        use: Callable[[Path, dict], dict], most: int | None = None) -> dict:
     """Receive and check the package in the body, and answer what `use` made of its content."""
@@ -2121,12 +2147,15 @@ async def take_package(request: Request, settings: Settings, branch_id: str,
     folder = packages.incoming_folder(settings.data_dir)
     try:
         packages.need_space(settings.data_dir, int(announced))
-        size = 0
+        size, checked = 0, int(announced)
         with open(folder / "package.zip", "wb") as out:
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > limit:
                     raise HTTPException(413, "The package is too large")
+                if size > checked:      # more than was said, or nothing was said
+                    checked = size + SPACE_STEP
+                    packages.need_space(settings.data_dir, SPACE_STEP)
                 out.write(chunk)
 
         def check_and_use() -> dict:

@@ -11,15 +11,18 @@ can send requests to this computer too. Two things tell them apart, before anyth
 
 A document can come from anybody as well. What a browser would run as a page is shown under
 `INERT`: no script, no form, nothing loaded, and not under the app's address.
+
+No other site shows any of it in a frame; the app frames its own documents.
 """
 
 import re
 
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
 HERE = r"(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
 INERT = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+FRAMES = "frame-ancestors 'self'"
 # Everything else is INERT, also a type nobody knows: a browser may take it for a page.
 NO_PAGE = re.compile(r"(audio|video)/[\w.+-]+|image/(jpeg|png|gif|webp|bmp|tiff|heic|heif|avif)|text/(plain|event-stream)"
                      r"|application/(json|pdf|zip|octet-stream)")
@@ -39,9 +42,19 @@ class OwnPage:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and not self._ours(scope):
-            return await JSONResponse({"detail": "Request from another site"}, 403)(scope, receive, send)
-        await self.app(scope, receive, send)
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def answer(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                policy = headers.get("content-security-policy")
+                headers["Content-Security-Policy"] = f"{policy}; {FRAMES}" if policy else FRAMES
+            await send(message)
+
+        if not self._ours(scope):
+            return await JSONResponse({"detail": "Request from another site"}, 403)(scope, receive, answer)
+        await self.app(scope, receive, answer)
 
     @staticmethod
     def _ours(scope) -> bool:

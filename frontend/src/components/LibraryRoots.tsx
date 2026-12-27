@@ -166,8 +166,8 @@ export function LibraryRootsPanel() {
                     {root.kind === 'project' ? t('roots.projectFolder') : root.name}
                   </p>
                 )}
-                <p className="text-xs text-zinc-400 font-mono truncate" title={root.location ?? ''}>
-                  {root.location ?? '—'}
+                <p className="text-xs text-zinc-400 font-mono truncate" title={root.location ?? root.last_known_path ?? ''}>
+                  {root.location ?? root.last_known_path ?? '—'}
                 </p>
               </div>
               <div className="text-right shrink-0 text-xs tabular-nums">

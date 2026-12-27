@@ -623,7 +623,7 @@ class ArchiveFromE083da7Worktree(unittest.TestCase):
                 self.assertEqual(hilda["occupations"], [{"what": "seamstress"}])
                 db = self.new_app / "projects" / imported / "photo_organizer.db"
                 with closing(sqlite3.connect(db)) as conn:
-                    self.assertEqual(conn.execute("SELECT version FROM schema_version").fetchall(), [(27,)])
+                    self.assertEqual(conn.execute("SELECT version FROM schema_version").fetchall(), [(28,)])
                     self.assertEqual({r[0] for r in conn.execute("SELECT given_date FROM images")}, {None})
                     if label == "shared":
                         self.assertEqual(conn.execute("SELECT COUNT(*) FROM events").fetchall(), [(0,)])
@@ -687,7 +687,7 @@ class ArchiveFromE083da7Worktree(unittest.TestCase):
             self.assertEqual(otto["occupations"], [{"what": "miller"}])
             self.assertEqual(otto["educations"], [{"what": "milling"}])
         first = dump(db)
-        self.assertEqual(first["schema_version"], [(27,)])
+        self.assertEqual(first["schema_version"], [(28,)])
         self.assertTrue(first["share_decisions"], "old excluded event migrated to share_decisions")
         with Server(copy_app):
             pass
