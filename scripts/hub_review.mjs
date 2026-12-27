@@ -48,7 +48,7 @@ async function journey(sample, size) {
   await place(c, 'send')
   await c.until('nothing to choose photos with', `!!document.querySelector('input[type=file]')`)
   await c.run(`(async () => { const x = document.createElement('canvas'); x.width = 1200; x.height = 800; const d = x.getContext('2d'); d.fillStyle = '#7a8f6a'; d.fillRect(0, 0, 1200, 800); d.fillStyle = '#d9c9a0'; d.fillRect(200, 300, 300, 260); d.fillRect(620, 260, 340, 300); const b = await new Promise(r => x.toBlob(r, 'image/jpeg')), f = new DataTransfer(); f.items.add(new File([b], 'kaptarak.jpg', { type: 'image/jpeg' })); const i = document.querySelector('input[type=file]'); i.files = f.files; i.dispatchEvent(new Event('change', { bubbles: true })) })()`)
-  await act(c, { text: 'Kép küldése' }); await c.sees({ text: 'Minden elment' })
+  await act(c, { text: 'Kép küldése' }); await c.sees({ text: 'A vázlatodba került' })
   const photo = (await behind(c, '/photos', 'GET', null, false)).said.photos.reduce((most, p) => Math.max(most, p.id), 0)
   const event = (await behind(c, '/events', 'POST', { title: 'Az első méz', date: '1931-07', place: 'Mesefalva', person_id: gabor })).said.id
   check((await behind(c, `/events/${event}/images`, 'POST', { image_id: photo })).status < 300, 'the photo does not come to the event')

@@ -2,6 +2,12 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-27 · A bar says on every page that a change waits in the draft (the bar: the user's wish; the rest awaiting the user's approval)
+- **Decision:** while an editor's draft holds something that is not submitted, a bar at the top of every page says that only they see it, with the button to submit. After photos are sent the page says that they are in the draft, not that all is sent.
+- **Why:** in a trial neither the user nor the relative noticed that a photo was not public yet.
+- **Mine:** an editor who is made an administrator keeps the draft they had. The bar shows it to them, and they submit it and accept it themselves. It does not go into the tree by itself, because nobody has looked at it. The line about the draft on the first page is gone, because the bar says the same.
+- **To undo:** `DraftBar` in `frontend/src/hub/DraftPage.tsx` and `bar` in `App.tsx`; `own` in `useWork`.
+
 ## 2026-12-27 · The hub's server gets tested packages and limits (unattended decision, awaiting the user's approval)
 - **Decision:** the server installs only what `requirements-hub.lock` names, with hashes. The file, the 60 days, the memory limit, the copy of the disk's header and the 30 days for visits are the task; how is mine.
 - **Mine:** the 60 days count from the day the file was renewed, not from the installation, because old packages installed today are old. The memory limit is 70 % of the server's memory. Visits are kept for 28 days, because whole days are deleted, once a day. The copy of the header lies in `/root` until the user takes it away.

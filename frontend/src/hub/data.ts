@@ -128,14 +128,16 @@ export function useUpload(soon = false) {
 export const useNewUpload = () => { const client = useQueryClient(); return (upload: Upload) => client.setQueryData(UPLOAD, upload) }
 /** A code that is there and was never used waits for the app: the page notices when it connects. */
 export const useAppKey = () => useQuery({ queryKey: ['app-key'], queryFn: api.appKey, refetchOnMount: 'always', refetchInterval: q => q.state.data?.created_at && !q.state.data.used_at ? 5_000 : false })
-/** What waits: an upload to settle, the own draft of an editor, the proposals and the people for an administrator. */
+/** What waits: an upload to settle, the own draft, the proposals and the people for an administrator. `draft` is what an
+ *  editor works in; `own` is there too for an administrator who still has one from when they were an editor. */
 export function useWork() {
   const { role } = useMe(), hasTree = useHasTree()
-  const draft = useQuery({ queryKey: ['draft'], queryFn: api.draft, enabled: role === 'editor' && hasTree }).data
+  const draft = useQuery({ queryKey: ['draft'], queryFn: api.draft, enabled: useMay().edit && hasTree }).data
+  const own = draft?.state && (role === 'editor' || draft.count) ? draft : null
   const review = useQuery({ queryKey: ['review', 'count'], queryFn: api.waiting, enabled: role === 'administrator' && hasTree, refetchInterval: MINUTE }).data
   const newcomers = useCodes().data?.reduce((n, c) => n + c.waiting, 0) ?? 0
   const upload = useUpload().data ?? null
-  return { upload, draft: role === 'editor' && draft?.state ? draft : null, toReview: role === 'administrator' ? review?.total ?? 0 : 0, newcomers }
+  return { upload, own, draft: role === 'editor' ? own : null, toReview: role === 'administrator' ? review?.total ?? 0 : 0, newcomers }
 }
 
 /** The tree with everybody at hand by number, and what the layout needs. */

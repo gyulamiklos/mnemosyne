@@ -13,7 +13,7 @@ import { Scroller } from './Scroller'
 
 export interface Place { to: Screen; icon: IconName; label: string; here: boolean; count?: number }
 
-export function Shell({ foot, waiting, groups, me, actions, fills, children }: {
+export function Shell({ foot, waiting, groups, me, actions, fills, above, children }: {
   /** On a phone, within reach of the thumb. */
   foot: Place[]
   /** Something waits behind the first of them. */
@@ -25,11 +25,15 @@ export function Shell({ foot, waiting, groups, me, actions, fills, children }: {
   actions: { icon: IconName; label: string; onClick: () => void }[]
   /** The page fills the room and does not scroll: the tree. */
   fills?: boolean
+  /** Stays at the top of the page while it scrolls. */
+  above?: ReactNode
   children: ReactNode
 }) {
   const t = useT(), wide = useWide()
   const [folded, setFolded] = useRailFolded()
-  const content = fills ? <main className="relative min-h-0 min-w-0 flex-1 overflow-clip">{children}</main> : <Scroller className="min-h-0 min-w-0 flex-1"><div className="flex min-h-full flex-col">{children}</div></Scroller>
+  const page = fills ? <main className="relative min-h-0 min-w-0 flex-1 overflow-clip">{children}</main> : <Scroller className="min-h-0 min-w-0 flex-1"><div className="flex min-h-full flex-col">{children}</div></Scroller>
+  // What stands above has kept clear of the edge of the screen already.
+  const content = <div className="flex min-h-0 min-w-0 flex-1 flex-col">{above}<div className="flex min-h-0 flex-1 flex-col" style={above ? { '--safe-top': '0px' } as CSSProperties : undefined}>{page}</div></div>
 
   if (!wide) return (
     <div className="flex h-full flex-col">

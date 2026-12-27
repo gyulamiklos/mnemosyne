@@ -112,9 +112,11 @@ async function journey(sample, role, size) {
 
   step('the sheet')
   const sheetTop = async () => { await sleep(320); return h.run(`document.querySelector('.sheet')?.getBoundingClientRect().top ?? null`) }
-  await h.drag([width / 2, top + 14], [width / 2, 120]); check(await sheetTop() < 40, 'the sheet is not pulled up')
+  // The bar about the draft can stand above the tree.
+  const from = await h.run(`document.querySelector('main').getBoundingClientRect().top`)
+  await h.drag([width / 2, top + 14], [width / 2, from + 120]); check(await sheetTop() - from < 40, 'the sheet is not pulled up')
   await h.see('sheet-up')
-  await h.drag([width / 2, 60], [width / 2, height * 0.6]); check(near(await sheetTop(), top, 3), 'the sheet does not go back to half')
+  await h.drag([width / 2, from + 60], [width / 2, height * 0.6]); check(near(await sheetTop(), top, 3), 'the sheet does not go back to half')
   await h.back(); check(await sheetTop() === null, 'back does not close the sheet'); check(await h.run('location.hash') === '#/tree', 'back left the tree with the sheet')
 
   step('the page and back')
@@ -166,7 +168,7 @@ async function journey(sample, role, size) {
     await h.back(); await h.gone('#edit-person'); await h.sees({ text: 'Élete' })
     await h.tap({ text: 'Szerkesztés' }); await h.type('input[name=occupation]', `molnár ${width}`); await h.type('input[name=birth_date]', '1874. 3. 2.')
     // A suggestion lies over the fields under it until something else is touched.
-    await h.tap({ text: 'Halálozás ideje' }); await h.tap({ text: 'A vázlatomba' }); await h.sees({ text: 'A vázlatodba került.' })
+    await h.tap({ text: 'Halálozás ideje' }); await h.tap({ text: 'A vázlatomba' }); await h.sees({ text: 'A vázlatodba került. Még csak te látod.' })
     await h.until("the page does not show the change", `document.querySelector("main dl").innerText.includes("molnár ${width}")`); await h.sees({ text: 'a vázlatodban' })
     const own = await h.run(`fetch('/api/people/${chosen}').then(r => r.json()).then(a => a.person.occupation + ' ' + a.person.birth_date)`)
     check(own === `molnár ${width} 1874-03-02`, `the draft has: ${own}`)

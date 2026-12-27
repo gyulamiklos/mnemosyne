@@ -97,7 +97,6 @@ function Waiting({ home }: { home?: Shown }) {
       <Icon name="chevron-right" className="size-4 text-soft" />
     </a>
   )
-  const n = draft?.count ?? 0
   return (
     <div className="flex flex-col gap-0.5 overflow-hidden rounded-xl empty:hidden">
       {me.role === 'newcomer' && <div data-newcomer className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3"><Icon name="info" className="size-5 text-link" /><p className="min-w-0 flex-1"><span className="block font-medium">{t('hub.start.newcomer')}</span><span className="block text-sm text-soft">{t('hub.start.newcomerHint')}</span></p></div>}
@@ -111,7 +110,6 @@ function Waiting({ home }: { home?: Shown }) {
       {upload && line('upload', t('hub.settle.title'), upload.open ? counted(t, 'hub.settle.left', upload.open) : t('hub.settle.ready'), href('settle'))}
       {draft?.state === 'returned' && line('refresh', t('hub.start.returned'), draft.answer || t('hub.start.returnedHint'), href('draft'))}
       {draft?.state === 'submitted' && line('check', t('hub.start.submitted'), t('hub.start.submittedHint'), href('draft'))}
-      {draft?.state === 'draft' && n > 0 && line('edit', t(n === 1 ? 'hub.start.draftOne' : 'hub.start.draft', { n }), t('hub.start.draftHint'), href('draft'))}
     </div>
   )
 }

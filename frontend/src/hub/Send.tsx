@@ -16,7 +16,7 @@ export function SendPage() {
   const kind = viewer ? 'Viewer' : role === 'editor' ? 'Editor' : 'Admin'
   return (
     <SendPhotos head={head} about={t(`hub.send.about${kind}`)} note={viewer} make={note => viewer ? api.sendPhoto.viewer(note) : api.sendPhoto.member}
-      thanks={t(viewer ? 'hub.send.thanks' : 'hub.send.finished')} arrived={n => `${t(n === 1 ? 'hub.send.arrivedOne' : 'hub.send.arrived', { n })} ${t(`hub.send.after${kind}`)}`}
+      thanks={t(viewer ? 'hub.send.thanks' : role === 'editor' ? 'hub.send.inDraft' : 'hub.send.finished')} arrived={n => `${t(n === 1 ? 'hub.send.arrivedOne' : 'hub.send.arrived', { n })} ${t(`hub.send.after${kind}`)}`}
       after={<a href={href('photos')} className={`${SECONDARY} grow wide:grow-0`}>{t('hub.send.toPhotos')}</a>} />
   )
 }

@@ -89,7 +89,7 @@ const TRIES = {
 
   async editor(hub, phone) {
     const h = await visit(hub.address, '/', phone, 'editor'); h.expect(NOT_IN)
-    await h.signIn(hub.editor, hub.password); await h.sees({ text: 'A vázlatodban 2 változás van' }); await h.see('home')
+    await h.signIn(hub.editor, hub.password); await h.sees({ text: '2 változásodat még csak te látod.' }); await h.see('home')
     await nav(h, [...FOR_ALL, ['#/draft', 'A vázlatod']])
     await h.go('#/members'); await h.sees(HOME)
     // Search: a namesake is told apart by years and relatives; back returns to the list.
