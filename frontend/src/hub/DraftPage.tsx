@@ -5,7 +5,7 @@ import { Button, EmptyState, Icon, Tag } from '../ui'
 import { api } from './api'
 import { Column, Foot, Head, Part, PRIMARY } from './bits'
 import { ChangeItem, useWords } from './change'
-import { useDoing, useOwnDecided, useTold, useWork } from './data'
+import { useDoing, useKept, useOwnDecided, useTold, useWork } from './data'
 import { useWide } from './frame'
 import { useAgo } from './people'
 import { href, navigate, openOver, stays, useOverlay } from './route'
@@ -62,17 +62,17 @@ function Earlier({ one }: { one: Decided }) {
 }
 
 export function SubmitSheet({ onClose }: { onClose: () => void }) {
-  const t = useT(), { draft, upload } = useWork(), { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useState(''), [wrong, setWrong] = useState<string | null>(null)
+  const t = useT(), { draft, upload } = useWork(), { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useKept(['submit'], ''), [wrong, setWrong] = useState<string | null>(null)
   if (!busy && (!draft || draft.state === 'submitted')) return <Sheet title={t('hub.draft.submit')} onClose={onClose}><p className="px-5 pb-8">{t(draft ? 'hub.start.submitted' : 'hub.draft.none')}</p></Sheet>
   if (!busy && upload) return <Sheet title={t('hub.draft.submit')} onClose={onClose}><div className="px-5 pb-6"><p>{t('hub.settle.first')}</p><a href={href('settle')} className={`mt-4 ${PRIMARY}`}>{t('hub.settle.title')}</a></div></Sheet>
   async function send() {
     setWrong(null)
     const here = stays(), error = await run(() => api.submitDraft(text.trim()))
     if (error) setWrong(wrongWords(error))
-    else { if (here()) navigate(href('draft'), { replace: true }); say(t('hub.draft.sent')) }
+    else { setText(''); if (here()) navigate(href('draft'), { replace: true }); say(t('hub.draft.sent')) }
   }
   return (
-    <Sheet title={t('hub.draft.submit')} onClose={onClose} footer={<><Button size="md" onClick={onClose}>{t('hub.cancel')}</Button><Button size="md" variant="primary" busy={busy} onClick={send}>{t('hub.draft.submit')}</Button></>}>
+    <Sheet title={t('hub.draft.submit')} onClose={onClose} footer={<><Button size="md" onClick={() => { setText(''); onClose() }}>{t('hub.cancel')}</Button><Button size="md" variant="primary" busy={busy} onClick={send}>{t('hub.draft.submit')}</Button></>}>
       <div className="space-y-4 px-5 pb-6">
         {wrong && <p role="alert" className="rounded-lg border border-danger px-3 py-2">{wrong}</p>}
         <p>{t('hub.draft.submitHint')}</p>

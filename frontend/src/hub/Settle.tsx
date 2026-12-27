@@ -6,7 +6,7 @@ import { Button, Field, Icon, Input, Segmented } from '../ui'
 import { api, ApiError } from './api'
 import { Column, Foot, Head } from './bits'
 import { useWords } from './change'
-import { newAnswers, useAppKey, useDoing, useHasTree, useNewUpload, useUpload } from './data'
+import { newAnswers, useAppKey, useDoing, useHasTree, useKept, useNewUpload, useUpload } from './data'
 import { isDate, readDate } from './dates'
 import { useDay } from './Members'
 import { PersonRow, Portrait, shortName, useAgo, useNameOf } from './people'
@@ -247,7 +247,7 @@ function RightDate({ label, now, wait, answer }: { label: string; now: ReactNode
 
 /** `send` brings it into the draft, or on to the review; `drop` throws it away. */
 export function SettlingSheet({ what, onClose }: { what: string; onClose: () => void }) {
-  const t = useT(), upload = useUpload().data, { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useState(''), [wrong, setWrong] = useState<string | null>(null), [pressed, setPressed] = useState('')
+  const t = useT(), upload = useUpload().data, { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useKept(['settle'], ''), [wrong, setWrong] = useState<string | null>(null), [pressed, setPressed] = useState('')
   const [opened] = useState(upload), shown = opened ?? upload
   if (!shown || (!busy && !upload)) return <Sheet title={t('hub.nav.sync')} onClose={onClose}><p className="px-5 pb-8">{t(upload === undefined ? 'hub.loading' : 'hub.appKey.none')}</p></Sheet>
   const { at_once, taken, draft_changes } = shown
@@ -255,6 +255,7 @@ export function SettlingSheet({ what, onClose }: { what: string; onClose: () => 
     setPressed(which); setWrong(null)
     const here = stays(), error = await run(does)
     if (error) { setWrong(error.status === 409 && error.about.open ? t('hub.settle.stillOpen') : wrongWords(error)); return }
+    setText('')
     if (!to) onClose(); else if (here()) navigate(href(to), { replace: true })
     say(t(done))
   }

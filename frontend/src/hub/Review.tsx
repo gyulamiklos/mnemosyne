@@ -5,7 +5,7 @@ import { Button, EmptyState, Icon, Skeleton, Tag, type Tone } from '../ui'
 import { api, ApiError } from './api'
 import { Back, Column, Foot, Head, Part, SECONDARY } from './bits'
 import { ChangeItem, Decide, Subject, useWords } from './change'
-import { useChoices, useDecided, useDoing, useProposal, useWaiting } from './data'
+import { useChoices, useDecided, useDoing, useKept, useProposal, useWaiting } from './data'
 import { useWide } from './frame'
 import { Portrait, useAgo } from './people'
 import { href, navigate, stays, useOverlay, useRoute } from './route'
@@ -215,7 +215,7 @@ const REASONS = new Set(['needs', 'loop', 'with_self', 'twice', 'third_parent', 
 /** `finish` carries the decision out, `back` returns or rejects it, `rest` asks because something would be deleted. */
 export function ProposalSheet({ id, what, onClose }: { id: string; what: string; onClose: () => void }) {
   const t = useT(), loaded = useProposal(id, false), [opened] = useState(loaded.data), one = opened ?? loaded.data, { choices, choose, explain, clear } = useChoices(id), { busy, run } = useDoing(), wrongWords = useWrong()
-  const [text, setText] = useState(''), [rejects, setRejects] = useState(false), [wrong, setWrong] = useState<string | null>(null), [missing, setMissing] = useState(false)
+  const [text, setText] = useKept(['answer', id, what], ''), [rejects, setRejects] = useKept(['rejects', id], false), [wrong, setWrong] = useState<string | null>(null), [missing, setMissing] = useState(false)
   const empty = (words: string) => <Sheet title={t('hub.nav.review')} onClose={onClose}><p className="px-5 pb-8">{words}</p></Sheet>
   if (!one?.version || one.state !== 'submitted') return empty(t(one || loaded.error ? 'hub.review.notThere' : 'hub.loading'))
   const { version } = one, name = one.author.name, { all, left, taken, kept } = settle(one.items, choices), message = text.trim()
@@ -223,7 +223,7 @@ export function ProposalSheet({ id, what, onClose }: { id: string; what: string;
   async function send(does: () => Promise<unknown>, done: string) {
     setWrong(null)
     const here = stays(), error = await run(does)
-    if (!error) { clear(); say(done); if (here()) navigate(href('review'), { replace: true }); return }
+    if (!error) { clear(); setText(''); say(done); if (here()) navigate(href('review'), { replace: true }); return }
     if (!here()) { say(wrongWords(error)); return }
     const open = error.about.open
     if (error.status === 409 && open?.some(o => REASONS.has(o.reason))) {
