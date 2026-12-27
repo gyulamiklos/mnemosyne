@@ -220,10 +220,11 @@ export function ProposalSheet({ id, what, onClose }: { id: string; what: string;
   if (!one?.version || one.state !== 'submitted') return empty(t(one || loaded.error ? 'hub.review.notThere' : 'hub.loading'))
   const { version } = one, name = one.author.name, { all, left, taken, kept } = settle(one.items, choices), message = text.trim()
   const goes = (items: Said[]) => <Deleted items={items.filter(i => i.action === 'deleted')} />
+  const forget = () => { setText(''); setRejects(false) }
   async function send(does: () => Promise<unknown>, done: string) {
     setWrong(null)
     const here = stays(), error = await run(does)
-    if (!error) { clear(); setText(''); say(done); if (here()) navigate(href('review'), { replace: true }); return }
+    if (!error) { clear(); forget(); say(done); if (here()) navigate(href('review'), { replace: true }); return }
     if (!here()) { say(wrongWords(error)); return }
     const open = error.about.open
     if (error.status === 409 && open?.some(o => REASONS.has(o.reason))) {
@@ -236,7 +237,7 @@ export function ProposalSheet({ id, what, onClose }: { id: string; what: string;
     } else setWrong(wrongWords(error))
   }
   const problem = wrong && <p role="alert" className="rounded-lg border border-danger px-3 py-2">{wrong}</p>
-  const cancel = <Button size="md" onClick={onClose}>{t('hub.cancel')}</Button>
+  const cancel = <Button size="md" onClick={() => { if (what !== 'rest') forget(); onClose() }}>{t('hub.cancel')}</Button>
 
   if (what === 'rest') {
     const rest = left.filter(i => !i.conflict)
