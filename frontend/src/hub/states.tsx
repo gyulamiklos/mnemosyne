@@ -24,9 +24,10 @@ export function OfflineBar() {
 let said: { id: number; text: string }[] = [], lastId = 0
 const hearers = new Set<() => void>()
 const tell = (next: typeof said) => { said = next; hearers.forEach(h => h()) }
+/** The same words again take the place of the earlier ones. */
 export function say(text: string) {
   const id = ++lastId
-  tell([...said, { id, text }])
+  tell([...said.filter(s => s.text !== text), { id, text }])
   setTimeout(() => tell(said.filter(s => s.id !== id)), 5000)
 }
 export function Messages(): ReactNode {

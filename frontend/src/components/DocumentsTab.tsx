@@ -4,6 +4,7 @@ import { Button, Checkbox, Dialog, EmptyState, Icon, IconButton, Input, PageHead
 import { api } from '../api'
 import type { PersonDocument, PersonFull, DocumentType, DocumentPersonRef, NoteCitation } from '../types'
 import DocumentViewer from './DocumentViewer'
+import { DocumentThumb, fileIcon } from './DocumentPreview'
 import TextDocumentEditor from './TextDocumentEditor'
 import { PersonMultiSelect, PersonFilterCombobox, usePersonDirectory } from './PersonSelect'
 import { DatePartPicker } from './DatePartPicker'
@@ -36,39 +37,6 @@ function docSortYear(d: PersonDocument): number {
 /** Display name for a linked-person stub, in the user's configured name order. */
 function refName(p: DocumentPersonRef, order: 'en' | 'hu', fallback = '(unnamed)') {
   return displayPersonName(p, order, fallback)
-}
-
-function fileIcon(mime: string | null, isText = false) {
-  if (isText) return (
-    <svg className="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 7.5h1.5m-1.5 3h1.5m-7.5 3h7.5m-7.5 3h7.5m3-9h3.375c.621 0 1.125.504 1.125 1.125V18a2.25 2.25 0 01-2.25 2.25M16.5 7.5V18a2.25 2.25 0 002.25 2.25M16.5 7.5V4.875c0-.621-.504-1.125-1.125-1.125H4.125C3.504 3.75 3 4.254 3 4.875V18a2.25 2.25 0 002.25 2.25h13.5M6 7.5h3v3H6v-3z"/>
-    </svg>
-  )
-  if (isImage(mime)) return (
-    <svg className="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3 8.25V18a2.25 2.25 0 002.25 2.25h13.5A2.25 2.25 0 0021 18V8.25"/>
-    </svg>
-  )
-  if (isPdf(mime)) return (
-    <svg className="w-5 h-5 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
-    </svg>
-  )
-  if (isAudio(mime)) return (
-    <svg className="w-5 h-5 text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 11-.99-3.467l2.31-.66a2.25 2.25 0 001.632-2.163zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 01-.99-3.467l2.31-.66A2.25 2.25 0 009 15.553z"/>
-    </svg>
-  )
-  if (isVideo(mime)) return (
-    <svg className="w-5 h-5 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 10.5l4.72-2.36a.75.75 0 011.03.671v10.378a.75.75 0 01-1.03.671L15.75 17.5M4.5 6.75h9a1.5 1.5 0 011.5 1.5v9a1.5 1.5 0 01-1.5 1.5h-9a1.5 1.5 0 01-1.5-1.5v-9a1.5 1.5 0 011.5-1.5z"/>
-    </svg>
-  )
-  return (
-    <svg className="w-5 h-5 text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/>
-    </svg>
-  )
 }
 
 // ── PersonChip ────────────────────────────────────────────────────────────────
@@ -597,12 +565,14 @@ const DocRow = forwardRef<HTMLTableRowElement, {
           {can.edit && <Checkbox hideLabel label={t('ui.select')} checked={!!selected} onChange={() => onToggleSelect?.()} />}
         </td>
         {/* Icon / thumbnail */}
-        <td className="pl-1 pr-2 py-2.5 w-11 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700/60 flex items-center justify-center overflow-hidden">
-            {can.shows(doc.mime_type) && isImage(doc.mime_type) && !doc.is_text
-              ? <img src={api.documents.fileUrl(doc.id)} alt="" className="w-full h-full object-cover" />
-              : fileIcon(doc.mime_type, doc.is_text)}
-          </div>
+        <td className={`pl-1 py-2.5 shrink-0 ${can.files ? 'pr-3 w-15' : 'pr-2 w-11'}`}>
+          {can.files ? <DocumentThumb id={doc.id} className="w-11 h-14 rounded-md" /> : (
+            <div className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700/60 flex items-center justify-center overflow-hidden">
+              {can.shows(doc.mime_type) && isImage(doc.mime_type) && !doc.is_text
+                ? <img src={api.documents.fileUrl(doc.id)} alt="" className="w-full h-full object-cover" />
+                : fileIcon(doc.mime_type, doc.is_text)}
+            </div>
+          )}
         </td>
         {/* Title + description */}
         <td className="py-2.5 pr-4">

@@ -3,9 +3,9 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useT } from '../SettingsContext'
 import { Button, EmptyState, Icon, Skeleton, Tag, type Tone } from '../ui'
 import { api, ApiError } from './api'
-import { Back, Foot, Head, Part, SECONDARY } from './bits'
+import { Back, Column, Foot, Head, Part, SECONDARY } from './bits'
 import { ChangeItem, Decide, Subject, useWords } from './change'
-import { useChoices, useDecided, useDoing, useProposal, useWaiting } from './data'
+import { useChoices, useDecided, useDoing, useKept, useProposal, useWaiting } from './data'
 import { useWide } from './frame'
 import { Portrait, useAgo } from './people'
 import { href, navigate, stays, useOverlay, useRoute } from './route'
@@ -73,14 +73,14 @@ export function ReviewList() {
   const open = waiting.data && gather(waiting.data.items), done = decided.data && gather(decided.data.pages.flatMap(p => p.items))
   return (
     <>
-      <Head title={t('hub.nav.review')} />
-      <div className="px-4 pb-8 wide:w-full wide:max-w-4xl wide:px-6">
-        {open ? open.length ? <Part title={t('hub.review.waiting')}><ul className={LIST}>{open.map(row)}</ul></Part> : <EmptyState icon="check" title={t('hub.review.none')} hint={t('hub.review.noneHint')} />
+      <Head column="list" title={t('hub.nav.review')} />
+      <Column width="list" className="pb-8">
+        {open ? open.length ? <Part title={t('hub.review.waiting')}><ul className={LIST}>{open.map(row)}</ul></Part> : <EmptyState icon="check" title={t('hub.review.none')} hint={t('hub.review.noneHint')} action={<a href={href('history')} className={SECONDARY}><Icon name="refresh" />{t('hub.history.title')}</a>} />
           : waiting.error ? <Problem error={waiting.error} retry={() => waiting.refetch()} /> : <LoadingRows />}
-        <a href={href('history')} className="mt-8 flex min-h-16 items-center gap-3.5 rounded-xl bg-sheet px-4 py-3 transition-colors hover:bg-raised"><Icon name="refresh" className="size-5 text-link" /><span className="min-w-0 flex-1"><span className="block font-medium">{t('hub.history.title')}</span><span className="block text-sm text-soft">{t('hub.history.about')}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></a>
+        {!!open?.length && <a href={href('history')} className="mt-8 flex min-h-16 items-center gap-3.5 rounded-xl bg-sheet px-4 py-3 transition-colors hover:bg-raised"><Icon name="refresh" className="size-5 text-link" /><span className="min-w-0 flex-1"><span className="block font-medium">{t('hub.history.title')}</span><span className="block text-sm text-soft">{t('hub.history.about')}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></a>}
         {!!done?.length && <Part title={t('hub.review.done')}><ul className={LIST}>{done.map(row)}</ul>
           {decided.hasNextPage && <Button size="md" className="mt-3" busy={decided.isFetchingNextPage} onClick={() => decided.fetchNextPage()}>{t('hub.more')}</Button>}</Part>}
-      </div>
+      </Column>
     </>
   )
 }
@@ -103,7 +103,7 @@ function SentPage({ id }: { id: string }) {
 /** One thing out of the list of the review. */
 export function Frame({ title, about, children }: { title: string; about?: ReactNode; children: ReactNode }) {
   const top = useT()('hub.nav.review')
-  return <><Head title={title} about={about} up={title === top ? undefined : { to: href('review'), label: top }} /><div className="px-4 pb-8 wide:w-full wide:max-w-6xl wide:px-6">{children}</div></>
+  return <><Head column="list" title={title} about={about} up={title === top ? undefined : { to: href('review'), label: top }} /><Column width="list" className="pb-8">{children}</Column></>
 }
 export function NotThere({ error, retry }: { error: unknown; retry: () => void }) {
   const t = useT()
@@ -178,7 +178,7 @@ function ProposalPage({ id }: { id: string }) {
           </ChangeItem>
         }} />
       </Frame>
-      {open ? wide ? <Foot className="flex items-center gap-2">{state}{no}{yes}</Foot>
+      {open ? wide ? <Foot column="list" className="flex items-center gap-2">{state}{no}{yes}</Foot>
         : <Foot><div className="flex items-center gap-3 pb-1"><Back to={href('review')} />{state}{no}</div><div className="buttons">{yes}</div></Foot>
         : !wide && <Foot className="flex"><Back to={href('review')} /></Foot>}
     </>
@@ -215,15 +215,16 @@ const REASONS = new Set(['needs', 'loop', 'with_self', 'twice', 'third_parent', 
 /** `finish` carries the decision out, `back` returns or rejects it, `rest` asks because something would be deleted. */
 export function ProposalSheet({ id, what, onClose }: { id: string; what: string; onClose: () => void }) {
   const t = useT(), loaded = useProposal(id, false), [opened] = useState(loaded.data), one = opened ?? loaded.data, { choices, choose, explain, clear } = useChoices(id), { busy, run } = useDoing(), wrongWords = useWrong()
-  const [text, setText] = useState(''), [rejects, setRejects] = useState(false), [wrong, setWrong] = useState<string | null>(null), [missing, setMissing] = useState(false)
+  const [text, setText] = useKept(['answer', id, what], ''), [rejects, setRejects] = useKept(['rejects', id], false), [wrong, setWrong] = useState<string | null>(null), [missing, setMissing] = useState(false)
   const empty = (words: string) => <Sheet title={t('hub.nav.review')} onClose={onClose}><p className="px-5 pb-8">{words}</p></Sheet>
   if (!one?.version || one.state !== 'submitted') return empty(t(one || loaded.error ? 'hub.review.notThere' : 'hub.loading'))
   const { version } = one, name = one.author.name, { all, left, taken, kept } = settle(one.items, choices), message = text.trim()
   const goes = (items: Said[]) => <Deleted items={items.filter(i => i.action === 'deleted')} />
+  const forget = () => { setText(''); setRejects(false) }
   async function send(does: () => Promise<unknown>, done: string) {
     setWrong(null)
     const here = stays(), error = await run(does)
-    if (!error) { clear(); say(done); if (here()) navigate(href('review'), { replace: true }); return }
+    if (!error) { clear(); forget(); say(done); if (here()) navigate(href('review'), { replace: true }); return }
     if (!here()) { say(wrongWords(error)); return }
     const open = error.about.open
     if (error.status === 409 && open?.some(o => REASONS.has(o.reason))) {
@@ -236,7 +237,7 @@ export function ProposalSheet({ id, what, onClose }: { id: string; what: string;
     } else setWrong(wrongWords(error))
   }
   const problem = wrong && <p role="alert" className="rounded-lg border border-danger px-3 py-2">{wrong}</p>
-  const cancel = <Button size="md" onClick={onClose}>{t('hub.cancel')}</Button>
+  const cancel = <Button size="md" onClick={() => { if (what !== 'rest') forget(); onClose() }}>{t('hub.cancel')}</Button>
 
   if (what === 'rest') {
     const rest = left.filter(i => !i.conflict)

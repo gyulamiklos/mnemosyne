@@ -31,7 +31,7 @@ function write(r: Route): string {
   return href(r.screen, r.id) + (params.size ? `?${params}` : '')
 }
 
-interface Step { key: number; /** This step only laid something over the page. */ over?: boolean }
+interface Step { key: number; /** How many steps of the hub lie before it. */ at: number; /** This step only laid something over the page. */ over?: boolean }
 const listeners = new Set<() => void>()
 const scrolls = new Map<number, number>()
 let scroller: HTMLElement | null = null
@@ -45,14 +45,21 @@ function changed() {
 }
 function keepScroll() { if (scroller) scrolls.set(step.key, scroller.scrollTop) }
 
+let holds: (() => boolean) | null = null
+/** Asked before Back or Forward puts another page in the place of this one: true keeps the reader here. */
+export function holdBack(asks: () => boolean) { holds = asks; return () => { if (holds === asks) holds = null } }
+
 history.scrollRestoration = 'manual'
-step = { key: ++lastKey }
+step = { key: ++lastKey, at: (history.state as Step | null)?.at ?? 0 }
 history.replaceState(step, '')
 current = { hash: location.hash, key: step.key, route: parse(location.hash) }
 addEventListener('popstate', e => {
+  // The browser has moved already, so staying means going the same steps the other way.
+  const moved = step.at - ((e.state as Step | null)?.at ?? step.at), to = parse(location.hash)
+  if (moved && (to.screen !== current.route.screen || to.id !== current.route.id) && holds?.()) { history.go(moved); return }
   keepScroll()
   // Without a state the address was typed or a plain link was followed.
-  step = (e.state as Step | null) ?? { key: ++lastKey }
+  step = (e.state as Step | null) ?? { key: ++lastKey, at: step.at + 1 }
   lastKey = Math.max(lastKey, step.key)
   if (!e.state) history.replaceState(step, '')
   changed()
@@ -62,7 +69,7 @@ function go(to: string, { replace = false, over = false } = {}) {
   if (to === location.hash) return
   keepScroll()
   // In place of an address that was opened with something over it, there is still nothing behind it.
-  const next: Step = replace ? { key: step.key, over: over && step.over } : { key: ++lastKey, over }
+  const next: Step = replace ? { key: step.key, at: step.at, over: over && step.over } : { key: ++lastKey, at: step.at + 1, over }
   // What is laid over a page leaves the page where it stands. Another page in its place begins at the top.
   if (over && !replace) scrolls.set(next.key, scrolls.get(step.key) ?? 0)
   else if (replace && !over && parse(to).screen !== current.route.screen) scrolls.delete(step.key)

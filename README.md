@@ -126,7 +126,7 @@ From here you can also attach documents, write notes with citations, and find th
 ### Documents
 - Attach birth certificates, passports, letters, land records, wills, and more
 - Documents can be linked to multiple people at once — or to nobody, if you don't want to decide yet
-- Preview images and PDFs right in the app
+- Preview images and PDFs right in the app; lists show a small picture of each, also of the first page of a PDF
 - Select multiple documents and download them as a ZIP
 
 When you click **New**, Mnemosyne asks whether you want to upload a file you already have, or write a document right there.
@@ -306,7 +306,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Where photos live, opening a project on another machine | [Library roots](#library-roots) | `backend/library_roots.py`, `project_manager.py` (`_activate`), `scanner.py` |
 | The family tree — layout, controls, PNG export | [Genealogy](#genealogy) | `frontend/src/treeGeometry.ts`, `branchLayout.ts`, `TreeView.tsx`, `FamilyTreeTab.tsx`, `TreeExportModal.tsx` |
 | Person profile, relations, notes, sources | [Genealogy](#genealogy) | `PersonPanel.tsx`, `PersonEditor.tsx`, `Citations.tsx`, `NoteEditor.tsx`, `_person_dict` / `_note_dict` in `main.py` |
-| Documents, in-app text documents, citations | [Documents and text documents](#documents-and-text-documents) | `DocumentsTab.tsx`, `TextDocumentEditor.tsx`, `DocumentViewer.tsx`, `_doc_dict` in `main.py` |
+| Documents, in-app text documents, citations | [Documents and text documents](#documents-and-text-documents) | `DocumentsTab.tsx`, `TextDocumentEditor.tsx`, `DocumentViewer.tsx`, `DocumentPreview.tsx`, `backend/doc_preview.py`, `_doc_dict` in `main.py` |
 | Events and the timeline | [Events and event faces](#events-and-event-faces) | `EventsTab.tsx`, `EventTimeline.tsx`, `EventEditor.tsx`, `_event_dict` in `main.py`, `DescriptionField.tsx` + `mentions.tsx` for the description and title |
 | Any person picker, or names shown under a name | [Person pickers](#person-pickers) | `familyContext.tsx`, `components/PersonSelect.tsx` |
 | Marking things private, or a new privacy-bearing table | [Privacy enforcement](#privacy-enforcement) | `database.py`, `export_utils.py`, `gedcom_export.py`, `ai/tools.py` |
@@ -599,6 +599,8 @@ The event's own detail page in `EventsTab.tsx` is deliberately **not** capped �
 - A document's description takes Markdown, `@` mentions and `[n]` citations — the same editor when creating a document, when editing it, and in the carousel's side panel, so a letter's transcript can be formatted and sourced beside the scan itself — see *Rich descriptions* below
 - People can be named in a document's title too by typing `@`; they render as clickable links, are linked to the document, and give the AI assistant something better than a filename to read
 - Any document can be cited as the source of a person's birth, death, occupation or marriage directly from their profile, without adding it to the source library first
+
+**Previews.** `GET /api/documents/{id}/preview` says what there is to see of a document's first file (a picture, the beginning of a text, or nothing), with the number of pages and files, and `…/preview/picture` gives the JPEG, 320 px or with `large=true` 1600 px. `backend/doc_preview.py` goes by the content of the file, not by its name or stored type. A document can come from anybody, so whatever is wrong with it (damaged, locked, larger than `MOST_PIXELS`) means *no preview*, never an error, and a PDF page is drawn at the asked size however large it says it is. PDFium is not thread-safe: everything is drawn one at a time, under one lock. The pictures are kept in `previews/` in the project's folder, under a name made of the stored name, the time and the size of the file; no export reads that folder, a deleted document takes its pictures with it, and what is left over goes when the next one is made. `pypdfium2` is imported only where it is used, because the hub loads `backend.main` and does not have it. `DocumentPreview.tsx` draws both sizes, in the share profile and in the Documents tab, and asks only for what is in sight. The Documents tab of the hub has no such address and keeps the icons (`can.files`).
 
 **Multi-file documents, sorting and dates.** Several files picked in one upload action — every page of a scanned letter, front and back of a certificate — become **one document**, not one document each: `POST /api/documents/upload` takes `files: list[UploadFile]`, the first stays the row's own `stored_name`/`filename`/`mime_type` exactly as a single-file upload always has, and the rest are inserted into `document_files` (schema v10, `document_id` FK, `ON DELETE CASCADE`). A shared `title` and the rest of the metadata apply to the one resulting document, which is why the upload form's title field is never disabled by file count — one record, one title, same as it has always been. `GET /api/documents/{id}/files/{file_id}` serves an extra file the same way `GET /api/documents/{id}/file` serves the primary one; `DELETE .../files/{file_id}` removes a single mis-added page without touching the rest of the document, and `DELETE /api/documents/{id}/file` removes the **primary** one. That last one never empties the primary slot: `documents.stored_name` is `NOT NULL` and every reader of a document — the viewer, the ZIP export, the bulk download, the GEDCOM media — assumes the row's own file is on disk, so the first `document_files` page is promoted into `stored_name`/`filename`/`mime_type` and its own row is deleted. A document whose primary file is its **only** file is therefore refused (400) rather than left fileless, since removing that is deleting the document and that has its own button; a text document is refused too, because its "file" is the Markdown body itself. `POST /api/documents/bulk-delete` (`{document_ids}`) mirrors `POST /api/images/bulk-delete` and cleans up every selected document's primary file *and* its `document_files` bytes on disk before deleting the rows.
 
@@ -1546,6 +1548,7 @@ mnemosyne/
 │   ├── places.py            # Place hierarchy parser + project-wide place usage
 │   ├── gedcom_import.py     # GEDCOM .ged importer
 │   ├── gedcom_export.py     # GEDCOM 5.5.1 exporter
+│   ├── doc_preview.py       # Small pictures and first lines of documents
 │   └── image_utils.py       # HEIC conversion, thumbnail cropping
 ├── frontend/
 │   └── src/
@@ -1594,6 +1597,7 @@ mnemosyne/
 │           ├── ExportModal.tsx        # ZIP export settings
 │           ├── SearchPalette.tsx      # Global search (Ctrl+K)
 │           ├── DocumentsTab.tsx       # Document list, filters, upload / create chooser
+│           ├── DocumentPreview.tsx    # A document small in a list and large when it is open
 │           ├── DocumentViewer.tsx     # Document preview modal (renders Markdown bodies)
 │           ├── TextDocumentEditor.tsx # In-app Markdown documents + citations + photos
 │           ├── PersonSelect.tsx       # Shared person pickers (multi-select, filter combobox)
@@ -1666,6 +1670,7 @@ mnemosyne/
 │   ├── person_editor.mjs    # The same for the person editor and the sources in the panel
 │   ├── editor_hands.mjs     # What those two share
 │   ├── flows.mjs            # Clicks through the main flows of every tab in one look and mode
+│   ├── share_selection.mjs  # Whether the list of a share profile keeps ticks, search and scroll
 │   ├── first_paint.mjs      # Style and mode at the start: stored, unknown, old and missing values
 │   ├── guide.mjs            # Tries every style and mode in the app and the mock-up
 │   ├── hub.mjs              # Signs in as each role on a real hub, phone and computer, and looks for faults
@@ -1676,6 +1681,7 @@ mnemosyne/
 │   ├── hub_unreadable.mjs   # Photos and documents a phone takes back after they were chosen, and 30 large ones at once
 │   ├── hub_photos.mjs       # Photos, events and sending with fingers, each role and a guest, a cut connection, and the memory with 2000 photos
 │   ├── hub_review.mjs       # A proposal from both sides: fingers on a phone, the keyboard alone on a computer
+│   ├── hub_middle.mjs       # Every page of the hub that is a column, at 1440 and 1920 px: the same margin left and right, the title and the buttons in line with the page
 │   ├── hub_upload.mjs       # An upload from a second desktop app: the key, settling, submitting, on a phone and with the keyboard
 │   ├── hub_take_home.mjs    # Brings changes of the hub home in the desktop app, and searches every request for private records
 │   ├── hub_take_home.py     # Starts the hub and the desktop backend for it, and keeps the requests
@@ -1685,6 +1691,7 @@ mnemosyne/
 │   ├── hub_desk_rest.mjs    # The same for photos, events, documents and connections
 │   ├── hub_desk_hands.mjs   # What these two share
 │   ├── hub_kept.mjs         # What is being written stays when the page changes under it: a draft begun elsewhere, a late answer
+│   ├── hub_back.mjs         # What is being written stays when somebody goes back and forward, on a phone and on a computer
 │   ├── hub_gathering.mjs    # A gathering: the link and its paper, guests and a viewer on phones, the review
 │   ├── hub_family.mjs       # The code for the family: joining, waiting, approving, withdrawing, inviting from a person, one's own name
 │   ├── hub_whole.mjs        # The whole end-to-end check of the shared hub, points 1 to 9, in one command; `hub_whole.py` starts its hub
@@ -1714,6 +1721,7 @@ mnemosyne/
     └── <project-id>/
         ├── project.json
         ├── photo_organizer.db
+        ├── previews/        # small pictures of the documents, made again when missing
         └── documents/
 ```
 
@@ -2045,11 +2053,13 @@ Without it a project ZIP arriving by email says nothing about itself — a filen
 
 ### The UI
 
-`components/ShareModal.tsx` is a `Dialog` reached from the family tree's toolbar and from the project switcher; the hub's *Send* shows the same `ShareProfiles` (the list) and `ShareProfile` (one of them) in its page. On the left stand the parts of the profile, each one line that opens in place (`ShareParts.tsx`), on the right what goes because of it (`ShareItems.tsx`), which reads `/items` and works out nothing itself. Leaving people out is in *Who*, holding back something of theirs in *What goes along*; both are rows of the same `exclude` list. Person fields are `PersonFilterCombobox` with `block`, so every row carries its life summary and relatives.
+`components/ShareModal.tsx` is a `Dialog` reached from the family tree's toolbar and from the project switcher; the hub's *Send* shows the same `ShareProfiles` (the list) and `ShareProfile` (one of them) in its page. On the left stand the parts of the profile, each one line that opens in place (`ShareParts.tsx`), on the right what goes because of it (`ShareItems.tsx`), which reads `/items` and works out nothing itself. Leaving people out is in *Who*, holding back something of theirs in *What goes along*; both are rows of the same `exclude` list. One object opened large lies over the list, which stays mounted and `inert` under it, so the search, the loaded pages, the scroll and the ticks are there on the way back; `scripts/share_selection.mjs` tries it in a browser. Person fields are `PersonFilterCombobox` with `block`, so every row carries its life summary and relatives.
 
 **Everything is saved at once, and the rules are sent without the decisions.** The server hands out the decisions about single records among the rules; `rulesAlone()` in `shareRules.ts` takes them and the mark `records` out before a save. So a change of the rules cannot take back a decision made in the meantime. Decisions go through `decide` and come back through `restore`. All requests of a profile run one after the other (`inTurn`), and closing the window sends what was not saved yet. A new profile is stored when it chooses somebody for the first time.
 
 **Every export of a profile goes through the review** (`components/ShareReview.tsx`), which is separate from the modal so another screen can end in a different action. It lists what `/api/share-profiles/contents` returns and works out nothing about what travels. *Keep at home* is a decision about that record (`decide`), and *Undo* puts back what was there before (`restore`). Both are saved at once, one request after the other, because two saves landing in the wrong order would leave the item in the profile. The action button stays off until the last choice is saved and the list has been read again.
+
+**What is ticked is wider than what is shown.** *Select all* means everything that matches the kind, the pile, the reason and the search, so the list asks `/items?all=true` for the ids alone (`itemIds`), and a decision goes to all of them in one request. The ticks (`useTicks`) belong to the profile and not to the list. A search keeps them, because gathering with several searches is how they are used, and the bar says how many are not among the matches; another kind, pile or reason clears them, because the buttons mean something else there. What has left the pile meanwhile is not decided about.
 
 The numbers follow every change rather than sitting behind a button: **a selection nobody previewed is a selection nobody checked.** *Show this selection on the tree* hands the resolved ids to `FamilyTreeTab`'s `applySharePreview`, which clears the family-group filter (a shared branch can reach across one) and reuses the same `personFilter` chip the statistics view already feeds.
 
@@ -2432,6 +2442,7 @@ With a personal app key, `POST /api/hub/home/compare` runs the pull above agains
 - **One arrangement in every style**, the one of Alap: `data-arrangement="base"` on the frame brings its rules (`frame.css`). A style changes colours, letters and corners. The hub starts in Alap, light; `hub-public/first.js` decides it before the first paint, as a file of its own because of the CSP.
 - **`wide:` instead of `md:`**, because the design has the size of its frame.
 - **The address after `#` holds the place** (`route.ts`), so the back button works and the server only sees `/`. A sheet is a history entry of its own: open it with `useOverlay(name).open()`, never with a state. It closes only itself (`closeOnly`), and what goes on to another page after an answer first asks whether the reader is still there (`stays`).
+- **Back does not lose what is being written.** On a phone, and in every sheet with a text, it closes the form and `useKept` keeps the words until they are sent or cancelled. The editors on a computer are those of the desktop app, each with a draft of its own that goes with the page: while one holds something unsaved, Back and Forward to another page stay where they are and a line says why (`holdBack` in `route.ts`, `desk/writing.ts`). With nothing written they lead on as always. An editor made with `EditWindow` reports itself; of any other one, a field somebody has typed into counts until it is gone from the page. `scripts/hub_back.mjs` tries it.
 - **A person has one face everywhere**, the one on their latest photo: `faces_of` in `hub/home.py` and `_faces` in `hub/review.py` follow `_best_thumb_id` of the app, which draws the tree and the panel on a computer. `tests/test_hub_people.py` compares them.
 - **Home and search are made on the server** (`hub/home.py`: `GET /api/home`, `GET /api/search?q=`), with the years and close relatives that go with each name. News are accepted proposals and contributions, not an administrator's own changes.
 - **The tree comes in one answer** (`hub/people.py`: `GET /api/tree`), everybody with years, face and relations, because the layout needs them all; one person with everything about them is `GET /api/people/{id}`. It opens on the reader, else on whom the desktop app has pinned (`start`, sent with the first publication as a stable id and only if that person travels), else on whoever has the most relatives.
@@ -2612,6 +2623,8 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **A new kind of file travelling in the project ZIP** → three places, and the third is the one that bites: copy it under its own prefix in **both** `create_project_zip` and `stream_project_zip`, rewrite the absolute path stored in the DB to the archive-relative one *before* `project.db` is written (the streaming builder writes the database first), and add the inverse rewrite to `import_project_zip`. `_stage_scan_files` / `_restore_scan_paths` are the worked pair. Anything large enough to matter also needs an opt-in flag threaded through `build_export_db` → both ZIP builders → the endpoint → `ExportModal`, defaulting to off
 - **New table whose rows travel between databases** (project content, as opposed to working state) → give it a `stable_id`: add the model column with `default=_new_stable_id`, add the table name to `STABLE_ID_TABLES` in `database.py` (the ALTER, the index and both backfills read that tuple, so nothing else enumerates them), carry the column through `read_zip_db` behind the `_sid()` guard in `merge_import.py`, check `_find_by_stable_id` before that section's own dedup, and write `_claim_stable_id` on insert. Without it the row cannot survive a round trip: the merge has to guess which local row it is, and for anything without a name to match on it cannot guess at all. See [Cross-database identity](#cross-database-identity)
 - **New selection rule for share profiles** → add it to `RULES` and `_rule_ids` in `backend/share_filter.py`, to `RULE_FIELDS` in `shareRules.ts` (its order is the order on the screen), to the `ShareRule` union in `types.ts`, to the rules table in *Collaboration and share profiles*, and add `share.rule.<name>` to **both** dictionaries. The rule names are stored inside every profile's `rules_json`, so renaming one silently empties every profile that used it
+- **A list that shows documents** → `DocumentThumb` from `DocumentPreview.tsx`, with a fixed size in `className` so that the list does not jump. A new kind of file that can be drawn → `describe()` and `picture()` in `backend/doc_preview.py`, `tests/test_doc_preview.py`
+- **Something new that ticks or decides in the list of a share profile** → `useTicks` in `ShareItems.tsx`, which both the list and the large view use, and `node scripts/share_selection.mjs` afterwards. Never count from the loaded rows: they are one page
 - **New reason for something to stay at home** → a row in `judge_…` in `backend/share_decide.py`, in the table of `docs/specs/2026-12-26-share-profiles.md` and in `tests/test_share_decide.py`. Never a delete of its own in `build_export_db`: the counts and the review would not know of it. Its words are `share.why.<reason>` in **both** dictionaries (`useReason` in `ShareMembership.tsx`), and `TOLD` in `share_items.py` if the user asked for it. A new signal also goes into `SIGNALS` (its place there says which reason is shown first), `ShareSignal` in `types.ts` and `share.signal.<name>` in both dictionaries; a new standing answer into `_standing`, `ShareStay` in `types.ts`, `useStayName`, `KeepDialog` in `ShareParts.tsx` and `share.kind.<by>`
 - **New place where an object can be put in or kept out of a profile** → `useAbilities().share`, never an import of `ShareMembership.tsx`: the hub draws the same screens
 - **New way to send an archive out** → end it in `ShareReview.tsx` with its own `actionLabel` and `onAction`, never with a direct download from a profile
@@ -2624,6 +2637,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **New table or column that points at a person, document or source** → `backend/privacy.py` (`held_back()`, and `_SOURCE_REFS` if it cites sources), the matching delete in `strip_private` / `_delete_persons` / `_delete_documents` in `export_utils.py`, and `_criteria` in `ai/private_view.py`. Put a `MARKER` text in `tests/sample_family.py`, or the tests cannot see it leak. `tests/test_markers.py` makes its project from the schema and covers a new column by itself; a new table counts there as one that never leaves, until it gets a line in `ROOTED` or a foreign key says whose its rows are
 - **New column or table relatives should see on the hub** → `_LAYOUT` in `hub/package_format.py` (what is not listed never leaves), a new number in `FORMATS` and `SINCE_…` there if a hub is already in use, as `given_date` has it, the named field in `hub/tree.py`, and the package table in *Family hub*. A text column that can hold a path needs cleaning in `hub_package.py`
 - **New screen or text on the page for relatives** → its place in `frontend/src/hub/places.ts` and `App.tsx`, its URL in `hub/api.ts`, `hub.*` keys in both dictionaries, a step in `scripts/hub.mjs` and in `scripts/hub_fits.mjs`, and a look at 390 px. Its text has one of the four sizes in `hub.css` (`DESIGN.md`, *Typography*); a changed one stands in `scripts/text_scale.mjs` and `hub/static/hub.css` as well. A new kind of resource (a font, a frame, another host) also needs the CSP in `hub/app.py`
+- **A page of the hub that is a column** → `Column`, with the same width given to `Head` and `Foot` (`frontend/src/hub/bits.tsx`), never a `max-w-…` of its own; and a look with `scripts/hub_middle.mjs`
 - **Buttons beside each other on the hub** → `className="buttons"` (`frontend/src/hub/pieces.css`), never a bare `flex gap-2`: the shared buttons do not break their words, so a longer language pushes the last one off the screen. A text that shows only its beginning gets `data-excerpt`, and the rest of it has to be one tap away
 - **A changed answer in `hub/home.py`** → `frontend/src/hub/types.ts` and `tests/test_hub_home.py`; in `hub/people.py` → `types.ts`, `tests/test_hub_people.py`; in `hub/gallery.py` → `types.ts`, `tests/test_hub_gallery.py`, `scripts/hub_photos.mjs`
 - **A new control in `TreeView`, `FamilyTreeTab`, `PersonPanel`, `ImagesTab`, `EventsTab`, `DocumentsTab`, `ConnectionsTab` or what they draw** → these are the hub's page on a computer as well. Whatever changes something stands behind `useAbilities().edit`, and what only the desktop app has behind its own ability in `abilities.tsx`; a different arrangement of a style asks `useArrangement()`, not `look`. Its endpoint needs an entry in `hub/allowlist.py` (then `docs/hub-access.md`), and a new component file a `@source` line in `hub/hub.css`. `scripts/hub_desk.mjs` and `scripts/hub_desk_rest.mjs` find a missing one of the first three

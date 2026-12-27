@@ -4,7 +4,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useDateLocale, useT } from '../SettingsContext'
 import { Button, Field, Icon, Input, Segmented, SkeletonList } from '../ui'
 import { api, ApiError } from './api'
-import { Foot, Head, Part } from './bits'
+import { Column, Foot, Head, Part } from './bits'
 import { refused, useCodes, useFamily, useMe, useMembers, usePerson } from './data'
 import { CodeList } from './Codes'
 import { useWide } from './frame'
@@ -30,8 +30,8 @@ export function Members() {
   )
   return (
     <>
-      <Head title={t('hub.members.title')}>{wide && add}</Head>
-      <div className="w-full max-w-3xl flex-1 px-4 pb-10 wide:px-6">
+      <Head column="list" title={t('hub.members.title')}>{wide && add}</Head>
+      <Column width="list" className="flex-1 pb-10">
         {all ? <>
           {all.newcomers.length > 0 && <Part title={t('hub.new.title')}>
             <ul className="grid gap-3 wide:grid-cols-2">{all.newcomers.map(m => <li key={m.id}><Newcomer member={m} all={all} /></li>)}</ul>
@@ -43,7 +43,7 @@ export function Members() {
           {all.accounts.length + all.viewers.length + all.invitations.length + all.newcomers.length < 2 && <p className="mt-8 text-soft">{t('hub.members.alone')}</p>}
           {all.tree && <GatheringList />}
         </> : members.error ? <Problem error={members.error} retry={() => members.refetch()} /> : <SkeletonList label={t('hub.loading')} shape="rows" count={5} />}
-      </div>
+      </Column>
       {!wide && <Foot>{add}</Foot>}
     </>
   )

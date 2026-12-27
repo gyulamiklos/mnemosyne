@@ -75,3 +75,5 @@ def remove_file(path: Path) -> None:
         project.remove_file(path.name)
     else:
         path.unlink(missing_ok=True)
+        from . import doc_preview       # here, because the hub imports this module for less
+        doc_preview.forget(path)

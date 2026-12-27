@@ -1,4 +1,4 @@
-import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, WindowBrowser, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareKind, ShareBefore, ShareSummary, ShareCounts, ShareOptions, SharePreview, ShareContents, ShareAnswer, ShareItem, ShareStay, ShareStayChoices, ShareSignal, ShareSortingList, ShareAnswered, ShareMembershipList, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance } from './types'
+import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, WindowBrowser, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareKind, ShareBefore, ShareSummary, ShareCounts, ShareOptions, SharePreview, ShareContents, ShareAnswer, ShareItem, ShareStay, ShareStayChoices, ShareSignal, ShareSortingList, ShareAnswered, ShareMembershipList, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance, DocumentLook } from './types'
 
 const BASE = '/api'
 
@@ -346,6 +346,10 @@ export const api = {
     items: (id: number, query: { kind: ShareKind; answer?: ShareAnswer; because?: string; q?: string; limit?: number; one?: number }) =>
       fetchJson<{ answers: Record<ShareAnswer, number>; items: ShareItem[] }>(`${BASE}/share-profiles/${id}/items?${new URLSearchParams(
         Object.entries(query).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
+    /** The ids of all that match, not only of a page, and which of them were decided one by one. */
+    itemIds: (id: number, query: { kind: ShareKind; answer: ShareAnswer; because?: string; q?: string }) =>
+      fetchJson<{ ids: number[]; said: number[] }>(`${BASE}/share-profiles/${id}/items?${new URLSearchParams(
+        Object.entries({ ...query, all: 'true' }).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
     stayChoices: () => fetchJson<ShareStayChoices>(`${BASE}/share-profiles/stay-choices`),
     /** Every item an archive of these rules would hold. Builds it, so it takes a moment. */
     contents: (rules: ShareRules, options: ShareOptions, profileId?: number) =>
@@ -583,6 +587,10 @@ export const api = {
       post<{ ok: boolean; count: number }>(`${BASE}/documents/bulk-delete`, { document_ids: ids }),
     fileUrl: (id: number, download = false) =>
       fileAddress(`/documents/${id}/file`, download ? { dl: 1 } : {}),
+    look: (id: number) => fetchJson<DocumentLook>(`${BASE}/documents/${id}/preview`),
+    /** A picture of it as a JPEG. The version makes a changed file another address. */
+    lookUrl: (id: number, version: string | null, large = false) =>
+      fileAddress(`/documents/${id}/preview/picture`, { v: version ?? '', ...(large ? { large: 'true' } : {}) }),
     /** URL for an extra file (beyond the primary one) on a document. */
     extraFileUrl: (docId: number, fileId: number, download = false) =>
       fileAddress(`/documents/${docId}/files/${fileId}`, download ? { dl: 1 } : {}),

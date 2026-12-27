@@ -78,7 +78,7 @@ export function SentOne({ some, all, live }: { some: Sent[]; all: Sent[]; live?:
             <div className={LIST}><div className="bg-sheet p-4 wide:flex wide:flex-wrap wide:items-start wide:gap-6 wide:px-5"><Said s={s} live={live} chosen={choices[s.id]} choose={v => choose({ [s.id]: v })} pair={open ? pair : null} why={why[s.id]} /></div></div>
           </section>))}
       </Frame>
-      {open ? wide ? <Foot className="flex items-center gap-2">{state}{yes}</Foot>
+      {open ? wide ? <Foot column="list" className="flex items-center gap-2">{state}{yes}</Foot>
         : <Foot><div className="flex items-center gap-3 pb-1"><Back to={href('review')} />{state}</div><div className="buttons">{yes}</div></Foot> : !wide && <Foot className="flex"><Back to={href('review')} /></Foot>}
     </>
   )

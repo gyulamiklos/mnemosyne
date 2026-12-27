@@ -6,7 +6,7 @@ import { Button, Field, Icon, Input, Segmented } from '../ui'
 import { api, ApiError } from './api'
 import { Column, Foot, Head } from './bits'
 import { useWords } from './change'
-import { newAnswers, useAppKey, useDoing, useHasTree, useNewUpload, useUpload } from './data'
+import { newAnswers, useAppKey, useDoing, useHasTree, useKept, useNewUpload, useUpload } from './data'
 import { isDate, readDate } from './dates'
 import { useDay } from './Members'
 import { PersonRow, Portrait, shortName, useAgo, useNameOf } from './people'
@@ -21,12 +21,12 @@ type Given = string | Record<string, string>
 
 export function Settle() {
   const t = useT(), found = useUpload(true), upload = found.data
-  if (!useHasTree()) return <><Head title={t('hub.nav.sync')} /><Column className="pb-10"><FirstTree /></Column></>
-  if (upload === undefined) return <><Head title={t('hub.nav.sync')} /><Column>{found.error ? <Problem error={found.error} retry={() => found.refetch()} /> : <LoadingRows />}</Column></>
+  if (!useHasTree()) return <><Head column="reading" title={t('hub.nav.sync')} /><Column className="pb-10"><FirstTree /></Column></>
+  if (upload === undefined) return <><Head column="reading" title={t('hub.nav.sync')} /><Column>{found.error ? <Problem error={found.error} retry={() => found.refetch()} /> : <LoadingRows />}</Column></>
   if (upload) return <Questions upload={upload} />
   return (
     <>
-      <Head title={t('hub.nav.sync')} />
+      <Head column="reading" title={t('hub.nav.sync')} />
       <Column className="pb-10 wide:pt-4"><Connection /></Column>
     </>
   )
@@ -60,7 +60,7 @@ function Questions({ upload }: { upload: Upload }) {
   }
   return (
     <>
-      <Head title={t('hub.settle.title')} />
+      <Head column="reading" title={t('hub.settle.title')} />
       <Column className="pb-8 wide:pt-4">
         <div className="mb-6 text-soft">
           <p className="[overflow-wrap:anywhere]">{t(questions.length || taken ? 'hub.settle.about' : 'hub.settle.nothing', { people: upload.people, photos: upload.photos, certain: upload.certain })}</p>
@@ -72,12 +72,12 @@ function Questions({ upload }: { upload: Upload }) {
         <Button size="md" variant="quiet" icon="trash" className="mt-6 -ml-3.5" onClick={() => openOver('settling', 'drop')}>{t('hub.settle.drop')}</Button>
         <div className="mt-8"><Connection /></div>
       </Column>
-      <Foot><div className="buttons mx-auto w-full max-w-2xl items-center wide:px-6">
+      <Foot column="reading" className="buttons items-center">
         <span className="min-w-0 flex-1 basis-32 text-soft tabular-nums" aria-live="polite">{open ? counted(t, 'hub.settle.left', open) : questions.length ? t('hub.settle.ready') : ''}</span>
         <Button size="md" variant="primary" disabled={open > 0 || sending != null} busy={busy} onClick={taken ? () => openOver('settling', 'send') : close}>
           {t(!taken && !open ? 'hub.settle.finish' : upload.at_once ? 'hub.settle.atOnceGo' : 'hub.draft.submit')}
         </Button>
-      </div></Foot>
+      </Foot>
     </>
   )
 }
@@ -247,7 +247,7 @@ function RightDate({ label, now, wait, answer }: { label: string; now: ReactNode
 
 /** `send` brings it into the draft, or on to the review; `drop` throws it away. */
 export function SettlingSheet({ what, onClose }: { what: string; onClose: () => void }) {
-  const t = useT(), upload = useUpload().data, { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useState(''), [wrong, setWrong] = useState<string | null>(null), [pressed, setPressed] = useState('')
+  const t = useT(), upload = useUpload().data, { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useKept(['settle'], ''), [wrong, setWrong] = useState<string | null>(null), [pressed, setPressed] = useState('')
   const [opened] = useState(upload), shown = opened ?? upload
   if (!shown || (!busy && !upload)) return <Sheet title={t('hub.nav.sync')} onClose={onClose}><p className="px-5 pb-8">{t(upload === undefined ? 'hub.loading' : 'hub.appKey.none')}</p></Sheet>
   const { at_once, taken, draft_changes } = shown
@@ -255,6 +255,7 @@ export function SettlingSheet({ what, onClose }: { what: string; onClose: () => 
     setPressed(which); setWrong(null)
     const here = stays(), error = await run(does)
     if (error) { setWrong(error.status === 409 && error.about.open ? t('hub.settle.stillOpen') : wrongWords(error)); return }
+    setText('')
     if (!to) onClose(); else if (here()) navigate(href(to), { replace: true })
     say(t(done))
   }

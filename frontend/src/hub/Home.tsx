@@ -31,8 +31,8 @@ export function Home() {
   const opening = home.data ? <Lead home={home.data} /> : loading && <Opening />
   if (wide) return (
     <>
-      <Head title={home.data?.title ?? (loading ? '\u00a0' : hello)} about={home.data && hello} />
-      {trouble ? <>{trouble}<div className="mx-auto w-full max-w-md px-6"><Waiting restartDue={home.data?.restart_due} /></div></> : (
+      <Head column={trouble ? 'reading' : undefined} title={home.data?.title ?? (loading ? '\u00a0' : hello)} about={home.data && hello} />
+      {trouble ? <>{trouble}<Column className="pb-10"><Waiting restartDue={home.data?.restart_due} /></Column></> : (
         <div className="grid flex-1 grid-cols-[minmax(0,1fr)_minmax(20rem,25rem)] pb-12 [--edge:1.5rem]" aria-busy={loading || undefined}>
           <div className="min-w-0">{opening}{home.data && <News home={home.data} />}</div>
           <div className="min-w-0 px-6"><Waiting restartDue={home.data?.restart_due} />{home.data ? <Days home={home.data} /> : <Lines />}</div>

@@ -14,7 +14,7 @@ import type { useFamilyContext } from '../familyContext'
 import { defaultOptions, emptyRules, rulesAlone } from '../shareRules'
 import { Button, EmptyState, IconButton, Input, Toast } from '../ui'
 import ShareSorting from './ShareSorting'
-import ShareItems, { ShareItemView, type OpenItem, type ShareView } from './ShareItems'
+import ShareItems, { sameList, ShareItemView, useTicks, type OpenItem, type ShareView } from './ShareItems'
 import { choosesSomebody, HomePart, LivingPart, Part, SWITCHES, useCount, useRuleSentence, WhatPart, WhoPart } from './ShareParts'
 import type { PersonFull, ShareBefore, ShareItem, ShareKind, ShareOptions, ShareProfile as Profile, ShareRules, ShareStay } from '../types'
 
@@ -58,6 +58,7 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
   const [part, setPart] = useState<'who' | 'living' | 'what' | 'home' | null>(given ? null : 'who')
   const [view, setView] = useState<ShareView>({ kind: 'images', answer: 'go' })
   const [open, setOpen] = useState<OpenItem | null>(null)
+  const ticks = useTicks(profile, view)
   const [sorting, setSorting] = useState(startSorting && !!given)
   const [right, setRight] = useState(false)           // on a narrow window: which of the two sides
   const [state, setState] = useState<'saved' | 'saving' | null>(null)
@@ -133,10 +134,10 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
   const onRules = (change: (r: ShareRules) => ShareRules) => edit(d => ({ ...d, rules: change(d.rules) }))
   const onOptions = (change: (o: ShareOptions) => ShareOptions) => edit(d => ({ ...d, options: change(d.options) }))
 
-  /** A word on single objects. It is stored apart from the rules, and can be taken back. */
+  /** A word on single objects. It is stored apart from the rules, and can be taken back. False: not saved. */
   async function decide(kind: ShareKind, ids: number[], answer: ShareItem['set']) {
-    if (!await flush()) return
-    await inTurn(async () => {
+    if (!await flush()) return false
+    return inTurn(async () => {
       const r = await api.share.decide(latest.current.profile!.id, { kind, ids, answer })
       const home = Object.values(r.still_home).reduce((a, b) => a + b, 0)
       const what = count(kind, ids.length)
@@ -176,7 +177,9 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
 
   const props = { rules: draft.rules, options: draft.options, onRules, onOptions, persons, familyMap, preview }
   const toggle = (which: NonNullable<typeof part>) => setPart(p => p === which ? null : which)
-  const look = (to: ShareView) => { setView(to); setRight(true) }
+  // Ticks belong to one kind, one pile and one reason: the buttons under them mean something else in the next.
+  const show = (to: ShareView) => { if (!sameList(to, view)) ticks.clear(); setView(to) }
+  const look = (to: ShareView) => { show(to); setRight(true) }
 
   const include = (draft.rules.include ?? []).filter(r => choosesSomebody({ include: [r] }))
   const who = include.length === 0 ? t('share.who.empty') : [
@@ -197,16 +200,11 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
       }} />
     </Frame>
   )
-  if (open && profile) return (
-    <Frame note={done && <Done text={done.text} onUndo={() => undo(done.before)} onDismiss={() => setDone(null)} />}>
-      <ShareItemView profile={profile} persons={persons} familyMap={familyMap} open={open} onOpen={setOpen} onClose={() => setOpen(null)}
-        busy={busy} onSet={answer => decide(open.kind, [open.item.id], answer)} />
-    </Frame>
-  )
 
   return (
     <Frame note={done && <Done text={done.text} onUndo={() => undo(done.before)} onDismiss={() => setDone(null)} />}>
-      <div className="flex h-full min-h-0">
+      {/* It stays where it is under the large view, with what was typed, loaded, ticked and scrolled. */}
+      <div className={`flex h-full min-h-0 ${open ? 'invisible' : ''}`} inert={!!open}>
         <div className={`${right ? 'hidden @4xl:flex' : 'flex'} w-full min-h-0 flex-col @4xl:w-104 @4xl:shrink-0 @4xl:border-r border-line`}>
           <header className="shrink-0 flex flex-col gap-2 border-b border-line px-5 pt-3 pb-4">
             <div className="-ml-3 flex items-center">
@@ -278,11 +276,17 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
           <Button size="md" variant="quiet" icon="chevron-left" className="mt-2 ml-2 self-start @4xl:hidden" onClick={() => setRight(false)}>{t('common.back')}</Button>
           <div className="min-h-0 flex-1">
             {profile
-              ? <ShareItems profile={profile} persons={persons} familyMap={familyMap} view={view} onView={setView} onOpen={o => { setDone(null); setOpen(o) }} onDecide={decide} busy={busy} />
+              ? <ShareItems profile={profile} persons={persons} familyMap={familyMap} view={view} onView={show} ticks={ticks} open={open} onOpen={o => { setDone(null); setOpen(o) }} onDecide={decide} busy={busy} />
               : <EmptyState icon="people" title={t('share.who.empty')} hint={t('share.who.emptyHint')} className="h-full" />}
           </div>
         </div>
       </div>
+      {open && profile && (
+        <div className="absolute inset-0">
+          <ShareItemView profile={profile} persons={persons} familyMap={familyMap} open={open} answer={view.answer} ticks={ticks} onOpen={setOpen} onClose={() => setOpen(null)}
+            busy={busy} onSet={answer => decide(open.kind, [open.item.id], answer)} />
+        </div>
+      )}
     </Frame>
   )
 }

@@ -284,6 +284,38 @@ class WhatTheEditorShows(ArchiveCase):
         for kind in ("persons", "notes", "events"):
             self.assertTrue(self.items(profile, kind=kind)["items"], kind)
 
+    def test_everything_that_matches_at_once(self):
+        """More than one page holds, with a search and a reason, and the decision on all of them."""
+        many = range(1000, 1620)
+        made = [("INSERT INTO images (id, stable_id, path, mtime, scan_status, root_id, rel_path) VALUES (?, ?, ?, 1.0, 'done', 2, ?)",
+                 (n, f"many-{n}", f"/none/{n}.jpg", f"{'Harbour' if n < 1610 else 'Hill'}/{n}.jpg")) for n in many]
+        self.addCleanup(self.sql, ("DELETE FROM share_decisions WHERE stable_id LIKE 'many-%'", ()), ("DELETE FROM images WHERE id >= 1000", ()))
+        self.sql(*made)
+        profile = self.profile(include_faceless=False)
+        [one] = self.items(profile, one=1000)["items"]
+        self.assertEqual((one["answer"], one["reason"]), ("stay", "nobody"))
+        ask = {"answer": "stay", "because": "reason:nobody", "q": "album harbour"}
+        self.assertEqual(len(self.items(profile, **ask)["items"]), 500, "a page has an end")
+
+        found = self.items(profile, all=True, **ask)
+        self.assertEqual((found["items"], found["said"]), ([], []))
+        self.assertEqual(sorted(found["ids"]), list(range(1000, 1610)))
+        self.assertEqual(len(found["ids"]), found["answers"]["stay"])
+
+        done = self.decide(profile, "images", found["ids"], "always")
+        self.assertEqual(done["still_home"], {})
+        self.assertEqual(self.items(profile, all=True, **ask)["ids"], [])
+        gone = self.items(profile, all=True, q="album harbour")
+        self.assertEqual((sorted(gone["ids"]), sorted(gone["said"])), (sorted(found["ids"]),) * 2)
+
+        self.decide(profile, "images", found["ids"][:3], "never")
+        again = self.decide(profile, "images", found["ids"], "rules")
+        self.call(f"/api/share-profiles/{profile}/restore", {"before": again["before"]})
+        self.assertEqual(sorted(self.items(profile, all=True, because="reason:never", answer="stay")["ids"]), sorted(found["ids"][:3]))
+        self.assertEqual(len(self.items(profile, all=True, because="reason:always")["ids"]), 607)
+        self.call(f"/api/share-profiles/{profile}/restore", {"before": done["before"]})
+        self.assertEqual(sorted(self.items(profile, all=True, **ask)["ids"]), sorted(found["ids"]))
+
     def test_choices_can_be_followed(self):
         """Whatever is offered means something to the rules."""
         choices = self.call("/api/share-profiles/stay-choices")

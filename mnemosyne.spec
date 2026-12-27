@@ -53,6 +53,8 @@ a = Analysis(
         'PIL',
         'PIL._imaging',
         'pillow_heif',
+        # the first page of a PDF; PyInstaller's own hook brings the library along
+        'pypdfium2',
         # OpenCV
         'cv2',
         # async file serving
@@ -104,6 +106,7 @@ a = Analysis(
         'backend.project_manager',
         'backend.schemas',
         'backend.image_utils',
+        'backend.doc_preview',
         'backend.ai',
         'backend.ai.config',
         'backend.ai.provider',

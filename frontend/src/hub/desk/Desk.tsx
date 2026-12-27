@@ -30,10 +30,12 @@ import type { WholeTree } from '../types'
 import { DeskBar, type View } from './DeskBar'
 import { openTree, treeNow, type Host } from './calls'
 import { Day, HubClient, Known } from './OnePhoto'
+import { useHeldWhileWriting } from './writing'
 
 const ONE_PHOTO = { Day, Known }, sendPhotos = () => navigate(href('send'))
 
 export default function Desk() {
+  useHeldWhileWriting()
   const t = useT(), hub = useQueryClient(), { role } = useMe(), may = useMay(), { screen } = useRoute()
   const own = useMemberTree(), { draft } = useWork(), told = useTold(!!draft).data
   const [view, setView] = useState<View>('draft'), looksAtLive = view === 'live' && !!own.data?.draft

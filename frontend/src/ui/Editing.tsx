@@ -11,11 +11,16 @@ import { Icon } from './Icon'
 
 type Question = 'leave' | 'delete'
 
+let unsaved = 0
+/** Whether an editor with changes that are not saved is open anywhere. */
+export const hasUnsaved = () => unsaved > 0
+
 /** `leave` closes at once when nothing changed, and asks first when something did. */
 export function useUnsaved(dirty: boolean, onClose: () => void) {
   const [asking, ask] = useState<Question | null>(null)
   useEffect(() => {
     if (!dirty) return
+    unsaved++
     const unload = (e: BeforeUnloadEvent) => e.preventDefault()
     // The search and the assistant lead to other pages, where the draft would be gone.
     const keys = (e: KeyboardEvent) => {
@@ -23,7 +28,7 @@ export function useUnsaved(dirty: boolean, onClose: () => void) {
     }
     window.addEventListener('beforeunload', unload)
     window.addEventListener('keydown', keys, { capture: true })
-    return () => { window.removeEventListener('beforeunload', unload); window.removeEventListener('keydown', keys, { capture: true }) }
+    return () => { unsaved--; window.removeEventListener('beforeunload', unload); window.removeEventListener('keydown', keys, { capture: true }) }
   }, [dirty])
   return {
     asking, ask,

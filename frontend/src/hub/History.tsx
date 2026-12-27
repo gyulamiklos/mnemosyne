@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useDateLocale, useT } from '../SettingsContext'
 import { Button, EmptyState, Icon } from '../ui'
 import { api } from './api'
-import { Back, Foot, Head } from './bits'
+import { Back, Column, Foot, Head } from './bits'
 import { useWide } from './frame'
 import { useWords } from './change'
 import { useDoing, useEntry, useHistory } from './data'
@@ -24,14 +24,14 @@ export function History() {
   const t = useT(), wide = useWide(), all = useHistory(), entries = all.data?.pages.flatMap(p => p.items)
   return (
     <>
-      <Head title={t('hub.history.title')} up={{ to: href('review'), label: t('hub.nav.review') }} />
-      <div className="px-4 pb-8 wide:w-full wide:max-w-4xl wide:px-6">
+      <Head column="list" title={t('hub.history.title')} up={{ to: href('review'), label: t('hub.nav.review') }} />
+      <Column width="list" className="pb-8">
         {entries ? entries.length ? <>
           <p className="mb-5 max-w-[62ch] text-soft">{t('hub.history.hint')}</p>
           <ol className={LIST}>{entries.map(e => <Line key={e.id} entry={e} />)}</ol>
           {all.hasNextPage && <Button size="md" className="mt-3" busy={all.isFetchingNextPage} onClick={() => all.fetchNextPage()}>{t('hub.more')}</Button>}
         </> : <EmptyState icon="refresh" title={t('hub.history.none')} hint={t('hub.history.noneHint')} /> : all.error ? <Problem error={all.error} retry={() => all.refetch()} /> : <LoadingRows />}
-      </div>
+      </Column>
       {!wide && <Foot className="flex"><Back to={href('review')} /></Foot>}
     </>
   )

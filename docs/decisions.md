@@ -2,6 +2,34 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-27 · Back waits for an open editor on the hub (unattended decision, awaiting the user's approval)
+- **Decision:** on a computer, Back and Forward do not leave a page whose editor holds something unsaved; one line says to save or close it first. With nothing written nothing is held. On a phone Back closes the form, and the words are there when it is opened again.
+- **Why:** the editors on a computer are those of the desktop app, a dozen of them with drafts of their own. Keeping each draft beyond its page would mean changing all of them, and an old draft could come back over a tree that has changed.
+- **To undo:** the line `useHeldWhileWriting()` in `frontend/src/hub/desk/Desk.tsx`.
+
+## 2026-12-27 · Sending photos to the hub has the width of what is read (unattended decision, awaiting the user's approval)
+- **Decision:** on a computer sending photos, the page of a guest, Sync and the first page without a tree are 42 rem wide in the middle. Chosen photos stand four in a row there, not six across the screen; the buttons of the foot end where the page ends.
+- **Why:** two chosen photos at the left edge of a wide screen, with the button below them, looked like a page that had not finished loading. The photos of the family still use the whole width.
+- **To undo:** `SendPhotos.tsx`, `Send.tsx` and `event.tsx` in `frontend/src/hub/`.
+
+## 2026-12-27 · The review pages of the hub share one width in the middle (unattended decision, awaiting the user's approval)
+- **Decision:** Review, one proposal, what somebody has sent, History, Members and the draft are 64 rem wide in the middle; what is only read, like Sync, stays at 42 rem. The title and the buttons stand in line with the page.
+- **Why:** going from the list to a proposal and back, nothing jumps sideways, and a change has its two buttons beside it.
+- **Mine:** with nothing to review, the way to the history is a button under the message, not a row across the page. Photos that are alike stand in one row where there is room.
+- **To undo:** `MIDDLE` in `frontend/src/hub/bits.tsx`; the button in `ReviewList`.
+
+## 2026-12-27 · Previews of documents are kept in the project's folder (unattended decision, awaiting the user's approval)
+- **Decision:** the small pictures of documents lie in `previews/` beside `documents/`, not in the cache of the system. They go when the document or the project is deleted. The Documents tab shows them too, so its rows are taller.
+- **Why:** a picture of a private paper should not outlive it in a folder nobody thinks of.
+- **The price:** some disk space, and a folder that is copied by hand has them in it. No export does.
+- **To undo:** `_folder` in `backend/doc_preview.py`; for the tab, the cell with `DocumentThumb` in `DocumentsTab.tsx`.
+
+## 2026-12-26 · What is ticked in a share profile survives a search (unattended decision, awaiting the user's approval)
+- **Decision:** ticks stay when the search changes, and the bar says how many of them are not among the matches. Another kind, another pile (*Goes*, *Waits*, *Stays*) or another reason clears them, as before.
+- **Why:** somebody who gathers photos searches several times, and losing the first ones is the loss they would notice. In another pile the same button would mean something else.
+- **Mine:** *Select all* under a search adds the matches and takes away only the matches; *Cancel* in the bar clears everything.
+- **To undo:** `show` in `ShareProfile.tsx`, and an effect on the search in `ShareItems.tsx` that calls `ticks.clear`.
+
 ## 2026-12-26 · What is deleted from the hub's tree is gone, and the living follow the profile everywhere
 - **Decision (the user):** the first package is not kept beside the hub's tree, and the link of its branch gives the tree as it is now. The comparison with the hub does not offer what the share profile holds back of the living. With the living set to *Everything* all of it goes up, as before.
 - **Why:** a deletion that leaves a readable copy is none; and a page that offers what the profile keeps back undoes the choice with one click.

@@ -79,6 +79,10 @@ async function journey(sample, size) {
   check(/Vele együtt törlődik még \d+/.test(along), `the deletion does not say what goes along: ${along}`)
   check(await a.run(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Lezárom').disabled`), 'it can be finished undecided')
   await a.see('proposal')
+  // Cancel gives up the words and the choice; the next time the sheet begins with returning.
+  await act(a, { text: 'Nem így kérem' }); if (phone) await a.tap(inside('Elutasítom az egészet')); else { await a.reach('[role=dialog] input[type=radio]:checked'); await a.press('ArrowDown') }
+  await write(a, '[role=dialog] textarea', 'Mégsem kell'); await a.sees(inside('Mindet elutasítom')); await act(a, inside('Mégse')); await a.gone('[role=dialog]')
+  await act(a, { text: 'Nem így kérem' }); await a.sees(inside('Visszaküldés')); if (await a.run(`document.querySelector('[role=dialog] textarea').value`)) throw new Error('the words are there after Cancel'); await act(a, inside('Mégse')); await a.gone('[role=dialog]')
   await act(a, { text: 'Nem így kérem' }); await act(a, inside('Visszaküldés')); await a.sees({ text: 'Írd meg, mit kell javítani.' })
   await write(a, '[role=dialog] textarea', 'Mióta volt méhész?'); await act(a, inside('Visszaküldés')); await a.sees({ text: 'Visszaküldve' })
 

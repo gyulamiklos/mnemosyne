@@ -1121,6 +1121,21 @@ export interface ShareAtHome {
   images: number
 }
 
+/** What there is to see of a document's first file. */
+export interface DocumentLook {
+  look: 'picture' | 'text' | 'none'
+  /** The beginning of a text, and whether there is more of it. */
+  text: string | null
+  cut: boolean
+  /** Of a PDF. */
+  pages: number | null
+  /** Another one when the file changes. */
+  version: string | null
+  mime_type: string | null
+  is_text: boolean
+  files: number
+}
+
 export type ShareAnswer = 'go' | 'wait' | 'stay'
 
 /** One object, whether it goes with a profile, and why. */
