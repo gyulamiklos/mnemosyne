@@ -9,6 +9,7 @@ import { displayPersonName, formatPartialDate, useDateLocale, useSettings, useT 
 import { FamilyContextLines, personLifeSummary, type useFamilyContext } from '../familyContext'
 import { plainMentions } from '../markdown'
 import { KIND_LABEL } from '../shareRules'
+import { docTypeLabel } from '../docTypes'
 import { Button, Checkbox, EmptyState, IconButton, PhotoGrid, SearchField, Segmented, SkeletonList, Tag } from '../ui'
 import { useEscape } from '../ui/overlay'
 import { DocumentLarge, DocumentThumb, firstLines, useDocumentLook, useDocumentSize } from './DocumentPreview'
@@ -32,6 +33,7 @@ function useLines(persons: PersonFull[], familyMap: Family) {
   const { nameOrder } = useSettings()
   const locale = useDateLocale()
   const t = useT()
+  const { data: types = [] } = useQuery({ queryKey: ['doc-types'], queryFn: api.documentTypes.list })
   const byId = new Map(persons.map(p => [p.id, p]))
   const nameOf = (id: number) => { const p = byId.get(id); return p ? displayPersonName(p, nameOrder) : `#${id}` }
   const about = (id: number) => {
@@ -41,7 +43,10 @@ function useLines(persons: PersonFull[], familyMap: Family) {
   const title = (kind: ShareKind, item: ShareItem) =>
     kind === 'persons' ? nameOf(item.id) : plainMentions(item.label) || t('share.untitledRecord')
   const when = (item: ShareItem) => item.date ? formatPartialDate(item.date, locale) : ''
-  return { nameOf, about, title, when }
+  /** The server gives a document its type by key; one named by the user has a label of its own. */
+  const hint = (kind: ShareKind, item: ShareItem) =>
+    kind === 'documents' ? docTypeLabel(t, item.hint, types.find(d => d.key === item.hint)?.label) : item.hint ?? ''
+  return { nameOf, about, title, when, hint }
 }
 
 /** The ids of all that match, also of those no page has brought yet. */
@@ -252,13 +257,13 @@ export default function ShareItems({ profile, persons, familyMap, view, onView, 
                   <Checkbox hideLabel label={`${t('ui.select')}: ${lines.title(kind, item)}`} checked={ticked.has(item.id)} onChange={() => toggle(item.id)} className="mt-1" />
                   <button type="button" data-row={i} onClick={() => open(item)} className="min-w-0 flex-1 text-left rounded-md hover:bg-veil/8 focus-visible:outline-2 focus-visible:outline-focus">
                     {kind === 'documents' ? (
-                      <DocumentRow item={item} title={lines.title(kind, item)} about={[lines.when(item), item.hint ?? ''].filter(Boolean)}
+                      <DocumentRow item={item} title={lines.title(kind, item)} about={[lines.when(item), lines.hint(kind, item)].filter(Boolean)}
                         why={answer === 'go' ? undefined : reason(kind, item)} />
                     ) : <>
                     <span className="block text-sm font-medium text-ink truncate">{lines.title(kind, item)}</span>
                     {kind === 'persons' ? lines.about(item.id) : (
                       <span className="block text-xs text-soft truncate">
-                        {[lines.when(item), item.hint, ...(kind === 'notes' ? item.person_ids.map(lines.nameOf) : [])].filter(Boolean).join(' · ')}
+                        {[lines.when(item), lines.hint(kind, item), ...(kind === 'notes' ? item.person_ids.map(lines.nameOf) : [])].filter(Boolean).join(' · ')}
                       </span>
                     )}
                     {answer !== 'go' && <span className="block text-xs text-soft">{reason(kind, item)}</span>}
@@ -354,7 +359,7 @@ export function ShareItemView({ profile, persons, familyMap, open, answer, ticks
           {kind !== 'images' && (
             <div>
               <h2 className="text-lg font-semibold text-ink break-words">{title}</h2>
-              {kind === 'persons' ? lines.about(item.id) : <p className="text-sm text-soft">{[lines.when(item), item.hint, ...(kind === 'documents' ? size(look) : [])].filter(Boolean).join(' · ')}</p>}
+              {kind === 'persons' ? lines.about(item.id) : <p className="text-sm text-soft">{[lines.when(item), lines.hint(kind, item), ...(kind === 'documents' ? size(look) : [])].filter(Boolean).join(' · ')}</p>}
               {kind === 'documents' && <a href={api.documents.fileUrl(item.id)} target="_blank" rel="noreferrer" className="mt-1 inline-flex min-h-11 items-center text-sm text-link underline">{t('share.openFile')}</a>}
             </div>
           )}

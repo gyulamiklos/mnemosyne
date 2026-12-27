@@ -2,6 +2,11 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-27 · Back waits for an open editor on the hub (unattended decision, awaiting the user's approval)
+- **Decision:** on a computer, Back and Forward do not leave a page whose editor holds something unsaved; one line says to save or close it first. With nothing written nothing is held. On a phone Back closes the form, and the words are there when it is opened again.
+- **Why:** the editors on a computer are those of the desktop app, a dozen of them with drafts of their own. Keeping each draft beyond its page would mean changing all of them, and an old draft could come back over a tree that has changed.
+- **To undo:** the line `useHeldWhileWriting()` in `frontend/src/hub/desk/Desk.tsx`.
+
 ## 2026-12-27 · Sending photos to the hub has the width of what is read (unattended decision, awaiting the user's approval)
 - **Decision:** on a computer sending photos, the page of a guest, Sync and the first page without a tree are 42 rem wide in the middle. Chosen photos stand four in a row there, not six across the screen; the buttons of the foot end where the page ends.
 - **Why:** two chosen photos at the left edge of a wide screen, with the button below them, looked like a page that had not finished loading. The photos of the family still use the whole width.
