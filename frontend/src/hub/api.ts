@@ -1,5 +1,5 @@
 /** The only place in the hub's page that knows URLs. */
-import type { Alike, AppKey, AllEvents, AllPhotos, Change, Choice, Contribution, Decided, Draft, CodeEntry, FamilyCode, Found, Gatherings, HistoryPage, Home, Invited, KnownPlace, KnownValue, Me, Members, OneEvent, OnePerson, OnePhoto, OneProposal, PersonField, Role, Said, Scanned, Sent, SentVerdict, Sight, Told, Upload, WaitingPage, WholeTree } from './types'
+import type { Alike, AppKey, AllEvents, AllPhotos, Change, Choice, Contribution, Decided, Draft, CodeEntry, FamilyCode, Found, Gatherings, HistoryPage, Home, Invited, KnownPlace, KnownValue, Me, Members, OneEvent, OnePerson, OnePhoto, OneProposal, PersonField, Role, Said, Scanned, Sent, SentVerdict, Sight, Told, Upload, WaitingPage, WholeTree, HidingPage } from './types'
 
 /** `status` 0 means that no answer came at all. `wait` is in how many seconds it may be tried again. */
 export class ApiError extends Error {
@@ -145,6 +145,8 @@ export const api = {
   setPerson: (id: string, person_id: number | null) => ask<void>(`/admin/members/${encodeURIComponent(id)}/person`, 'PUT', { person_id }),
   approve: (id: string, person_id: number | null) => ask<void>(`/admin/members/${encodeURIComponent(id)}/approve`, 'POST', { person_id }),
   setSight: (id: string, sight: Exclude<Sight, 'nothing'>) => ask<void>(`/admin/members/${encodeURIComponent(id)}/sight`, 'PUT', { sight }),
+  /** All that are hidden from now on. */
+  hidePages: (hidden: HidingPage[]) => ask<void>('/admin/pages', 'PUT', { hidden }),
   codes: () => ask<FamilyCode[]>('/admin/codes'),
   makeCode: (code: { name: string; entry: CodeEntry; sight: Exclude<Sight, 'nothing'>; expires_at: string }) => ask<Invited>('/admin/codes', 'POST', code),
   withdrawCode: (id: string) => ask<void>(`/admin/codes/${encodeURIComponent(id)}`, 'DELETE'),

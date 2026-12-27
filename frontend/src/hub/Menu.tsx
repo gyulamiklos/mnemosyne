@@ -4,12 +4,13 @@ import { LOOKS, MODES, type Look, type Mode } from '../look'
 import { useSettings, useT, type Lang } from '../SettingsContext'
 import { Button, Field, Icon, Input, Segmented } from '../ui'
 import { ApiError } from './api'
-import { useMay, useMe, useRename, useSignOut } from './data'
+import { useHasTree, useHidePages, useMay, useMe, useRename, useSignOut } from './data'
 import { usePlaces } from './places'
 import { href, navigate, openOver } from './route'
 import { Sheet } from './Sheet'
 import { alert, useTrouble } from './SignIn'
 import { say } from './states'
+import { HIDING_PAGES, type HidingPage } from './types'
 
 /** Style, dark or light, and the language. Each has effect at once. */
 function Choices() {
@@ -32,7 +33,32 @@ export function useOtherMode() {
 }
 
 export function SettingsSheet({ onClose }: { onClose: () => void }) {
-  return <Sheet title={useT()('hub.set.title')} onClose={onClose}><div className="px-2"><NameRow /></div><Choices /></Sheet>
+  return <Sheet title={useT()('hub.set.title')} onClose={onClose}><div className="px-2"><NameRow /></div><Choices /><PagesShown /></Sheet>
+}
+
+const PAGE_NAME: Record<HidingPage, string> = { photos: 'hub.nav.photos', events: 'hub.events', documents: 'hub.documents', connections: 'tab.connections' }
+/** What is in the menu of the hub, for everybody. Only an administrator chooses. */
+function PagesShown() {
+  const t = useT(), { role, hidden = [] } = useMe(), hasTree = useHasTree(), hide = useHidePages(), trouble = useTrouble()
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
+  if (role !== 'administrator' || !hasTree) return null
+  async function change(page: HidingPage, shown: boolean) {
+    setBusy(true); setError(null)
+    try { await hide(HIDING_PAGES.filter(p => p === page ? !shown : hidden.includes(p))) } catch (e) { setError(trouble(e)) }
+    setBusy(false)
+  }
+  return (
+    <div data-pages className="px-5 pb-4">
+      <h3 className="font-semibold">{t('hub.pages.title')}</h3>
+      <p className="text-sm text-soft">{t('hub.pages.about')}</p>
+      {HIDING_PAGES.map(p => { const shown = !hidden.includes(p); return (
+        <button key={p} type="button" role="switch" aria-checked={shown} disabled={busy} onClick={() => void change(p, !shown)} className="flex min-h-control w-full items-center justify-between gap-3 text-left">
+          <span>{t(PAGE_NAME[p])}</span>
+          <span aria-hidden="true" className={`inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${shown ? 'border-action bg-action' : 'border-edge bg-raised'}`}><span className={`size-4 rounded-full transition-transform ${shown ? 'translate-x-[1.375rem] bg-on-action' : 'translate-x-1 bg-soft'}`} /></span>
+        </button>) })}
+      {error && <p role="alert" className="mt-2 text-red-300">{error}</p>}
+    </div>
+  )
 }
 
 const ROW = 'flex min-h-14 w-full items-center gap-3.5 rounded-lg px-3 text-left hover:bg-veil/8'
@@ -88,6 +114,7 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
         {work.map(p => <a key={p.to} href={href(p.to)} className={ROW}><Icon name={p.icon} className="size-5 text-soft" /><span className="flex-1">{p.label}</span>{!!p.count && <span className="rounded-md bg-raised px-2 text-sm font-semibold tabular-nums">{p.count}</span>}</a>)}
       </nav>
       <Choices />
+      <PagesShown />
       <div className="px-2"><NameRow /><button type="button" className={ROW} onClick={() => openOver('leave')}><Icon name="power" className="size-5 text-soft" /><span className="flex-1">{t('hub.leave.title')}</span></button></div>
     </Sheet>
   )
