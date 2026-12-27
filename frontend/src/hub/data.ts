@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { QueryCache, QueryClient, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from './api'
 import { group, kinship, type TreePeople } from './tree/kin'
-import { SIGHTS, type Choice, type Contribution, type DatedPhoto, type Me, type PersonField, type Role, type SentVerdict, type Sight, type TreeMember, type Upload, type Waiting, type WholeTree } from './types'
+import { SIGHTS, type Choice, type Contribution, type DatedPhoto, type Me, type PersonField, type Role, type SentVerdict, type Sight, type TreeMember, type Upload, type Waiting, type WholeTree, type HidingPage } from './types'
 
 export const SESSION = ['session']
 const KEPT = ['kept'], MINUTE = 60_000
@@ -85,6 +85,14 @@ export function useRename() {
     try { await api.rename(name, password) } catch (error) { refused(client, error); throw error }
     client.setQueryData<Me | null>(SESSION, me => me && { ...me, name })
     await newAnswers(client)
+  }
+}
+/** Which pages are in the menus, for everybody. The others notice within a minute. */
+export function useHidePages() {
+  const client = useQueryClient()
+  return async (hidden: HidingPage[]) => {
+    try { await api.hidePages(hidden) } catch (error) { refused(client, error); throw error }
+    client.setQueryData<Me | null>(SESSION, me => me && { ...me, hidden })
   }
 }
 export function useSayWho() {

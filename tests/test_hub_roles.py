@@ -121,5 +121,24 @@ class Table(WithAccounts, LiveCase):
                 roles.check_complete(routes)
 
 
+class Pages(WithAccounts, LiveCase):
+    def test_everybody_is_told_and_nothing_is_locked(self):
+        _, editor = self.editor()
+        hidden = lambda cookie: self.hub("/api/session", cookie=cookie).json().get("hidden")
+        everybody = (self.ada, editor, self.cookie)
+        self.assertEqual([hidden(c) for c in everybody], [None] * 3)
+        self.assertEqual(self.as_ada("/api/admin/pages", {"hidden": ["photos", "connections"]}, "PUT").status, 204)
+        self.assertEqual([hidden(c) for c in everybody], [["connections", "photos"]] * 3)
+        # A photo of somebody's page still has to open, and the desktop app's own page asks for these.
+        for path in ("/api/photos", "/api/connections"):
+            self.assertEqual(self.ask(path)[0], 200)
+        for wrong in ({}, {"hidden": ["tree"]}, {"hidden": None}, {"hidden": [], "more": 1}):
+            self.assertEqual(self.as_ada("/api/admin/pages", wrong, "PUT").status, 422)
+        self.assertEqual(self.hub("/api/admin/pages", {"hidden": []}, "PUT", cookie=editor).status, 403)
+        self.assertEqual(hidden(self.ada), ["connections", "photos"])
+        self.assertEqual(self.as_ada("/api/admin/pages", {"hidden": []}, "PUT").status, 204)
+        self.assertEqual([hidden(c) for c in everybody], [None] * 3)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,11 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-27 · An administrator chooses which pages the hub has in its menu (the feature: the user's wish; the rest awaiting the user's approval)
+- **Decision:** photos, events, documents and connections can each be switched off, under style and language. It counts for everybody, administrators too.
+- **Mine:** home, the tree and the people always stay. What is on a hidden page still shows on the page of a person and in the search. It is not a lock: what somebody may see is chosen for each member and each code, as before.
+- **To undo:** `PagesShown` in `frontend/src/hub/Menu.tsx`; an empty `hidden_pages` shows everything.
+
 ## 2026-12-27 · A bar says on every page that a change waits in the draft (the bar: the user's wish; the rest awaiting the user's approval)
 - **Decision:** while an editor's draft holds something that is not submitted, a bar at the top of every page says that only they see it, with the button to submit. After photos are sent the page says that they are in the draft, not that all is sent.
 - **Why:** in a trial neither the user nor the relative noticed that a photo was not public yet.

@@ -53,6 +53,7 @@ OWN: dict[tuple[str, str], frozenset[str]] = {
     ("DELETE", "/api/admin/members/{member_id}/password"): _only(ADMIN),
     ("POST", "/api/admin/members/{member_id}/approve"): _only(ADMIN),
     ("PUT", "/api/admin/members/{member_id}/sight"): _only(ADMIN),
+    ("PUT", "/api/admin/pages"): _only(ADMIN),
     ("GET", "/api/admin/codes"): _only(ADMIN),
     ("POST", "/api/admin/codes"): _only(ADMIN),
     ("DELETE", "/api/admin/codes/{code_id}"): _only(ADMIN),

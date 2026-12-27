@@ -70,8 +70,9 @@ function Hub() {
 
 function Inside() {
   const t = useT(), nameOf = useNameOf(), me = useMe(), may = useMay(), hasTree = useHasTree(), other = useOtherMode(), { screen: asked, id, over } = useRoute(), wide = useWide()
-  // An address of what somebody does not see, kept or sent by somebody else, leads home.
-  const screen = !hasTree && !TREELESS.includes(asked) || PICTURES.includes(asked) && !may.seesPhotos || ALL.includes(asked) && !may.seesAll ? 'home' : asked
+  // An address of what somebody does not see, kept or sent by somebody else, leads home, and so does a page that is
+  // hidden; one thing on it still opens, because a person or the search leads there.
+  const screen = !hasTree && !TREELESS.includes(asked) || PICTURES.includes(asked) && !may.seesPhotos || ALL.includes(asked) && !may.seesAll || !id && me.hidden?.some(h => h === asked) ? 'home' : asked
   useForgetAfterwards()
   useOtherMe()
   useSendingBehind()

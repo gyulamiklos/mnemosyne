@@ -1139,8 +1139,11 @@ def person_chosen(request: Request, conn: sqlite3.Connection, number: int | None
 
 
 def who(request: Request, conn: sqlite3.Connection, name: str, role: str, person: str | None) -> dict:
-    """`tree`: false while the hub has none, and nowhere else: then the page asks for nothing that needs one."""
+    """`tree`: false while the hub has none, and nowhere else: then the page asks for nothing that needs one.
+    `hidden`: the pages that are in nobody's menu, if there are any."""
     said = {"name": name, "role": role, "person_id": person_number(request, conn, person)}
+    if hidden := [row["page"] for row in conn.execute("SELECT page FROM hidden_pages ORDER BY page")]:
+        said["hidden"] = hidden
     return said if live.current(conn) else said | {"tree": False}
 
 
@@ -1632,6 +1635,19 @@ class NewCode(Strict):
 
 def branch_of_codes(conn: sqlite3.Connection) -> str:
     return found(live.current(conn))["branch_id"]
+
+
+class Pages(Strict):
+    hidden: set[Literal["photos", "events", "documents", "connections"]]
+
+
+@root.put("/api/admin/pages", status_code=204)
+def choose_pages(body: Pages, conn: Db):
+    """All that are hidden from now on. It tidies the menu and protects nothing: what somebody may
+    see is decided by `sight` alone, and a hidden page's records still show where they belong."""
+    with database.transaction(conn):
+        conn.execute("DELETE FROM hidden_pages")
+        conn.executemany("INSERT INTO hidden_pages (page) VALUES (?)", [(page,) for page in sorted(body.hidden)])
 
 
 @root.get("/api/admin/codes")

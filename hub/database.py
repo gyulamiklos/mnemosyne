@@ -266,6 +266,8 @@ MIGRATIONS = [
     ALTER TABLE members ADD COLUMN made_by TEXT REFERENCES accounts(id);
     ALTER TABLE members ADD COLUMN opened_at INTEGER;
     """,
+    # Pages an administrator has taken out of everybody's menu. A row is a hidden one, so a new page is shown.
+    "CREATE TABLE hidden_pages (page TEXT PRIMARY KEY CHECK (page IN ('photos', 'events', 'documents', 'connections')))",
 ]
 
 

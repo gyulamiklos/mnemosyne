@@ -17,7 +17,11 @@ export interface Me {
   password?: 'set' | 'choose'
   /** False while the hub has no tree; then nothing that needs one is asked for. */
   tree?: false
+  /** Pages an administrator has taken out of everybody's menu. */
+  hidden?: HidingPage[]
 }
+export const HIDING_PAGES = ['photos', 'events', 'documents', 'connections'] as const
+export type HidingPage = typeof HIDING_PAGES[number]
 
 export interface NameParts {
   is_placeholder?: boolean
