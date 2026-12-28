@@ -2,6 +2,12 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-28 · The relatives' guide is for editors, and a phone shows whole names (the user's wish)
+- **The guide:** everybody in the family gets an editor's invitation, so it starts with that link and shows an editor's screens: draft, *Publish*, no approval. It has nothing on what administrators do, on codes for the family, or on collecting photos at a gathering, and it says that the family has one hub and that the app does not make another.
+- **Names:** on a phone the cards of the tree, the names on a photo and the children in lists have the whole name and never a nickname alone. Only the greeting uses it.
+- **Mine:** the cards on a phone are higher (152 instead of 128), and the tree goes down to 70% instead of 60%, so that a long name can still be read.
+- **To undo:** `shortName` in `frontend/src/hub/people.tsx`, `PHONE` and `LIMITS` in `Tree.tsx`.
+
 ## 2026-12-28 · Photos taken over from others follow the share profile like one's own (the user's decision)
 - **Decision:** a photo pulled from the hub is not held back any more. The rules, the signals and the word on it count as for any other photo. The profile also says what came after its last sending, and a word that changes nothing says why.
 - **Why:** the newest photos of a profile's own people stood under *Stays*, and *Send these* had no effect on them. The row *taken over and not ticked* came before the choice by hand.

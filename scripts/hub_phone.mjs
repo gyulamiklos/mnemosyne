@@ -69,7 +69,7 @@ async function journey(sample, role, size) {
 
   step('pinch')
   await h.fingers([[[mid[0] - 120, mid[1]], [mid[0] - 20, mid[1]]], [[mid[0] + 120, mid[1]], [mid[0] + 20, mid[1]]]], 350); await t.still()
-  now = await t.view(); check(near(now.k, 0.6, 0.001), `at its smallest it is ${now.k}`)
+  now = await t.view(); check(near(now.k, 0.7, 0.001), `at its smallest it is ${now.k}`)
   const far = await h.run(`(() => { const names = [...document.querySelectorAll('.print-name')].map(e => ({ text: e.textContent, high: parseFloat(getComputedStyle(e).fontSize) * ${now.k}, cut: e.scrollWidth > e.clientWidth + 1 })), marks = [...document.querySelectorAll('.tree-handle')].filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect().width)
     return { low: names.filter(n => n.high < 10), cut: names.filter(n => n.cut).map(n => n.text), years: [...document.querySelectorAll('.print-years')].some(e => e.getClientRects().length), mark: Math.min(...marks, 99) } })()`)
   check(!far.low.length && !far.years && far.mark >= 36, `from afar: ${JSON.stringify(far)}`)
@@ -80,7 +80,10 @@ async function journey(sample, role, size) {
   now = await t.view(); const home = await t.box(me); check(now.k > 0.8 && home.left >= 0 && home.right <= width && home.top > 0 && home.bottom < height - 60, 'the way back to oneself does not lead there')
 
   step('open a branch')
-  const handle = await h.run(`[...document.querySelectorAll('.tree-handle[aria-expanded=false]')].map(e => ({ h: e.dataset.handle, r: e.getBoundingClientRect() })).find(({ r }) => { const x = r.x + r.width / 2, y = r.y + r.height / 2; return x > 12 && x < innerWidth - 12 && y > 70 && y < innerHeight - 145 })?.h`)
+  const closed = () => h.run(`[...document.querySelectorAll('.tree-handle[aria-expanded=false]')].find(e => { const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return x > 12 && x < innerWidth - 12 && y > 70 && y < innerHeight - 145 && e.contains(document.elementFromPoint(x, y)) })?.dataset.handle`)
+  let handle = await closed()
+  // On a small screen the bar of the draft and the strip can cover the last one.
+  for (const y of [120, -240]) if (!handle) { await h.drag([mid[0], mid[1]], [mid[0], mid[1] + y]); await t.still(); handle = await closed() }
   check(handle, 'no closed branch in sight')
   const owner = handle.split(':')[1], stood = await t.box(owner)
   await h.tap(`[data-handle="${handle}"]`); await sleep(350)

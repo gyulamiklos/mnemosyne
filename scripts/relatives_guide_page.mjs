@@ -25,9 +25,9 @@ const part = file => readFileSync(join(guide, `${file}.html`), 'utf8').replace(/
   const down = m => m.w > 0.25 || !phone ? m.y + m.h / 2 : m.y
   return `<figure class="${phone ? 'phone' : 'screen'}"><img data-shot="${name}" width="${shot.width}" height="${shot.height}" alt="${of('alt')}">${marks.map(m => `<b aria-hidden="true" style="left:${(Math.min(m.x + m.w, 0.99) * 100).toFixed(1)}%;top:${(down(m) * 100).toFixed(1)}%">${m.n}</b>`).join('')}</figure>`
 })
-const PARTS = '<nav class="band parts" aria-label="Az útmutató részei"><a href="#kezdes"><strong>Első lépések</strong><span>Belépés, nézelődés, fotó küldése</span></a><a href="#hogyan-mukodik"><strong>Hogyan működik?</strong><span>Hub és asztali app, ábrával</span></a><a href="#hogyan-tudom"><strong>Hogyan tudom…?</strong><span>Rövid válaszok, képekkel</span></a><a href="#haladoknak"><strong>Haladóknak</strong><span>Szerkesztés, átnézés, asztali app</span></a></nav>'
+const PARTS = '<nav class="band parts" aria-label="Az útmutató részei"><a href="#kezdes"><strong>Első lépések</strong><span>Belépés, nézelődés, javítás, fotó</span></a><a href="#hogyan-mukodik"><strong>Hogyan működik?</strong><span>Hub és asztali app, ábrával</span></a><a href="#hogyan-tudom"><strong>Hogyan tudom…?</strong><span>Rövid válaszok, képekkel</span></a><a href="#haladoknak"><strong>Haladóknak</strong><span>Az asztali app a saját gépeden</span></a></nav>'
 const FOOT = '<footer class="band alt"><p>A képeken látható család kitalált, a képek rajzok.</p></footer>'
-const ABOUT = 'Képes útmutató rokonoknak a közös családfához: belépés, nézelődés, keresés, történet és fénykép küldése. Lila címrészek, alattuk számozott képernyőképek számítógépről és telefonról, egy kitalált családdal. Használati útmutató, súgó, kezdő lépések.'
+const ABOUT = 'Képes útmutató rokonoknak a közös családfához: belépés, nézelődés, keresés, adatok javítása és fénykép küldése. Lila címrészek, alattuk számozott képernyőképek számítógépről és telefonról, egy kitalált családdal. Használati útmutató, súgó, kezdő lépések.'
 
 /** Each picture is in the file once, however often it is shown. */
 function write(file, title, names, before = '') {

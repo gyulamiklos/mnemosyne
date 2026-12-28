@@ -98,11 +98,13 @@ footer{color:var(--soft);font-size:15px}
  .way{grid-template-columns:repeat(4,minmax(0,1fr));gap:9mm}.way li{display:block;text-align:center}.way svg{margin:0 auto 3mm;width:22mm;height:22mm}
  .way li+li::before{left:-8.5mm;top:8mm;width:7mm;height:4mm;transform:none}.way p{font-size:11pt}
  .help{grid-template-columns:repeat(2,minmax(0,1fr));gap:5mm 9mm}
+ /* Without it the frame of a picture at the top of a page leaves a line at the bottom of the page before. */
+ .screen,.phone{padding-top:.5mm}
  .step,.note,.help div,.signs,.purple,.hero{break-inside:avoid}h2,.lead{break-after:avoid}
  .parts{display:none}.new,.part{break-before:page}
  .hows{gap:7mm;margin-top:6mm}.how{grid-template-columns:36mm 1fr;gap:5mm;break-inside:avoid;font-size:11pt;line-height:1.4}.how .phone{max-width:36mm}
  .wide{grid-template-columns:1.35fr 1fr;gap:6mm;margin-top:6mm;break-inside:avoid;font-size:11pt;line-height:1.4}
- #adminisztrator .wide,#app .wide{grid-template-columns:1.08fr 1fr;margin-top:5mm}
+ #app .wide{grid-template-columns:1.08fr 1fr;margin-top:5mm}
  .duo{grid-template-columns:1fr 1fr;gap:7mm;margin-top:7mm;font-size:11pt;line-height:1.4}.duo>div{break-inside:avoid}.sub{font-size:17pt;margin-top:9mm;break-after:avoid}
  .hows{grid-template-columns:1fr 1fr}.hero>.screen{max-width:150mm;justify-self:center}
  table{font-size:11pt;margin-top:5mm}tr{break-inside:avoid}.links{max-width:none;break-inside:avoid;margin-top:6mm}

@@ -42,8 +42,8 @@
 /* ── The tree: prints on a table ─────────────────────────────────────────── */
 .print { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border-radius: var(--radius-lg); background: var(--print, var(--color-raised)); box-shadow: var(--print-shadow, none); text-align: left; transition: box-shadow 120ms; }
 .print-face { flex: 1; min-height: 0; width: 100%; }
-.print-text { flex: none; height: 51px; padding: 4px 6px 0; }
-.print-name { display: block; overflow: hidden; font-weight: 600; font-size: 16px; line-height: 19px; letter-spacing: -0.01em; white-space: nowrap; text-overflow: ellipsis; }
+.print-text { flex: none; padding: 4px 5px 5px; }
+.print-name { display: block; overflow: hidden; font-weight: 600; font-size: var(--near, 15px); line-height: 1.15; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .print-years { display: block; color: var(--color-soft); font-size: 14px; line-height: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* The person the tree starts from: the one print with a margin in the colour of the text, white among dark ones and dark among white ones. */
 .print[data-root] { background: var(--color-ink); color: var(--color-page); }
@@ -51,20 +51,15 @@
 .print[data-root] .print-years svg { color: inherit; }
 .print[data-chosen] { box-shadow: 0 0 0 4px var(--border-color-brand-500); }
 button:hover > .print:not([data-chosen]) { box-shadow: 0 0 0 2px var(--color-edge); }
-[data-size="wide"] .print-text { height: 62px; padding: 5px 8px 0; }
-[data-size="wide"] .print-name { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* From afar the name grows and the years go. */
-[data-far] .print-text { padding: 5px 4px 0; }
-[data-far] .print-name { font-size: 21px; line-height: 24px; text-overflow: clip; text-align: center; letter-spacing: -0.02em; }
+[data-far] .print-text { padding: 4px 3px 6px; }
+[data-far] .print-name { font-size: var(--far, 21px); line-height: 1.1; text-align: center; letter-spacing: -0.02em; }
 [data-far] .print-years { display: none; }
-[data-size="wide"] [data-far] .print-name { font-size: 22px; }
 .branch-mark { display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 5px; border-radius: 13px; background: var(--color-ink); color: var(--color-page); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* By daylight a dark disc would be the strongest thing on a face. */
 [data-mode="light"] .branch-mark { background: var(--color-sheet); color: var(--color-ink); box-shadow: 0 0 0 1.5px var(--color-edge); }
 .branch-mark[data-open], [data-mode="light"] .branch-mark[data-open] { min-width: 18px; width: 18px; height: 18px; padding: 0; background: var(--color-page); color: var(--color-soft); box-shadow: 0 0 0 1px var(--color-edge); }
 
-/* Where the size of the name is worked out from its length, it is as large as the card allows. */
-[data-far] .print-name[style*="--far"] { font-size: var(--far); line-height: 38px; }
 /* The tree may open a little smaller to show every generation (`home` in tree/camera.ts): still 44 px then. */
 .tree-readable .tree-handle { width: 54px; height: 54px; margin: -27px 0 0 -27px; }
 /* What closes a branch is not needed from afar, what opens one has to be hit all the same. */
