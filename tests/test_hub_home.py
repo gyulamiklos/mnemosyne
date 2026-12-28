@@ -100,6 +100,13 @@ class FirstPage(ReviewCase):
         self.assertEqual(self.home(today="2026-08-01")["days"], [])
         self.assertEqual(self.call("/api/home?today=soon")[0], 422)
 
+    def test_an_event_still_to_come(self):
+        fair = lambda day: self.ada_does(f"/api/events/{FAIR}", "PATCH", {"date": day})
+        self.addCleanup(fair, "1890")
+        for day, told in (("2026-06-17", [("event", 0, 7)]), ("2026-06-10", [("event", 0, 0)]), ("2026-06-09", []), ("2027-06-17", []), ("2026-09-17", [])):
+            fair(day)
+            self.assertEqual([(d["kind"], d["years"], d["in_days"]) for d in self.home()["days"]], told, day)
+
     def test_only_an_administrator_hears_that_a_restart_is_due(self):
         """Asked without the running hub, which would look for the mark of this computer."""
         def told(role: str) -> bool:

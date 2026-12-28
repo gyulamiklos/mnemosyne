@@ -494,6 +494,10 @@ class LiveMovesOn(DraftCase):
         self.ok("/api/draft", "DELETE", cookie=self.emma)       # tidies up
         self.assertIn(letter, self.files(), "the base of a draft names it")
         self.ok("/api/draft", "DELETE")
+        self.assertIn(letter, self.files(), "the state before the administrator's work names it")
+        self.db("DELETE FROM history")
+        self.work(CLARA, "miller", self.emma)
+        self.ok("/api/draft", "DELETE", cookie=self.emma)
         self.assertNotIn(letter, self.files())
         self.assertEqual(self.ok(f"/api/documents/{LETTER}/text", cookie=self.cookie)["content"], "In live")
 
@@ -687,15 +691,16 @@ class Interrupted(DraftCase):
 
     def test_a_crash_while_it_is_brought_up_to_date(self):
         """The draft of before or the one of after, never something between."""
+        trees = len(self.trees())
         self.work(CLARA, "beekeeper")
         for when in ("after 1", "after 2", "removing, update"):
             self.crash(when)
             self.hub.start()
-            self.assertEqual(len(self.trees()), 3, when)
+            self.assertEqual(len(self.trees()), trees + 2, when)
             self.assertEqual([c["after"] for c in self.changes()], ["beekeeper"], when)
         self.crash("removing, discard")
         self.hub.start()
-        self.assertEqual((len(self.trees()), self.ok("/api/draft")["state"]), (1, None))
+        self.assertEqual((len(self.trees()), self.ok("/api/draft")["state"]), (trees, None))
 
     def test_a_restart_changes_nothing(self):
         """Not even for somebody with old notes and no note, for whom the schema makes one."""

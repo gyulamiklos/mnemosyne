@@ -264,12 +264,12 @@ class Told(ReviewCase):
 
         def there_and_back():
             emma(rest="accept")
+            self.work(CLARA, "baker", self.ada)
             self.assertEqual(self.back(self.entries()[0]["id"])[0], 200)
-            self.work(CLARA, "teacher", self.ada)
 
-        self.assertEqual(who(lambda: self.work(CLARA, "teacher", self.ada)), {"direct": True})
+        self.assertEqual(who(lambda: self.work(CLARA, "teacher", self.ada)), {"names": ["Ada Admin"]})
         self.assertEqual(who(lambda: emma(rest="accept")), {"names": ["Emma Second"]})
-        self.assertEqual(who(emma_and_ada), {"direct": True}, "somebody wrote over it")
+        self.assertEqual(who(emma_and_ada), {"names": ["Ada Admin"]}, "she wrote over it")
         self.assertIsNone(who(there_and_back))
 
     def test_the_pictures_of_a_proposal_open_for_the_administrator_only_while_it_waits(self):

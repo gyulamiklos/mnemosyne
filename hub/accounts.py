@@ -137,6 +137,7 @@ class Account:
     role: str
     person: str | None      # stable_id in the live tree
     password_hash: str
+    publishes: bool = False     # an editor whose work goes live without a review
 
 
 def name_key(name: str) -> str:
@@ -145,7 +146,7 @@ def name_key(name: str) -> str:
 
 
 def _account(row: sqlite3.Row | None) -> Account | None:
-    return row and Account(row["id"], row["name"], row["role"], row["person"], row["password_hash"])
+    return row and Account(row["id"], row["name"], row["role"], row["person"], row["password_hash"], bool(row["publishes"]))
 
 
 def by_name(conn: sqlite3.Connection, name: str) -> Account | None:
@@ -170,9 +171,9 @@ def _insert(conn: sqlite3.Connection, name: str, role: str, password_hash: str, 
         raise NameTaken
     try:
         conn.execute(
-            """INSERT INTO accounts (id, name, name_key, role, password_hash, person, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (account_id, name, name_key(name), role, password_hash, person, now()))
+            """INSERT INTO accounts (id, name, name_key, role, password_hash, person, created_at, publishes)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (account_id, name, name_key(name), role, password_hash, person, now(), role != ADMIN))
     except sqlite3.IntegrityError:
         raise NameTaken
     return account_id
@@ -357,6 +358,12 @@ def set_role(conn: sqlite3.Connection, account_id: str, role: str) -> bool:
             _withdraw_handed_out(conn, account_id)
         conn.execute("UPDATE accounts SET role = ? WHERE id = ? AND removed_at IS NULL", (role, account_id))
     return account is not None
+
+
+def set_publishes(conn: sqlite3.Connection, account_id: str, publishes: bool) -> bool:
+    """What waits for a review already goes on waiting. False if this is no editor."""
+    return bool(conn.execute("UPDATE accounts SET publishes = ? WHERE id = ? AND role <> ? AND removed_at IS NULL",
+                             (publishes, account_id, ADMIN)).rowcount)
 
 
 def remove(conn: sqlite3.Connection, account_id: str) -> bool:

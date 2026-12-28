@@ -75,12 +75,15 @@ class WithAccounts:
         return self.hub("/api/invitations/accept", {"token": token, "name": name, "password": password},
                         address=address or self.elsewhere())
 
-    def editor(self, name=EDDA[0], password=EDDA[1], **more) -> tuple[str, str]:
-        """(id, session cookie)"""
+    def editor(self, name=EDDA[0], password=EDDA[1], publishes=False, **more) -> tuple[str, str]:
+        """(id, session cookie). Their work is reviewed, unless the test is about publishing."""
         answer = self.accept(self.invite(name, **more), name, password)
         self.assertEqual(answer.status, 201, answer.text)
         self.assertEqual(answer.json()["role"], "editor")
-        return self.id_of(name), cookies(answer)["account"]
+        account_id = self.id_of(name)
+        if not publishes:
+            self.as_ada(f"/api/admin/members/{account_id}/publishes", {"publishes": False}, method="PUT")
+        return account_id, cookies(answer)["account"]
 
     def listed(self) -> dict:
         return self.as_ada("/api/admin/members").json()

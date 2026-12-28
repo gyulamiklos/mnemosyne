@@ -289,6 +289,8 @@ def fill(folder: Path, data: Path, address: str, total: int | None = None) -> di
         return admin("/api/admin/invitations", {"name": name, "role": role, "person_id": person})["path"]
     token = invite(EDITOR, "editor", called("Péter")).partition("#")[2]
     editor("/api/invitations/accept", {"token": token, "name": EDITOR, "password": PASSWORD})
+    # This one is reviewed, so that there is something to decide; whoever is new publishes by themselves.
+    admin(f"/api/admin/members/{next(a['id'] for a in admin('/api/admin/members')['accounts'] if a['name'] == EDITOR)}/publishes", {"publishes": False}, "PUT")
     link = invite(VIEWER, "viewer", called("Dorka"))
     viewer(link, b"")
 

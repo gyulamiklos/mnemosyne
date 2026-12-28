@@ -268,6 +268,13 @@ MIGRATIONS = [
     """,
     # Pages an administrator has taken out of everybody's menu. A row is a hidden one, so a new page is shown.
     "CREATE TABLE hidden_pages (page TEXT PRIMARY KEY CHECK (page IN ('photos', 'events', 'documents', 'connections')))",
+    # `publishes`: what this editor submits goes live without a review. Who was an editor before is still
+    # reviewed, until an administrator says otherwise. `direct` is an entry of what an administrator has
+    # written straight into live, see history.py: 1 while more can come or nobody has asked what it was, 2 after.
+    """
+    ALTER TABLE accounts ADD COLUMN publishes INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE history ADD COLUMN direct INTEGER NOT NULL DEFAULT 0 CHECK (direct IN (0, 1, 2));
+    """,
 ]
 
 

@@ -1,16 +1,19 @@
-"""What has gone live by a review, and the way back.
+"""What has gone live, and the way back.
 
-Nothing is changed in live itself: a decision is carried out on a copy, and one transaction of
+A decision changes nothing in live itself: it is carried out on a copy, and one transaction of
 hub.db makes the copy live, writes the entry and marks what was decided. So a crash leaves all of
 it or nothing. The tree that was live before stays as the earlier state of that entry.
 
-What an administrator changes directly is written into live and has no entry; it is part of the
-earlier state of the next one.
+What an administrator changes directly is written into live. What one of them does on one day is
+one entry (`begin_direct`), as long as nothing else comes in between; its earlier state is a copy
+made before the first change. Live and its id stay. What was in it is not written down with every
+change: `review.tell_direct` compares the state before with the one after when somebody asks.
 """
 
 import json
 import sqlite3
 from contextlib import closing, contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -57,6 +60,34 @@ def go_live(conn: sqlite3.Connection, live_id: str, tree_id: str, what: str, don
         also()
 
 
+def begin_direct(conn: sqlite3.Connection, data_dir: Path, live_id: str, account_id: str) -> str | None:
+    """Before an administrator writes into live, while `live.changing` is held. The id of a new entry,
+    or None if this belongs to the one they have open today."""
+    last = conn.execute("SELECT * FROM history ORDER BY number DESC LIMIT 1").fetchone()
+    if last and last["direct"] == 1 and last["kept"] and last["done_by"] == account_id and _day(last["at"]) == _day(access.now()):
+        return None
+    name = conn.execute("SELECT name FROM accounts WHERE id = ?", (account_id,)).fetchone()[0]
+    with copied(data_dir, live_id) as was:
+        entry_id = access.new_id()
+        conn.execute("INSERT INTO history (id, at, what, done_by, proposed_by, was, direct) VALUES (?, ?, ?, ?, ?, ?, 1)",
+                     (entry_id, access.now(), PROPOSAL, account_id, json.dumps([name], ensure_ascii=False), was))
+    return entry_id
+
+
+def _day(at: int):
+    return datetime.fromtimestamp(at).date()
+
+
+def end_direct(conn: sqlite3.Connection, data_dir: Path, entry_id: str | None, changed: bool) -> None:
+    """After it: `entry_id` is what `begin_direct` said. The time of an entry is that of its last change."""
+    if changed:
+        conn.execute("UPDATE history SET at = ? WHERE number = (SELECT MAX(number) FROM history)", (access.now(),))
+    elif entry_id:
+        was = conn.execute("SELECT was FROM history WHERE id = ?", (entry_id,)).fetchone()[0]
+        conn.execute("DELETE FROM history WHERE id = ?", (entry_id,))
+        live.remove_trees(data_dir, was)
+
+
 def tidy(conn: sqlite3.Connection, data_dir: Path, trees: live.Trees) -> None:
     """After a decision: let go of the earliest states, and of trees and files nothing names."""
     let_go = conn.execute("""UPDATE history SET kept = 0 WHERE kept AND number NOT IN
@@ -94,9 +125,10 @@ def _may_come_again(conn: sqlite3.Connection, there: set[str]) -> None:
 
 
 def entries(conn: sqlite3.Connection, offset: int, limit: int) -> list[sqlite3.Row]:
-    """The latest first."""
+    """The latest first, without direct work that changed nothing in the end. `review.tell_direct` comes before."""
     return conn.execute(
-        """SELECT h.id, h.at, h.what, a.name AS done_by, h.proposed_by, json_array_length(h.items) AS count,
+        """SELECT h.id, h.at, h.what, h.direct, a.name AS done_by, h.proposed_by, json_array_length(h.items) AS count,
                   h.kept, h.back_to, b.at AS back_to_at
            FROM history h JOIN accounts a ON a.id = h.done_by LEFT JOIN history b ON b.id = h.back_to
+           WHERE NOT (h.direct AND h.items = '[]')
            ORDER BY h.number DESC LIMIT ? OFFSET ?""", (limit, offset)).fetchall()

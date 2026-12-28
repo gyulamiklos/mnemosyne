@@ -1,16 +1,15 @@
 /** Sending photos as a member. A viewer's wait for the review; those of an editor go into the draft, an administrator's into the tree. */
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useT } from '../SettingsContext'
 import { api } from './api'
 import { CARD, Column, Head, SECONDARY } from './bits'
-import { newAnswers, useMe, useWork } from './data'
+import { newAnswers, useMe, useOwnT, useWork } from './data'
 import { href } from './route'
 import { SendPhotos } from './SendPhotos'
 import { sending, useSending } from './sending'
 
 export function SendPage() {
-  const t = useT(), { role } = useMe(), { draft } = useWork(), { phase } = useSending(), viewer = role === 'viewer'
+  const t = useOwnT(), { role } = useMe(), { draft } = useWork(), { phase } = useSending(), viewer = role === 'viewer'
   const head = <Head column="reading" title={t('hub.nav.send')} />
   if (draft?.state === 'submitted' && phase === 'choose') return <>{head}<Column><p className={`${CARD} text-soft`}>{t('hub.edit.frozen')}</p></Column></>
   const kind = viewer ? 'Viewer' : role === 'editor' ? 'Editor' : 'Admin'

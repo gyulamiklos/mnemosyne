@@ -37,13 +37,15 @@ async function enter(sample, role) {
   if (look || mode) { await h.run(`${look ? `localStorage.setItem('mnemosyne_look', '${look}');` : ''}${mode ? `localStorage.setItem('mnemosyne_mode', '${mode}')` : ''}`); await h.reload(); await h.sees({ text: 'Szia, ' }) }
   return h
 }
-/** An editor who has never changed anything: the one of the sample has a draft already. */
+/** An editor who has never changed anything: the one of the sample has a draft already. Reviewed, as that one. */
 async function newEditor(sample) {
   const a = await enter(sample, 'administrator')
   const { link } = await a.run(`fetch('/api/admin/invitations', { method: 'POST', body: JSON.stringify({ name: 'Klára', role: 'editor', person_id: null }), headers: { 'Content-Type': 'application/json' } }).then(r => r.json())`)
   const h = await enter(sample, 'editor')
   await h.go('#/people'); await strip(h, 'A vázlatodban 2 változás van'); await h.page.idle()      // what still loads would come back refused
   check(await h.run(`fetch('/api/invitations/accept', { method: 'POST', body: JSON.stringify({ token: ${JSON.stringify(link)}.split('#')[1], name: 'Klára', password: 'egy hosszú jelszó' }), headers: { 'Content-Type': 'application/json' } }).then(r => r.ok)`), 'the invitation does not work')
+  const off = await a.run(`(async () => { const { accounts } = await fetch('/api/admin/members').then(r => r.json()); return (await fetch('/api/admin/members/' + accounts.find(m => m.name === 'Klára').id + '/publishes', { method: 'PUT', body: '{"publishes": false}', headers: { 'Content-Type': 'application/json' } })).status })()`)
+  check(off === 204, `whether they are reviewed cannot be said: ${off}`)
   await h.reload(); await h.sees('#rail')
   return h
 }

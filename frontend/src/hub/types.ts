@@ -13,6 +13,8 @@ export interface Me {
   sight?: Sight
   /** Who they say they are, until an administrator has agreed. */
   claims_id?: number | null
+  /** Of an editor whose work goes live without a review. */
+  publishes?: boolean
   /** Of a viewer who came with a family code. `choose`: they need a new one before anything else. */
   password?: 'set' | 'choose'
   /** False while the hub has no tree; then nothing that needs one is asked for. */
@@ -45,7 +47,8 @@ export interface PersonLine extends NameParts {
 export interface PhotoSize { id: number; width: number; height: number }
 export interface EventLine { id: number; title: string | null; date: string | null; place: string | null }
 
-export interface Day { kind: 'birthday' | 'anniversary'; years: number; in_days: number; person?: PersonLine; event?: EventLine; photo?: number | null }
+/** `event`: one that is still to come, or is today; `years` is 0. */
+export interface Day { kind: 'birthday' | 'anniversary' | 'event'; years: number; in_days: number; person?: PersonLine; event?: EventLine; photo?: number | null }
 export interface News {
   id: string
   /** Seconds since 1970. */
@@ -248,7 +251,8 @@ export interface WaitingPage { live: string; total: number; items: Waiting[] }
 /** Photos that look like each other. `same`: the very same file as one before it. `left` have not been looked at yet. */
 export interface Alike { tree: string; left: number; groups: { sent: { id: string; same: boolean }[]; tree: DatedPhoto[] }[] }
 
-export interface Entry { id: string; at: string; what: 'proposal' | 'contributions' | 'back'; done_by: string; proposed_by: string[]; count: number; can_go_back: boolean; back_to: { id: string; at: string } | null }
+/** `direct`: what an administrator has written straight into the tree on one day. */
+export interface Entry { id: string; at: string; what: 'proposal' | 'contributions' | 'back'; done_by: string; proposed_by: string[]; count: number; can_go_back: boolean; direct: boolean; back_to: { id: string; at: string } | null }
 export interface HistoryPage { live: string; items: Entry[] }
 
 export interface Member extends Me { id: string; created_at: string; expires_at?: string; code_id?: string | null }

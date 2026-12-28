@@ -104,6 +104,9 @@ def main() -> None:
             invited = admin("/api/admin/invitations", {"name": name, "role": "editor", "person_id": None})
             Browser(address)("/api/invitations/accept",
                              {"token": invited["path"].partition("#")[2], "name": name, "password": PASSWORD})
+        for account in admin("/api/admin/members")["accounts"]:
+            if account["name"] in EDITORS.values():         # their proposals are what the review is tried with
+                admin(f"/api/admin/members/{account['id']}/publishes", {"publishes": False}, "PUT")
         print(json.dumps({"address": address, "app": b_address, "password": PASSWORD, "admin": ADMIN, "editors": EDITORS,
                           "secret": sample_family.MARKER}, ensure_ascii=False), flush=True)
         hub.wait()

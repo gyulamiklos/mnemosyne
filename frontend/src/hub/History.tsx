@@ -1,4 +1,4 @@
-/** What has gone live by a review, the latest first, and the way back to before any of it. */
+/** What has gone live, the latest first, and the way back to before any of it. */
 import { useState } from 'react'
 import { useDateLocale, useT } from '../SettingsContext'
 import { Button, EmptyState, Icon } from '../ui'
@@ -14,10 +14,13 @@ import { Sheet } from './Sheet'
 import { Problem, say } from './states'
 import type { Entry, Said, Sent } from './types'
 
+/** Nobody but themselves has decided about it. */
+const isOwn = (e: Entry) => e.what === 'proposal' && e.proposed_by.length === 1 && e.proposed_by[0] === e.done_by
+
 function useEntryWords() {
   const t = useT(), locale = useDateLocale()
   const day = (at: string) => new Date(at).toLocaleString(locale, { year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-  return { day, title: (e: Entry) => t(`hub.history.${e.what}`, { name: e.proposed_by.join(', '), date: e.back_to ? day(e.back_to.at) : '' }) }
+  return { day, title: (e: Entry) => t(e.direct ? 'hub.history.byHand' : isOwn(e) ? 'hub.history.published' : `hub.history.${e.what}`, { name: e.proposed_by.join(', '), date: e.back_to ? day(e.back_to.at) : '' }) }
 }
 
 export function History() {
@@ -38,14 +41,14 @@ export function History() {
 }
 
 function Line({ entry: e }: { entry: Entry }) {
-  const t = useT(), { day, title } = useEntryWords(), [open, setOpen] = useState(false), entry = useEntry(e.id, open)
+  const t = useT(), { day, title } = useEntryWords(), [open, setOpen] = useState(false), entry = useEntry(e.id, e.at, open)
   return (
     <li data-entry={e.id} className="bg-sheet p-4 wide:px-5">
       <div className="wide:flex wide:items-start wide:gap-4">
         <div className="min-w-0 flex-1">
           <h2 className="font-medium [overflow-wrap:anywhere]">{title(e)}</h2>
           <p className="text-sm text-soft">{day(e.at)}</p>
-          <p className="text-sm text-soft">{e.what === 'back' ? t('hub.history.doneBy', { name: e.done_by }) : `${counted(t, 'hub.review.n', e.count)}, ${t('hub.history.acceptedBy', { name: e.done_by })}`}</p>
+          <p className="text-sm text-soft">{e.what === 'back' ? t('hub.history.doneBy', { name: e.done_by }) : [counted(t, 'hub.review.n', e.count), e.direct ? t('hub.history.oneDay') : isOwn(e) ? null : t('hub.history.acceptedBy', { name: e.done_by })].filter(Boolean).join(', ')}</p>
         </div>
         <div className="mt-2 buttons wide:mt-0">
           {e.count > 0 && <Button size="md" variant="quiet" aria-expanded={open} iconEnd="chevron-down" className="-ml-3.5 scroll-my-28 wide:ml-0" onClick={() => setOpen(!open)}>{t('hub.history.what')}</Button>}
@@ -98,7 +101,7 @@ export function RestoreSheet({ id, onClose }: { id: string; onClose: () => void 
         {wrong && <p role="alert" className="rounded-lg border border-danger px-3 py-2">{wrong}</p>}
         <p>{t('hub.history.sureText', { date: day(entries[at].at) })}</p>
         <div className="rounded-lg bg-raised p-3"><p className="font-medium">{t('hub.history.undone')}</p><ul className="mt-1 space-y-1">{undone.slice(0, 6).map(e => <li key={e.id} className="[overflow-wrap:anywhere]">{title(e)} <span className="text-sm text-soft">{day(e.at)}</span></li>)}{undone.length > 6 && <li className="text-soft">{t('hub.news.more', { n: undone.length - 6 })}</li>}</ul></div>
-        <p className="text-soft">{t('hub.history.direct')}</p>
+        <p className="text-soft">{t('hub.history.drafts')}</p>
         <p className="text-soft">{t('hub.history.undo')}</p>
       </div>
     </Sheet>

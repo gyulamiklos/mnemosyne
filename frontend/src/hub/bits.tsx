@@ -106,3 +106,6 @@ export function TimeScale({ label, marks }: { label: string; marks: Mark[] }) {
     </div>
   )
 }
+
+/** What a row with `role="switch"` shows at its end. */
+export const Track = ({ on }: { on: boolean }) => <span aria-hidden="true" className={`inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${on ? 'border-action bg-action' : 'border-edge bg-raised'}`}><span className={`size-4 rounded-full transition-transform ${on ? 'translate-x-[1.375rem] bg-on-action' : 'translate-x-1 bg-soft'}`} /></span>

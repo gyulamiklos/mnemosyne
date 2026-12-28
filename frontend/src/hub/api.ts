@@ -110,12 +110,15 @@ export const api = {
   draftTold: () => ask<Told>('/draft/told'),
   draftDecided: () => ask<Decided[]>('/draft/decided'),
   undoChange: (id: string) => ask<Draft>(`/draft/changes/${encodeURIComponent(id)}`, 'DELETE'),
-  submitDraft: (message: string) => ask<Draft>('/draft/submit', 'POST', message ? { message } : {}),
+  /** On to the review, or straight into the tree if this editor's work is not reviewed: then no draft is left. `choices` are theirs. */
+  submitDraft: (message: string, choices: Record<string, Choice> = {}) => ask<Draft>('/draft/submit', 'POST', { ...message ? { message } : {}, ...Object.keys(choices).length ? { choices } : {} }),
+  /** What they say first: where somebody else has written too. */
+  undecided: () => ask<Told>('/draft/undecided'),
   /** Null while nothing waits to be settled. */
   upload: () => ask<Upload | null>('/upload'),
   /** Null takes an answer back; a person goes by their number. */
   answerUpload: (question: string, answer: string | Record<string, string> | null) => ask<Upload>('/upload/answer', 'POST', { question, answer }),
-  takeUpload: (submit: boolean, message = '') => ask<{ taken: number; submitted: boolean }>('/upload/take', 'POST', { submit, ...message ? { message } : {} }),
+  takeUpload: (submit: boolean, message = '') => ask<{ taken: number; submitted: boolean; published: boolean }>('/upload/take', 'POST', { submit, ...message ? { message } : {} }),
   dropUpload: () => ask<void>('/upload', 'DELETE'),
   appKey: () => ask<AppKey>('/key'),
   /** `title` names the tree, if this code is the one that fills a new hub. */
@@ -142,6 +145,7 @@ export const api = {
   makeGathering: (name: string, expires_at: string, event_id: number | null) => ask<Invited>('/admin/gatherings', 'POST', { name, expires_at, event_id }),
   withdrawGathering: (id: string) => ask<void>(`/admin/gatherings/${encodeURIComponent(id)}`, 'DELETE'),
   setRole: (id: string, role: 'administrator' | 'editor') => ask<void>(`/admin/members/${encodeURIComponent(id)}/role`, 'PUT', { role }),
+  setPublishes: (id: string, publishes: boolean) => ask<void>(`/admin/members/${encodeURIComponent(id)}/publishes`, 'PUT', { publishes }),
   setPerson: (id: string, person_id: number | null) => ask<void>(`/admin/members/${encodeURIComponent(id)}/person`, 'PUT', { person_id }),
   approve: (id: string, person_id: number | null) => ask<void>(`/admin/members/${encodeURIComponent(id)}/approve`, 'POST', { person_id }),
   setSight: (id: string, sight: Exclude<Sight, 'nothing'>) => ask<void>(`/admin/members/${encodeURIComponent(id)}/sight`, 'PUT', { sight }),

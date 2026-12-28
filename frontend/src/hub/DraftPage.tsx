@@ -1,21 +1,20 @@
 /** An editor's own changes: what they are, whether they wait or have come back, and what became of the earlier ones. */
 import { useState } from 'react'
-import { useT } from '../SettingsContext'
 import { Button, EmptyState, Icon, Tag } from '../ui'
 import { api } from './api'
 import { Column, Foot, Head, Part, PRIMARY } from './bits'
-import { ChangeItem, useWords } from './change'
-import { useDoing, useKept, useMe, useOwnDecided, useTold, useWork } from './data'
+import { ChangeItem, Decide, Subject, useWords } from './change'
+import { useChoices, useDoing, useKept, useMe, useOwnDecided, useOwnT, useTold, useUndecided, useWork } from './data'
 import { useWide } from './frame'
 import { useAgo } from './people'
 import { href, navigate, openOver, stays, useOverlay } from './route'
-import { counted, Groups, LIST, LoadingRows, secondsOf, stateKey, TONE, useWrong, Words } from './Review'
+import { counted, Groups, LIST, REASONS, LoadingRows, secondsOf, settle, stateKey, TONE, useWrong, Words } from './Review'
 import { Sheet } from './Sheet'
 import { Problem, say } from './states'
-import type { Decided, Said } from './types'
+import type { Decided, Draft, Said, Told } from './types'
 
 export function DraftPage() {
-  const t = useT(), ago = useAgo(), wide = useWide(), { role } = useMe(), { own: draft, upload } = useWork(), message = useOverlay('message')
+  const t = useOwnT(), ago = useAgo(), wide = useWide(), { role } = useMe(), { own: draft, upload } = useWork(), message = useOverlay('message')
   const told = useTold(!!draft), decided = useOwnDecided(), { busy, run } = useDoing(), wrongWords = useWrong()
   const data = draft ? told.data : undefined, items = data?.items ?? [], editable = !!draft && draft.state !== 'submitted'
   async function undo(said: Said) {
@@ -50,7 +49,7 @@ export function DraftPage() {
 
 /** Above every page while something waits in the draft: saving or sending is not yet publishing, and nobody noticed. */
 export function DraftBar() {
-  const t = useT(), admin = useMe().role === 'administrator', { own } = useWork()
+  const t = useOwnT(), admin = useMe().role === 'administrator', { own } = useWork()
   if (!own?.count || own.state === 'submitted') return null
   const returned = own.state === 'returned'
   return (
@@ -63,7 +62,7 @@ export function DraftBar() {
 
 /** What was decided, and change by change what of it was taken. */
 function Earlier({ one }: { one: Decided }) {
-  const t = useT(), ago = useAgo(), [open, setOpen] = useState(false)
+  const t = useOwnT(), ago = useAgo(), [open, setOpen] = useState(false)
   return (
     <li data-decided={one.id} className="bg-sheet p-4 wide:px-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><Tag tone={TONE[one.state]}>{t(stateKey(one.state))}</Tag><span className="min-w-0 flex-1 text-sm text-soft">{counted(t, 'hub.review.n', one.items.length)}, {ago(secondsOf(one.decided_at))}</span>
@@ -75,30 +74,57 @@ function Earlier({ one }: { one: Decided }) {
   )
 }
 
+/** On to the review; or into the tree, where whoever is not reviewed says first what stays of what somebody else has changed too. */
 export function SubmitSheet({ onClose }: { onClose: () => void }) {
-  const t = useT(), admin = useMe().role === 'administrator', { own: draft, upload } = useWork(), { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useKept(['submit'], ''), [wrong, setWrong] = useState<string | null>(null)
+  const t = useOwnT(), { role, publishes } = useMe(), admin = role === 'administrator', { own: draft, upload } = useWork(), { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useKept(['submit'], ''), [wrong, setWrong] = useState<string | null>(null)
+  const asks = !!publishes && !!draft?.conflicts, undecided = useUndecided(asks), told = asks ? undecided.data : undefined, { choices, why, choose, explain, clear } = useChoices('own')
+  const items = told?.items ?? [], { all, left } = settle(items, choices)
   if (!busy && (!draft || draft.state === 'submitted')) return <Sheet title={t('hub.draft.submit')} onClose={onClose}><p className="px-5 pb-8">{t(draft ? 'hub.start.submitted' : 'hub.draft.none')}</p></Sheet>
   if (!busy && upload) return <Sheet title={t('hub.draft.submit')} onClose={onClose}><div className="px-5 pb-6"><p>{t('hub.settle.first')}</p><a href={href('settle')} className={`mt-4 ${PRIMARY}`}>{t('hub.settle.title')}</a></div></Sheet>
   async function send() {
     setWrong(null)
-    const here = stays(), error = await run(() => api.submitDraft(text.trim()))
-    if (error) setWrong(wrongWords(error))
-    else { setText(''); if (here()) navigate(href(admin ? 'review' : 'draft'), { replace: true }); say(t(admin ? 'hub.draft.sentOwn' : 'hub.draft.sent')) }
+    let after: Draft | null = null
+    const here = stays(), error = await run(async () => { after = await api.submitDraft(publishes ? '' : text.trim(), publishes ? all : {}) })
+    if (error) {
+      const open = error.about.open?.filter(o => items.some(i => i.id === o.id)) ?? []
+      explain(Object.fromEntries(open.map(o => [o.id, t(REASONS.has(o.reason) ? `hub.reason.${o.reason}` : 'hub.review.changedMeanwhile')])))
+      setWrong(publishes && error.about.open && !open.length ? t('hub.draft.decide') : wrongWords(error))
+      return
+    }
+    setText(''); clear()
+    // An administrator can have changed meanwhile whether this editor is reviewed.
+    const live = !admin && (after as Draft | null)?.state !== 'submitted'
+    if (live) onClose()             // on with what they were at
+    else if (here()) navigate(href(admin ? 'review' : 'draft'), { replace: true })
+    say(t(admin ? 'hub.draft.sentOwn' : live ? 'hub.draft.published' : 'hub.draft.sent'))
   }
   return (
-    <Sheet title={t('hub.draft.submit')} onClose={onClose} footer={<><Button size="md" onClick={() => { setText(''); onClose() }}>{t('hub.cancel')}</Button><Button size="md" variant="primary" busy={busy} onClick={send}>{t('hub.draft.submit')}</Button></>}>
+    <Sheet title={t('hub.draft.submit')} onClose={onClose} footer={<><Button size="md" onClick={() => { setText(''); onClose() }}>{t('hub.cancel')}</Button><Button size="md" variant="primary" busy={busy} disabled={asks && (!told || left.length > 0)} onClick={send}>{t('hub.draft.submit')}</Button></>}>
       <div className="space-y-4 px-5 pb-6">
         {wrong && <p role="alert" className="rounded-lg border border-danger px-3 py-2">{wrong}</p>}
         <p>{t(admin ? 'hub.draft.submitOwn' : 'hub.draft.submitHint')}</p>
-        <Words autoFocus optional label={t('hub.draft.message')} value={text} onChange={setText} />
+        {asks && (told ? <Undecided told={told} choices={choices} why={why} choose={choose} /> : undecided.error ? <Problem error={undecided.error} retry={() => undecided.refetch()} /> : <LoadingRows />)}
+        {!publishes && <Words autoFocus optional label={t('hub.draft.message')} value={text} onChange={setText} />}
       </div>
     </Sheet>
   )
 }
 
+/** Under whom each is about, in one column: a sheet is narrow on a computer too. */
+function Undecided({ told, choices, why, choose }: { told: Told } & Pick<ReturnType<typeof useChoices>, 'choices' | 'why' | 'choose'>) {
+  const by = new Map(told.items.map(i => [i.id, i]))
+  return told.groups.map(g => {
+    const items = g.items.map(i => by.get(i)).filter((i): i is Said => !!i)
+    return items.length > 0 && <section key={`${g.about.kind}/${g.about.key}`} data-undecided>
+      <Subject about={g.about} card={told.people[g.about.key]} />
+      <ul className={`mt-2 ${LIST}`}>{items.map(i => <ChangeItem key={i.id} said={i} about={g.about.key} people={told.people} why={why[i.id]}><Decide said={i} choice={choices[i.id]} choose={c => choose({ [i.id]: c })} /></ChangeItem>)}</ul>
+    </section>
+  })
+}
+
 /** Only where something else goes with it. */
 export function UndoSheet({ id, onClose }: { id: string; onClose: () => void }) {
-  const t = useT(), told = useTold(true).data, { busy, run } = useDoing(), wrongWords = useWrong(), { kindName, nameOfRecord } = useWords(), [wrong, setWrong] = useState<string | null>(null)
+  const t = useOwnT(), told = useTold(true).data, { busy, run } = useDoing(), wrongWords = useWrong(), { kindName, nameOfRecord } = useWords(), [wrong, setWrong] = useState<string | null>(null)
   const [opened, setOpened] = useState<Said>(), said = opened ?? told?.items.find(i => i.id === id), along = told?.items.filter(i => said?.undone_with?.includes(i.id)) ?? []
   if (!said) return <Sheet title={t('hub.draft.undoSure')} onClose={onClose}><p className="px-5 pb-8">{t(told ? 'hub.draft.undone' : 'hub.loading')}</p></Sheet>
   async function go() {

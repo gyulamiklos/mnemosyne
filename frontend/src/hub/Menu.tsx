@@ -4,6 +4,7 @@ import { LOOKS, MODES, type Look, type Mode } from '../look'
 import { useSettings, useT, type Lang } from '../SettingsContext'
 import { Button, Field, Icon, Input, Segmented } from '../ui'
 import { ApiError } from './api'
+import { Track } from './bits'
 import { useHasTree, useHidePages, useMay, useMe, useRename, useSignOut } from './data'
 import { usePlaces } from './places'
 import { href, navigate, openOver } from './route'
@@ -54,7 +55,7 @@ function PagesShown() {
       {HIDING_PAGES.map(p => { const shown = !hidden.includes(p); return (
         <button key={p} type="button" role="switch" aria-checked={shown} disabled={busy} onClick={() => void change(p, !shown)} className="flex min-h-control w-full items-center justify-between gap-3 text-left">
           <span>{t(PAGE_NAME[p])}</span>
-          <span aria-hidden="true" className={`inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${shown ? 'border-action bg-action' : 'border-edge bg-raised'}`}><span className={`size-4 rounded-full transition-transform ${shown ? 'translate-x-[1.375rem] bg-on-action' : 'translate-x-1 bg-soft'}`} /></span>
+          <Track on={shown} />
         </button>) })}
       {error && <p role="alert" className="mt-2 text-red-300">{error}</p>}
     </div>
