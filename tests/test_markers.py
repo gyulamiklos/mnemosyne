@@ -640,8 +640,14 @@ class FirstTree(MarkedHub):
                 live(path, method="DELETE")
             self.hub.stop()
             self.hub.start()
-            self.assertEqual([p for name in ("files", "kept") if (self.data / name).is_dir()
-                              for p in (self.data / name).rglob("*") if p.is_file()], [], "no file and no smaller size of one")
+            left = lambda: [p for name in ("files", "kept") if (self.data / name).is_dir()
+                            for p in (self.data / name).rglob("*") if p.is_file()]
+            self.assertTrue(left(), "an administrator can still go back to before it")
+            self.hub.stop()
+            with closing(sqlite3.connect(self.data / "hub.db", timeout=20)) as db, db:
+                db.execute("UPDATE history SET kept = 0")       # as after 20 more entries
+            self.hub.start()
+            self.assertEqual(left(), [], "no file and no smaller size of one")
 
     def rows(self) -> dict[tuple[str, int], tuple]:
         """Every row of the project by table and number, but for what the app notes about the hub."""
