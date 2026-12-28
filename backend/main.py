@@ -5235,8 +5235,8 @@ def hub_inbox_status():
 @app.post("/api/hub/inbox/scan")
 def hub_scan_accepted():
     """Look for faces on the accepted photos. Asked for, so that a hundred of them make one scan."""
-    folder = _hub_project()[1] / "imported"
-    ok, message = scanner_mod.start_scan(str(folder), project_manager.session_factory)
+    _hub_project()
+    ok, message = scanner_mod.start_scan(None, project_manager.session_factory)
     if not ok:
         raise HTTPException(409, message)
     return {"ok": True}

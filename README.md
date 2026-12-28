@@ -368,7 +368,9 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 - DBSCAN clustering with centroid-based person recognition across re-runs
 - HEIC/HEIF support (iPhone photos)
 - Resumable scanning — picks up where it left off after interruption
-- `scan_status = 'pending'` is shown as *Not scanned yet*. A photo waits like that after a scan that was stopped, after its file has changed, or when a duplicate is kept as a photo of its own. The button in that filter (`POST /api/scan/pending`) scans what waits without walking a folder. Files that are not there are left waiting and counted (`not_found`), because an *Error* would stay on them
+- `scan_status = 'pending'` is shown as *Not scanned yet*. A photo waits like that after a scan that was stopped, after its file has changed, when a duplicate is kept as a photo of its own, or after it was pulled from the hub or accepted from its inbox. The button in that filter and at the top of the Scan tab (`POST /api/scan/pending`), like *Find faces* in the hub's inbox, scans what waits without walking a folder. Files that are not there are left waiting and counted (`not_found`), because an *Error* would stay on them
+- **A folder scan begins with what waits already** and walks the folder afterwards (`scanner._run`). A large folder takes minutes, and a fault in it must not keep the waiting photos from being scanned. An entry that cannot be read is skipped; anything else that ends a scan is kept in `error` of `GET /api/scan/status` and shown on the Scan tab, in the filter and in the hub's inbox
+- **A face from the hub has a name but no embedding.** A scan that finds the same face (overlap of at least a half) gives it the embedding and leaves the name (`scanner._add_faces`)
 - EXIF metadata extraction (date, camera, resolution)
 
 ### The date of a photo
@@ -387,7 +389,7 @@ Photos can disappear from disk without the app knowing — moved, deleted in the
 
 A rescan also treats a changed **mtime** with an unchanged **content hash** as the same photo: copying a folder to another drive or machine rarely preserves timestamps, and resetting such an image to `pending` would delete its faces and re-detect them from scratch.
 
-The same pass releases **orphaned duplicates**: an image still marked `exact_duplicate`/`near_duplicate` whose `duplicate_of` is empty or names a row that no longer exists goes back to `pending`, the state the duplicate review's *keep* action sets. Such a row is never face-scanned, the scan tab's duplicate banner counts it, and the review list, which groups by original, cannot show it, so the user saw a duplicate that was not there and had no way to clear it. Deleting an original used to leave these behind, and an archive exported from such a project carries them in.
+The same pass releases **orphaned duplicates**: an image still marked `exact_duplicate`/`near_duplicate` whose `duplicate_of` is empty or names a row that no longer exists goes back to `pending`, the state the duplicate review's *keep* action sets. Such a row is never face-scanned, the scan tab's duplicate banner counts it, and the review list, which groups by original, cannot show it, so the user saw a duplicate that was not there and had no way to clear it. It also releases photos marked `done` that no scan has looked at (no `scanned_at`, no face with an embedding): a pull from the hub used to leave its photos like that. Deleting an original used to leave these behind, and an archive exported from such a project carries them in.
 
 It runs once per project activation, as a background daemon thread (`GET /api/maintenance/status` is polled briefly by `ProjectSwitcher.tsx`), from three call sites:
 - `main.py`'s `startup` event, when `project_manager` loads the project that was active at last shutdown — this is the "app just opened" case, and it never goes through `activate_project` because `ProjectManager.__init__` activates that project directly.

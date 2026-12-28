@@ -1798,7 +1798,7 @@ def _merge_package_photos(
                     Path(path).write_bytes(zf.read(img['path']))
                 cur = conn.execute(
                     "INSERT OR IGNORE INTO images (stable_id, path, mtime, exif_date, given_date, scan_status, content_hash) "
-                    "VALUES (?,?,?,?,?,'done',?)",
+                    "VALUES (?,?,?,?,?,'pending',?)",
                     (_claim_stable_id(conn, 'images', img.get('stable_id')), path, os.stat(path).st_mtime,
                      img.get('exif_date'), img.get('given_date'), img.get('content_hash') if owns_file else original))
                 if cur.rowcount == 1:

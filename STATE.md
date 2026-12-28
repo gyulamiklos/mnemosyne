@@ -15,7 +15,9 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 - Known and open, both low: names of tree groups are kept in the browser by id for all projects together (`mnemosyne_group_names`); a running app that is busy for more than 2 seconds counts as stopped and a second one starts (`_running_instance_port` in `launcher.py`, read but not tried).
 
 ## Open branches and PRs
-- **Two PRs, to be merged in this order:** #11 `fix/hub-before-invitations` (small faults; editors who publish without a review; administrators' work in the history; coming events; hub schema 16), then `docs/relatives-guide` on top of it (the relatives' guide, *Username* on the hub). The hub's server needs the new build before the guide is handed out. Editors from before stay reviewed until an administrator switches it on *Members*.
+- **Three PRs, one on top of the other, to be merged in this order:** #11 `fix/hub-before-invitations`, #12 `docs/relatives-guide`, then `fix/scan-waiting-photos` (photos pulled from the hub were never scanned). All tests of the three together ran on 2026-12-28: 85 of 86 parts passed; the one left, `test_markers`, still expected what an administrator deletes to be gone at once, was adapted in #11 and passes.
+- The hub's server needs the new build before the guide is handed out (hub schema 16). Editors from before stay reviewed until an administrator switches it on *Members*.
+- **Not explained:** the user once saw a photo stay *Not scanned yet* after a scan. The same photo was scanned in every trial on a copy, by each of the buttons. Since then a scan takes what waits first and shows an error; if it happens again, the page says why.
 - Kept locally, never to be pushed (they hold working notes): `feat/hub-second-trial`, `unattended/*`. **Keep `~/.cache/mnemosyne-review` and `~/.cache/mnemosyne-next`**: the reports are only there (`unattended/notes/report.md`). The worktrees of #7 to #10 are gone. The other clones under `~/.cache/mnemosyne-*`, `~/coauthor-cleanup` and the merged local branches can go when the user agrees.
 
 ## Blocked / waiting on
@@ -30,8 +32,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 
 ## Next step
 0. **First, look whether these are done:**
-   - **The full test run of #11 before it is merged.** It was stopped at the user's wish after 52 of 85 parts, all passed; not finished were `test_hub_attack`, `_drafts`, `_family`, `_gathering`, `_home` and what comes after them. `S=$(mktemp -d) bash ~/.cache/mnemosyne-dev/tests-side-by-side.sh` in the branch. The guide's branch had only build and type check.
-   - After both merges: ask the user, then update the hub's server (hub schema 16; an older version cannot open it any more), switch the editors from before on *Members*, and only then send the invitations and `dist/utmutato/` (made by `node scripts/relatives_guide_page.mjs`).
+   - After the three merges: ask the user, then update the hub's server (hub schema 16; an older version cannot open it any more), switch the editors from before on *Members*, and only then send the invitations and `dist/utmutato/` (made by `node scripts/relatives_guide_page.mjs`).
    - One draft waits on the live hub, probably two photos of a relative who is an administrator now. They see it in the bar at the top, submit it and accept it.
    - The user opened the new version here with their project; only then do the copies in the home folder go (`mnemosyne-mentes-*`, `mnemosyne-elozo-build-*`), and the user deletes them.
    - To update the server again: a copy with `hub.backup snapshot` on the encrypted disk, `deploy/pack.sh`, then `deploy/setup.sh <domain>` from the unpacked folder. The disk stays open.

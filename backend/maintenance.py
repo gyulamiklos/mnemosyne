@@ -20,13 +20,15 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+from sqlalchemy import func
+
 _state: dict = {
     "running": False,
     "missing_images": 0,   # missing after this pass, in total
     "newly_missing": 0,    # became missing during this pass
     "recovered": 0,        # were missing, file found again
     "unreachable_roots": 0,  # library roots whose folder is not on this machine
-    "released_duplicates": 0,  # orphaned duplicate marks turned back into photos
+    "released_duplicates": 0,  # photos no scan would have taken up, waiting again
 }
 _lock = threading.Lock()
 
@@ -74,6 +76,21 @@ def _release_orphan_duplicates(db, images) -> int:
     return released
 
 
+def _release_never_scanned(db) -> int:
+    """A photo pulled from the hub used to arrive as `done` although nobody had looked for
+    faces on it, so no scan ever took it up. A real scan leaves its time, and a face found
+    by one has an embedding; a photo with neither goes back to `pending`."""
+    from .database import Face as DBFace, Image as DBImage
+
+    found = db.query(DBFace.id).filter(DBFace.image_id == DBImage.id, func.length(DBFace.embedding) > 0)
+    released = db.query(DBImage).filter(
+        DBImage.scan_status == "done", DBImage.scanned_at.is_(None), ~found.exists(),
+    ).update({"scan_status": "pending"}, synchronize_session=False)
+    if released:
+        db.commit()
+    return released
+
+
 def _run(session_factory) -> None:
     """Images of a library root whose folder is not reachable here are not
     checked at all — the whole folder being absent says nothing about any one
@@ -93,7 +110,7 @@ def _run(session_factory) -> None:
         reachable = {r["id"] for r in roots if r["reachable"]}
         unreachable = len(roots) - len(reachable)
         images = db.query(DBImage).all()
-        released = _release_orphan_duplicates(db, images)
+        released = _release_orphan_duplicates(db, images) + _release_never_scanned(db)
         check, parked = [], []
         for img in images:
             (check if img.root_id is None or img.root_id in reachable else parked).append(img)
