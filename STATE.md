@@ -6,9 +6,9 @@ Updated: 2026-12-28. Keep this to one page: `/agentic-code:save-work` rewrites i
 Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLite, React/TS), with a hub for relatives. Every change goes through a PR that the user tests and merges; a merge to `main` is a release for Windows, macOS and Linux.
 
 ## Now
-- **Everything up to PR #15 is on `main`** (2026-12-28). Open: `docs/relatives-guide-editors` (the guide for editors, whole names on a phone). Schema v28, hub schema 16.
+- **Everything up to PR #15 is on `main`** (2026-12-28). Open: PR #16, `docs/relatives-guide-editors` (the guide for editors, whole names on a phone). Schema v28, hub schema 16.
 - **Releases:** 62 has the scan of photos pulled from the hub (#13), but its scan **erases their dates**. #14 mends that; its own release was never built, but build 66 (2026-12-28) has it and #15, for all three systems. If the macOS runner is missing: `gh run rerun <id> --failed`.
-- **The hub's server** runs #11 to #13 since 2026-12-28; #14 needs no update there. The address and the way in are in the agent's memory: the repository is public. Three checked copies from before the updates are in `/var/lib/mnemosyne-hub/before-2026-12-2*`; delete them when all is well.
+- **The hub's server** runs the branch of PR #16 since 2026-12-28 (everything on `main` and the whole names). The address and the way in are in the agent's memory: the repository is public. Four checked copies from before the updates are in `/var/lib/mnemosyne-hub/before-2026-12-2*`; delete them when all is well.
 - **No backup of the hub, by the user's decision** (2026-12-26). The keys of the trial are in `~/mnemosyne-backup-key`.
 - **The user's install** is `/opt/mnemosyne`, build 62, with their real project. The dates lost there were filled in by the user by hand; leave the data alone.
 - **By design:** the hub keeps the pixels and the date of an uploaded photo, no camera and no place, and deletes the original once accepted.
@@ -16,7 +16,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 - **Never tried:** Windows and macOS by hand, an iPhone.
 
 ## Waiting on the user
-- Try and merge the open PR; the hub's server needs an update for the whole names.
+- Try and merge PR #16; the hub's server already has it.
 - Install build 66 here and on the other computers. Until then no scan of newly pulled photos.
 - Send the invitations with `dist/utmutato/` (made by `node scripts/relatives_guide_page.mjs`). Everybody is invited as an editor; the guide says so. Two editors from before are reviewed until switched on *Members*.
 - Keep the disk's header and the keys in VeraCrypt; set the living in the share profile to *Everything*; send a photo from an iPhone and from their own phone.
