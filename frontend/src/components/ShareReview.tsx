@@ -33,7 +33,7 @@ const TABS: { kind: ShareKind; label: string }[] = [
 ]
 
 const PULLED_KINDS: [PullKind, string][] = [
-  ['persons', 'pull.kind.persons'], ['relations', 'pull.kind.relations'], ['images', 'pull.kind.images'],
+  ['persons', 'pull.kind.persons'], ['relations', 'pull.kind.relations'],
   ['documents', 'pull.kind.documents'], ['events', 'pull.kind.events'], ['person_notes', 'pull.kind.person_notes'],
   ['sources', 'pull.kind.sources'],
 ]

@@ -498,6 +498,29 @@ class Decisions(ArchiveCase):
         self.call(f"/api/share-profiles/{profile}", {"options": OPEN}, "PATCH")
         self.assertEqual(self.saved(profile)["options"], {**OPEN, "last_sent": sent})
 
+    def test_new_since_the_last_sending(self):
+        def preview(options):
+            saved = self.saved(profile)
+            return self.call("/api/share-profiles/preview", {"rules": saved["rules"], "options": options, "profile_id": profile})["new"]
+
+        def new(**query):
+            return self.call(f"/api/share-profiles/{profile}/items?{urlencode({'because': 'new', **query})}")
+        profile = self.profile()
+        self.assertIsNone(preview(OPEN), "nothing was sent yet")
+        self.archive(profile)
+        nothing = {"go": 0, "wait": 0, "stay": 0}
+        self.assertEqual(preview(OPEN), {"images": nothing, "documents": nothing, "events": nothing})
+        # As if the two newest photos had come later. The client may still hold the options from before.
+        numbers = sorted(r[0] for r in self.sql(("SELECT id FROM images", ()))[0])
+        self.sql(("UPDATE share_profiles SET options_json = json_set(options_json, '$.last_sent.images', ?) WHERE id = ?", (numbers[-3], profile)))
+        self.decide(profile, "images", [numbers[-1]])
+        self.decide(profile, "images", [numbers[-2]], "always")
+        self.assertEqual(preview(OPEN)["images"], {"go": 1, "wait": 0, "stay": 1})
+        found = {a: new(kind="images", answer=a) for a in ("go", "stay")}
+        self.assertEqual({a: [i["id"] for i in f["items"]] for a, f in found.items()}, {"go": [numbers[-2]], "stay": [numbers[-1]]})
+        self.assertEqual(found["go"]["answers"], preview(OPEN)["images"])
+        self.assertEqual(new(kind="documents", answer="go")["items"], [])
+
 
 class TheList(unittest.TestCase):
     """`only` of `build_export_db`, and the package for the hub."""

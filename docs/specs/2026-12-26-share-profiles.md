@@ -67,7 +67,7 @@ For each object the first row that applies decides. "By hand" is a choice made o
 | # | Photo | Answer | Reason shown (en / hu) |
 |---|---|---|---|
 | 1 | private, or a copy of a private photo, or only private people are named on it | stays | Private / Privát |
-| 2 | taken over from somebody else's tree and not ticked | stays | Shared with you by somebody else / Mástól kaptad |
+| 2 | *(until 2026-12-28: taken over from somebody else's tree and not ticked. Photos taken over now follow the rows below like any other; documents, events and people still stay)* | | |
 | 3 | photos are switched off in the profile | stays | No photos in this profile / Ebben a profilban nincsenek fotók |
 | 4 | *never*, in this or in any profile | stays | You kept it at home / Te tartottad itthon |
 | 5 | *always*, by hand | goes | You chose it / Te választottad be |
@@ -188,7 +188,7 @@ Above the groups the signals stand as filters with their numbers. With one chose
 ### Remembering
 
 - An answered object is not asked again. A standing answer covers later arrivals.
-- **Things that arrive later:** clear ones go, doubtful ones wait. The chooser and the profile say *300 new: 120 go, 37 wait, 143 have nobody named*, the last leading to the Faces tab. *New* means a row number above the highest at the last sending, kept in `options.last_sent` as `{images, documents, events}`; the ZIP and the hub's publication both write it. A number needs no clock and does not change when a photo is scanned again. The review marks the new ones.
+- **Things that arrive later:** clear ones go, doubtful ones wait. The profile says at the top what is new and how much of it goes, waits and stays; each number opens its list. *New* means a row number above the highest at the last sending, kept in `options.last_sent` as `{images, documents, events}`; the ZIP and the hub's publication both write it. A number needs no clock and does not change when a photo is scanned again. The review marks the new ones.
 - A photo that already has *always* and gets a new face or event is not asked again. Rows 1 to 4 still apply to it, and rows 6 and 7 if it was sent as a group.
 
 ## On the object itself

@@ -1987,6 +1987,10 @@ This is how the present editor and unsaved rules *say* it. What is stored is a r
 
 A profile from before this sends the same or less. If it left out events, `options.events_take_photos` is set to `"new"` once, and the editor and the review show the photos that stay from now on until the user has seen them.
 
+### What is new since the last sending
+
+Each sending notes the highest number of the photos, documents and events in `options.last_sent`; only the server writes it. `summary.new` counts what lies above it by *goes*, *waits* and *stays*, and the profile shows it at the top. A number opens its list, which is `because=new` of `items`. A profile that was never sent says nothing. When *Send these* leaves something at home all the same, the message names the reasons (`still_home` of `decide`).
+
 ### Deciding thousands in groups
 
 What waits is answered in `ShareSorting.tsx`, one group at a time, with the arrow keys. `backend/share_sorting.py` makes the groups out of the same verdicts as everything else (`GET …/{id}/sorting`); the signals themselves are in `share_decide.py`.
@@ -2383,7 +2387,7 @@ The **link of a branch** is a member link that may download (`can_download`). Th
 - **Names on photos are a set, and only additions are offered.** A box is scaled from the web image to the picture that is here. It lands on a face that already is there (overlap of at least half), or becomes a new one; a name or a dismissal given here is never replaced.
 - **An original that is here is used, found by its hash**; missing hashes are filled in first. Otherwise the web image is saved under `imported/images`. Its faces have an empty embedding (`b""`), which clustering and centroids skip.
 - **Dates compare as "date, or else year"**, and a chosen one sets both columns.
-- **What was pulled stays at home.** `_pulled_left_out` in `main.py` strips it from every hub publication and share profile export unless it is ticked in the review (`options.pulled` of the profile). A relation goes with a ticked person. The mark is on the record: a detail taken into somebody who was yours already is yours. A full project export keeps the marks (`keep_origins`), so an imported copy still knows; a share says nothing.
+- **What was pulled stays at home.** `_pulled_left_out` in `main.py` strips it from every hub publication and share profile export unless it is ticked in the review (`options.pulled` of the profile). **Photos are the exception** (`_pulled`): they follow the rules of the profile like the user's own. A relation goes with a ticked person. The mark is on the record: a detail taken into somebody who was yours already is yours. A full project export keeps the marks (`keep_origins`), so an imported copy still knows; a share says nothing.
 - **What could not be fetched is said** (`not_taken` of the result), such as a photo whose file did not come; the rest is taken. If taking over fails, the undo of the time before is still there.
 - **One turn for everything with the hub**: publishing, comparing and taking over share a lock (`building` in `hub_sync.py`), so a second one waits or is refused instead of reading a half-written project.
 - **Not taken over**: document notes, custom document types, a file added later to a document that is here, a replaced photo file, and citations between records that were both here already.
