@@ -601,6 +601,7 @@ export default function ImagesTab({
           <div className="flex-1 min-w-52">
             <p>{t('images.pendingHint')}</p>
             {!scanning && !!scanStatus?.not_found && <p className="mt-1 text-soft">{t('images.pendingNotFound', { n: scanStatus.not_found.toLocaleString() })}</p>}
+            {!scanning && scanStatus?.error && <p role="alert" className="mt-1 text-red-400">{t('scan.failed', { error: scanStatus.error })}</p>}
             {scanError && <p role="alert" className="mt-1 text-red-400">{scanError}</p>}
           </div>
           <Button size="md" variant="primary" icon="faces" onClick={scanPending} busy={scanning}>

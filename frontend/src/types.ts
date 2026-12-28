@@ -7,6 +7,8 @@ export interface ScanStatus {
   /** Waiting photos whose file was not there, in a scan of the waiting ones. */
   not_found: number
   current_path: string | null
+  /** What ended the scan before its end. */
+  error: string | null
 }
 
 /** What opens the app window; `choice` is the id of a browser or 'tab'. */

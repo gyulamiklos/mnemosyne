@@ -1,6 +1,7 @@
 import hashlib
 import json
 import threading
+import traceback
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -56,6 +57,7 @@ class _State:
         self.dupes_skipped = 0
         self.not_found = 0
         self.current_path: str | None = None
+        self.error: str | None = None       # what ended the scan before its end
 
 
 _state = _State()
@@ -129,10 +131,16 @@ def _register(db, root: Path, skip_duplicates: bool) -> None:
     """Phase 1: walk the folder, and register new and changed images as pending."""
     from .database import Image as DBImage, Face as DBFace
 
-    all_paths = sorted(
-        p for p in root.rglob("*")
-        if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
-    )
+    all_paths = []
+    for p in root.rglob("*"):
+        if _state.stop_requested:
+            return
+        try:
+            if p.suffix.lower() in IMAGE_EXTENSIONS and p.is_file():
+                all_paths.append(p)
+        except OSError:
+            continue        # one entry that cannot be read must not end the scan of the others
+    all_paths.sort()
 
     # The library root new images attach to: the reachable root that holds
     # this folder, or a new root at the folder itself.
@@ -152,7 +160,13 @@ def _register(db, root: Path, skip_duplicates: bool) -> None:
     }
 
     for p in all_paths:
-        mtime = p.stat().st_mtime
+        if _state.stop_requested:
+            db.commit()
+            return
+        try:
+            mtime = p.stat().st_mtime
+        except OSError:
+            continue
         existing = db.query(DBImage).filter(DBImage.path == str(p)).first()
         if existing is None:
             chash = _sha256_file(p)
@@ -199,137 +213,160 @@ def _register(db, root: Path, skip_duplicates: bool) -> None:
     mark_missing(db, under_root)
 
 
-def _run(root_path: str | None, session_factory, det_size: int, skip_duplicates: bool = False):
-    from .database import Image as DBImage, Face as DBFace
+def _add_faces(db, image_id: int, faces) -> None:
+    """The faces found on a photo. One that came from the hub has a name but no embedding:
+    it gets the embedding and keeps its name, instead of standing there twice."""
+    from .database import Face as DBFace
+    from .merge_import import _overlap
 
+    named = [f for f in db.query(DBFace).filter(DBFace.image_id == image_id).all() if not f.embedding]
+    for face in faces:
+        if face.embedding is None:
+            continue
+        box, embedding = face.bbox.tolist(), face.embedding.astype(np.float32).tobytes()
+        same = max(named, key=lambda f: _overlap(json.loads(f.bbox_json), box), default=None)
+        if same is not None and _overlap(json.loads(same.bbox_json), box) >= 0.5:
+            same.embedding, same.det_score = embedding, float(face.det_score)
+            named.remove(same)
+        else:
+            db.add(DBFace(image_id=image_id, bbox_json=json.dumps(box), embedding=embedding,
+                          det_score=float(face.det_score)))
+
+
+def _run(root_path: str | None, session_factory, det_size: int, skip_duplicates: bool = False):
     db = session_factory()
     try:
-        if root_path is not None:
+        # What waits already comes first: looking through a large folder takes minutes,
+        # and whatever goes wrong there must not keep these from being scanned.
+        _scan_waiting(db, det_size)
+        if root_path is not None and not _state.stop_requested:
+            with _state.lock:
+                _state.current_path = root_path
             _register(db, Path(root_path), skip_duplicates)
-
-        # Phase 2: process pending images one by one
-        pending = db.query(DBImage.id, DBImage.path).filter(DBImage.scan_status == "pending").all()
-        # Without a folder nobody has just seen these files. One on a drive that is not plugged
-        # in keeps waiting: an error would stay on it, because no later scan takes it up again.
-        pending_ids = [row.id for row in pending if root_path is not None or Path(row.path).is_file()]
+            if not _state.stop_requested:
+                _scan_waiting(db, det_size)
+    except Exception as e:
+        traceback.print_exc()
         with _state.lock:
-            _state.total = len(pending_ids)
-            _state.processed = 0
-            _state.errors = 0
-            _state.not_found = len(pending) - len(pending_ids)
-        if not pending_ids:
-            return
-
-        app = _get_face_app(det_size)
-
-        # Load existing phashes from DB for near-duplicate detection
-        known_phashes: dict[int, int] = {
-            row.phash: row.id
-            for row in db.query(DBImage).filter(
-                DBImage.phash.isnot(None),
-                DBImage.scan_status.in_(["done", "no_face"]),
-            ).all()
-            if row.phash is not None
-        }
-
-        for img_id in pending_ids:
-            if _state.stop_requested:
-                break
-
-            img_rec = db.get(DBImage, img_id)
-            if img_rec is None:
-                continue
-
-            with _state.lock:
-                _state.current_path = img_rec.path
-
-            try:
-                bgr = load_image_bgr(Path(img_rec.path))
-                if bgr is None or bgr.shape[0] < 32 or bgr.shape[1] < 32:
-                    img_rec.scan_status = "error"
-                    img_rec.error_msg = "Cannot load or image too small"
-                    db.commit()
-                    with _state.lock:
-                        _state.processed += 1
-                        _state.errors += 1
-                    continue
-
-                # Compute perceptual hash for near-duplicate detection
-                try:
-                    from PIL import Image as PILImage
-                    pil = PILImage.fromarray(bgr[..., ::-1])  # BGR → RGB
-                    phash_val = _compute_dhash(pil)
-                except Exception:
-                    phash_val = None
-
-                # Check for near-duplicate
-                near_dup_id: int | None = None
-                if phash_val is not None:
-                    for existing_phash, existing_id in known_phashes.items():
-                        if _hamming(phash_val, existing_phash) <= DHASH_NEAR_DUP_THRESHOLD:
-                            near_dup_id = existing_id
-                            break
-
-                img_rec.phash = phash_val
-
-                if near_dup_id is not None:
-                    img_rec.scan_status = "near_duplicate"
-                    img_rec.duplicate_of = near_dup_id
-                    img_rec.scanned_at = datetime.utcnow()
-                    img_rec.exif_date = _extract_exif_date(Path(img_rec.path))
-                    img_rec.meta_json = _extract_meta_json(Path(img_rec.path))
-                    db.commit()
-                    with _state.lock:
-                        _state.dupes_skipped += 1
-                        _state.processed += 1
-                    continue
-
-                faces = app.get(bgr)
-
-                img_rec.scanned_at = datetime.utcnow()
-                img_rec.exif_date  = _extract_exif_date(Path(img_rec.path))
-                img_rec.meta_json  = _extract_meta_json(Path(img_rec.path))
-                if not faces:
-                    img_rec.scan_status = "no_face"
-                else:
-                    img_rec.scan_status = "done"
-                    for face in faces:
-                        if face.embedding is None:
-                            continue
-                        db.add(DBFace(
-                            image_id=img_id,
-                            bbox_json=json.dumps(face.bbox.tolist()),
-                            embedding=face.embedding.astype(np.float32).tobytes(),
-                            det_score=float(face.det_score),
-                        ))
-
-                db.commit()
-
-                # Add to known phashes so subsequent images can match against it
-                if phash_val is not None:
-                    known_phashes[phash_val] = img_id
-
-            except Exception as e:
-                try:
-                    db.rollback()
-                    img_rec = db.get(DBImage, img_id)
-                    if img_rec:
-                        img_rec.scan_status = "error"
-                        img_rec.error_msg = str(e)[:500]
-                        db.commit()
-                except Exception:
-                    db.rollback()
-                with _state.lock:
-                    _state.errors += 1
-
-            with _state.lock:
-                _state.processed += 1
-
+            _state.error = (str(e) or type(e).__name__)[:500]
     finally:
         db.close()
         with _state.lock:
             _state.running = False
             _state.stop_requested = False
+
+
+def _scan_waiting(db, det_size: int) -> None:
+    """Phase 2: look for faces on the pending images, one by one."""
+    from .database import Image as DBImage, Face as DBFace
+
+    pending = db.query(DBImage.id, DBImage.path).filter(DBImage.scan_status == "pending").all()
+    # One on a drive that is not plugged in keeps waiting: an error would stay on it,
+    # because no later scan takes it up again.
+    pending_ids = [row.id for row in pending if Path(row.path).is_file()]
+    with _state.lock:
+        _state.total += len(pending_ids)
+        _state.not_found = len(pending) - len(pending_ids)
+    if not pending_ids:
+        return
+
+    app = _get_face_app(det_size)
+
+    # Load existing phashes from DB for near-duplicate detection
+    known_phashes: dict[int, int] = {
+        row.phash: row.id
+        for row in db.query(DBImage).filter(
+            DBImage.phash.isnot(None),
+            DBImage.scan_status.in_(["done", "no_face"]),
+        ).all()
+        if row.phash is not None
+    }
+
+    for img_id in pending_ids:
+        if _state.stop_requested:
+            break
+
+        img_rec = db.get(DBImage, img_id)
+        if img_rec is None:
+            continue
+
+        with _state.lock:
+            _state.current_path = img_rec.path
+
+        try:
+            bgr = load_image_bgr(Path(img_rec.path))
+            if bgr is None or bgr.shape[0] < 32 or bgr.shape[1] < 32:
+                img_rec.scan_status = "error"
+                img_rec.error_msg = "Cannot load or image too small"
+                db.commit()
+                with _state.lock:
+                    _state.processed += 1
+                    _state.errors += 1
+                continue
+
+            # Compute perceptual hash for near-duplicate detection
+            try:
+                from PIL import Image as PILImage
+                pil = PILImage.fromarray(bgr[..., ::-1])  # BGR → RGB
+                phash_val = _compute_dhash(pil)
+            except Exception:
+                phash_val = None
+
+            # Check for near-duplicate
+            near_dup_id: int | None = None
+            if phash_val is not None:
+                for existing_phash, existing_id in known_phashes.items():
+                    if _hamming(phash_val, existing_phash) <= DHASH_NEAR_DUP_THRESHOLD:
+                        near_dup_id = existing_id
+                        break
+
+            img_rec.phash = phash_val
+
+            if near_dup_id is not None:
+                img_rec.scan_status = "near_duplicate"
+                img_rec.duplicate_of = near_dup_id
+                img_rec.scanned_at = datetime.utcnow()
+                img_rec.exif_date = _extract_exif_date(Path(img_rec.path))
+                img_rec.meta_json = _extract_meta_json(Path(img_rec.path))
+                db.commit()
+                with _state.lock:
+                    _state.dupes_skipped += 1
+                    _state.processed += 1
+                continue
+
+            faces = app.get(bgr)
+
+            img_rec.scanned_at = datetime.utcnow()
+            img_rec.exif_date  = _extract_exif_date(Path(img_rec.path))
+            img_rec.meta_json  = _extract_meta_json(Path(img_rec.path))
+            # One named on the hub stays a face, also if the model does not see it.
+            if not faces and not db.query(DBFace.id).filter(DBFace.image_id == img_id, DBFace.embedding == b"").first():
+                img_rec.scan_status = "no_face"
+            else:
+                img_rec.scan_status = "done"
+                _add_faces(db, img_id, faces)
+
+            db.commit()
+
+            # Add to known phashes so subsequent images can match against it
+            if phash_val is not None:
+                known_phashes[phash_val] = img_id
+
+        except Exception as e:
+            try:
+                db.rollback()
+                img_rec = db.get(DBImage, img_id)
+                if img_rec:
+                    img_rec.scan_status = "error"
+                    img_rec.error_msg = str(e)[:500]
+                    db.commit()
+            except Exception:
+                db.rollback()
+            with _state.lock:
+                _state.errors += 1
+
+        with _state.lock:
+            _state.processed += 1
 
 
 def start_scan(root_path: str | None, session_factory, det_size: int = 640, skip_duplicates: bool = False) -> tuple[bool, str]:
@@ -340,8 +377,10 @@ def start_scan(root_path: str | None, session_factory, det_size: int = 640, skip
             return False, "Scanner is already running"
         _state.running = True
         _state.stop_requested = False
+        _state.processed = _state.total = _state.errors = 0
         _state.dupes_skipped = 0
         _state.not_found = 0
+        _state.error = None
         _state.current_path = root_path
 
     _thread = threading.Thread(
@@ -372,4 +411,5 @@ def get_status() -> dict:
             "dupes_skipped": _state.dupes_skipped,
             "not_found": _state.not_found,
             "current_path": _state.current_path,
+            "error": _state.error,
         }

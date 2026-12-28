@@ -1,4 +1,4 @@
-﻿import { useState, useRef, useCallback, DragEvent } from 'react'
+﻿import { useState, useRef, useCallback, useEffect, DragEvent } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button, Field, Icon, IconButton, Input, PageHeader, Switch } from '../ui'
@@ -63,6 +63,19 @@ export default function ScanTab() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['scan-status'] }),
   })
 
+  // Photos of the library that no scan has looked at: pulled from the hub, accepted, or left by a stopped scan.
+  const waitingMut = useMutation({
+    mutationFn: api.scan.startPending,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['scan-status'] }),
+  })
+
+  const wasRunning = useRef(false)
+  useEffect(() => {
+    if (!status) return
+    if (wasRunning.current && !status.running) qc.invalidateQueries()
+    wasRunning.current = status.running
+  }, [status, qc])
+
   function toggleSkipDuplicates(val: boolean) {
     setSkipDuplicates(val)
     localStorage.setItem(SKIP_DUPES_KEY, String(val))
@@ -119,6 +132,26 @@ export default function ScanTab() {
   return (
     <div className="max-w-3xl mx-auto space-y-5">
       <PageHeader title={t('tab.scan')} />
+
+      {!!stats?.pending && !isRunning && (
+        <Panel>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex-1 min-w-52 text-sm text-ink">
+              <p>{t(stats.pending === 1 ? 'scan.waiting.one' : 'scan.waiting.many', { n: stats.pending.toLocaleString() })}</p>
+              {!!status?.not_found && <p className="mt-1 text-soft">{t('images.pendingNotFound', { n: status.not_found.toLocaleString() })}</p>}
+              {waitingMut.isError && <p role="alert" className="mt-1 text-red-400">{String((waitingMut.error as Error).message)}</p>}
+            </div>
+            <Button size="md" variant="primary" icon="faces" onClick={() => waitingMut.mutate()} busy={waitingMut.isPending}>{t('images.pendingScan')}</Button>
+          </div>
+        </Panel>
+      )}
+
+      {status?.error && !isRunning && (
+        <p role="alert" className="px-4 py-3 rounded-xl border border-line bg-sheet text-sm text-red-400">{t('scan.failed', { error: status.error })}</p>
+      )}
+      {isRunning && status?.processed === status?.total && (
+        <p role="status" className="px-4 py-3 rounded-xl border border-line bg-sheet text-sm text-soft">{t('scan.preparing')}</p>
+      )}
 
       {/* Folder picker */}
       <Panel title={t('scan.sourceFolder')}>

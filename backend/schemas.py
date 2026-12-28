@@ -15,6 +15,7 @@ class ScanStatusResponse(BaseModel):
     dupes_skipped: int = 0
     not_found: int = 0
     current_path: Optional[str] = None
+    error: Optional[str] = None
 
 
 class DuplicateImageInfo(BaseModel):

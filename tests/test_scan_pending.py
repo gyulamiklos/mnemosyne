@@ -29,6 +29,31 @@ assert not status['running']
 print(status['total'], status['processed'], status['errors'], status['not_found'])
 """
 
+FOLDER = """
+import sys
+from unittest.mock import Mock, patch
+import numpy as np
+from backend import main, scanner
+from backend.project_manager import project_manager
+kind, folder = sys.argv[1:]
+face = Mock(bbox=np.array([12., 11., 31., 30.]), embedding=np.ones(512), det_score=0.9)
+walk = Mock(side_effect=OSError('broken folder')) if kind == 'broken' else scanner._register
+model = Mock(side_effect=RuntimeError('no model')) if kind == 'model' else lambda size: Mock(get=lambda picture: [face])
+with patch.object(scanner, '_get_face_app', model), patch.object(scanner, '_register', walk):
+    scanner.start_scan(folder, project_manager.session_factory)
+    scanner._thread.join(60)
+status = scanner.get_status()
+assert not status['running']
+print(status['error'])
+"""
+
+RELEASE = """
+from backend import maintenance
+from backend.project_manager import project_manager
+db = project_manager.session_factory()
+print(maintenance._release_never_scanned(db), maintenance._release_never_scanned(db))
+"""
+
 
 class ScanPending(unittest.TestCase):
     def setUp(self):
@@ -59,6 +84,48 @@ class ScanPending(unittest.TestCase):
         self.assertEqual(self.scan(), [2, 2, 0, 0])
         self.assertEqual(self.sql("SELECT count(*) FROM images WHERE scan_status = 'pending'"), [(0,)])
         self.assertEqual(self.sql(others, *waiting), before)
+
+    def run_code(self, code, *args):
+        done = subprocess.run([sys.executable, "-c", code, *args], cwd=ROOT, capture_output=True, text=True, timeout=120,
+                              env={**os.environ, "MNEMOSYNE_APP_DIR": str(self.app)})
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        return done.stdout.strip()
+
+    def waiting(self, face=b""):
+        """One photo that waits, with one named face on it."""
+        image = self.sql("SELECT min(id) FROM images")[0][0]
+        self.sql("DELETE FROM faces WHERE image_id = ?", image)
+        self.sql("UPDATE images SET scan_status = 'pending', phash = NULL, scanned_at = NULL WHERE id = ?", image)
+        self.sql("INSERT INTO faces (image_id, bbox_json, embedding, det_score, manually_assigned, dismissed) "
+                 "VALUES (?, '[10, 10, 30, 30]', ?, 0, 1, 0)", image, face)
+        return image
+
+    def test_what_waits_is_scanned_even_if_the_folder_fails(self):
+        image = self.waiting()
+        self.assertEqual(self.run_code(FOLDER, "broken", str(self.app)), "broken folder")
+        self.assertEqual(self.sql("SELECT scan_status FROM images WHERE id = ?", image), [("done",)])
+
+    def test_a_scan_that_ends_early_says_why(self):
+        image = self.waiting()
+        self.assertEqual(self.run_code(FOLDER, "model", str(self.app)), "no model")
+        self.assertEqual(self.sql("SELECT scan_status FROM images WHERE id = ?", image), [("pending",)])
+
+    def test_a_named_face_from_the_hub_is_not_doubled(self):
+        image = self.waiting()
+        empty = Path(tempfile.mkdtemp(dir=self.app))
+        self.assertEqual(self.run_code(FOLDER, "whole", str(empty)), "None")
+        self.assertEqual(self.sql("SELECT manually_assigned, length(embedding) FROM faces WHERE image_id = ?", image),
+                         [(1, 2048)])
+
+    def test_a_photo_nobody_scanned_waits_again(self):
+        image = self.waiting()
+        self.sql("UPDATE images SET scanned_at = '2020-01-01 00:00:00.000000', scan_status = 'no_face' WHERE id <> ?", image)
+        self.sql("UPDATE images SET scan_status = 'done' WHERE id = ?", image)
+        self.assertEqual(self.run_code(RELEASE), "1 0")
+        self.assertEqual(self.sql("SELECT scan_status FROM images WHERE id = ?", image), [("pending",)])
+        self.sql("UPDATE images SET scan_status = 'done' WHERE id = ?", image)
+        self.sql("UPDATE faces SET embedding = ? WHERE image_id = ?", b"1234", image)
+        self.assertEqual(self.run_code(RELEASE), "0 0")
 
     def test_a_photo_that_is_not_there_keeps_waiting(self):
         image = self.sql("SELECT min(id) FROM images")[0][0]

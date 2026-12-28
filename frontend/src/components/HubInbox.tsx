@@ -3,7 +3,7 @@
  * accept after editing, or reject. Nothing here changes the project; `accept` in the
  * backend does, in one step per contribution.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { displayPersonName, formatPartialDate, useDateLocale, useSettings, useT } from '../SettingsContext'
@@ -268,6 +268,14 @@ export default function HubInbox() {
     refetchInterval: q => (q.state.data?.running ? 700 : 5_000),
   })
   const { data: scan } = useQuery({ queryKey: ['scan-pending'], queryFn: api.scan.pending })
+  const { data: scanStatus } = useQuery({ queryKey: ['scan-status'], queryFn: api.scan.status, refetchInterval: 1_000 })
+  const scanning = !!scanStatus?.running
+  const wasScanning = useRef(false)
+  useEffect(() => {
+    if (!scanStatus) return
+    if (wasScanning.current && !scanStatus.running) qc.invalidateQueries()
+    wasScanning.current = scanStatus.running
+  }, [scanStatus, qc])
   const fetching = !!job?.running && job.kind === 'fetch'
 
   async function look() {
@@ -307,13 +315,13 @@ export default function HubInbox() {
   async function findFaces() {
     try {
       await api.hub.findFaces()
-      refresh()
+      await qc.invalidateQueries({ queryKey: ['scan-status'] })
     } catch (e) {
       setError(errorText(e))
     }
   }
 
-  const problem = error ?? (job && !job.running && job.kind === 'fetch' ? job.error?.message ?? job.result?.errors[0] : null)
+  const problem = error ?? (!scanning && scanStatus?.error ? t('scan.failed', { error: scanStatus.error }) : null) ?? (job && !job.running && job.kind === 'fetch' ? job.error?.message ?? job.result?.errors[0] : null)
   return (
     <div className="flex flex-col gap-4 max-w-3xl">
       <div className="flex flex-wrap items-center gap-2">
@@ -326,7 +334,9 @@ export default function HubInbox() {
           </button>
         )}
         {!!scan?.pending && !bulk && (
-          <button onClick={findFaces} className={QUIET}>{t('hubTab.findFaces', { n: scan.pending })}</button>
+          <button onClick={findFaces} disabled={scanning} className={QUIET}>
+            {scanning ? t('images.pendingScanning', { n: scanStatus.processed, total: scanStatus.total }) : t('hubTab.findFaces', { n: scan.pending })}
+          </button>
         )}
       </div>
       {problem && <p role="alert" className="text-xs text-rose-400">{problem}</p>}
