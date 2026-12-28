@@ -50,11 +50,11 @@ def _people_on(data: Data, kind: str) -> dict[int, list[int]]:
 
 def find(rows: Callable[[str], Iterable[Any]], data: Data, decided: Decided, stay: list | None, kind: str, *,
          answer: str = GO, because: str = "", q: str = "", offset: int = 0, limit: int = 60, one: int | None = None,
-         numbers: bool = False) -> dict:
+         numbers: bool = False, since: dict[str, int] | None = None) -> dict:
     """One page of the objects of a kind with this answer, and how many there are with each answer.
 
     `because` narrows it to one reason: `event:5`, `document:5`, `stay:0` for the first standing
-    answer, or `reason:never`. Every word of `q` has to stand somewhere about the object: its people,
+    answer, `reason:never`, or `new` for what has a number above the one in `since`. Every word of `q` has to stand somewhere about the object: its people,
     event, place, folder, year, title or file name. `one` is a single object, whatever its answer.
     With `numbers` there is no page, only the ids of all that it would go through.
     """
@@ -99,6 +99,8 @@ def find(rows: Callable[[str], Iterable[Any]], data: Data, decided: Decided, sta
 
     def wanted(i: int) -> bool:
         verdict = verdicts[i]
+        if why == "new":
+            return i > (since or {}).get(kind, 0)
         if why == "reason":
             return verdict.reason == number
         if why == "stay":

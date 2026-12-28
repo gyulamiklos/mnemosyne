@@ -2,6 +2,12 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-28 · Photos taken over from others follow the share profile like one's own (the user's decision)
+- **Decision:** a photo pulled from the hub is not held back any more. The rules, the signals and the word on it count as for any other photo. The profile also says what came after its last sending, and a word that changes nothing says why.
+- **Why:** the newest photos of a profile's own people stood under *Stays*, and *Send these* had no effect on them. The row *taken over and not ticked* came before the choice by hand.
+- **Mine:** people, relations, documents, events, notes and sources taken over still stay until they are ticked in the review. A choice by hand made before on such a photo counts from now on.
+- **To undo:** `_pulled` in `backend/main.py`, and `images` in `PULLED_KINDS` of `ShareReview.tsx`.
+
 ## 2026-12-28 · Editors publish without a review, and administrators' own work is in the history (the user's wish; what is under *Mine* awaiting the user's approval)
 - **Decision:** a new editor publishes their draft by themselves, and everybody sees it at once. An administrator can switch it off for one editor on *Members*. Where somebody else has changed the same thing meanwhile, the editor chooses which one stays. What an administrator writes straight into the tree is in the history, one line for a person and a day.
 - **Why:** the user does not want relatives to need their approval. The way back from the history is the protection instead.
@@ -349,7 +355,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   6. **A sent event or document takes its photos along**, shown before; a sent person their notes and relations, but not their photos.
   7. **The first publication is the starting point of the comparison**, so that whoever filled the hub is not asked about everything.
   8. **Five copies of the database are kept** in `hub-copies` in the project's folder. Undo is the usual one of 30 minutes; it does not take back what was sent.
-  9. **What was brought home keeps the mark "taken over"** and is not in one's own publications unless ticked.
+  9. **What was brought home keeps the mark "taken over"** and is not in one's own publications unless ticked. Since 2026-12-28 this does not hold for photos.
   10. **On the hub, an upload that says something about a few fields only counts as seen for these fields** (`look` in `hub/uploads.py`), or a small one would hide what a whole one asks later.
 - **Why:** 1 and 2 keep one merge, one undo and one place where something enters the shared tree. 4: a number says that something is missing without telling the hub anything.
 - **Undo:** 1 to 7 are `backend/hub_home.py` (`both_ways`, `send`, `remember_first`) and the `home` parts of `HubBranches.tsx`; 8 is `COPIES`; 9 is `_pulled_left_out` in `main.py`; 10 is `look`.

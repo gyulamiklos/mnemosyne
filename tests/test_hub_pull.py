@@ -300,7 +300,7 @@ class Choosing(PullCase):
 
 
 class PassingOn(PullCase):
-    """What somebody else chose to show is not B's to publish."""
+    """What somebody else chose to show is not B's to publish, except for the photos."""
 
     def setUp(self):
         super().setUp()
@@ -330,7 +330,10 @@ class PassingOn(PullCase):
 
         seen = review()
         self.assertEqual({p["id"] for p in seen["people"]}, {KNOWN, OTTO_HERE, NORA})
-        self.assertEqual([p["id"] for p in seen["photos"]], [401])
+        photos = {r[0] for r in self.rows_b("SELECT id FROM images")}
+        self.assertEqual({p["id"] for p in seen["photos"]}, photos, "a photo goes, whoever it came from")
+        self.assertGreater(len(photos), 1)
+        self.assertNotIn("images", seen["pulled"])
         self.assertEqual((seen["documents"], seen["events"], [n["id"] for n in seen["notes"]]), ([], [], [301]))
         self.assertEqual(seen["counts"]["relations"], 1)
         clara, = self.one_b("SELECT id FROM persons WHERE first_name = 'Clara'")
@@ -341,27 +344,29 @@ class PassingOn(PullCase):
         local, self.local = self.local, self.b
         self.assertIsNone(self.finished("/api/hub/publish/status", job)["error"])
         self.local = local
-        theirs = [r[0] for r in self.rows_b("SELECT local_id FROM hub_links WHERE is_pulled = 1")]
+        theirs = [r[0] for r in self.rows_b("SELECT local_id FROM hub_links WHERE is_pulled = 1 AND kind != 'images'")]
+        their_photos = [r[0] for r in self.rows_b("SELECT local_id FROM hub_links WHERE is_pulled = 1 AND kind = 'images'")]
         self.assertGreater(len(theirs), 20)
         package, = (self.data / "packages" / self.other_branch).glob("*/project.db")
         for content in (package.read_bytes(), self.archive(profile)[1]):
             self.assertEqual([t for t in theirs if t.encode() in content], [])
+            self.assertEqual([t for t in their_photos if t.encode() not in content], [], "under the id it came with")
             self.assertNotIn(b"Clara", content)
         preview = self.b("/api/share-profiles/preview", {"rules": profile["rules"], "options": profile["options"]})
-        self.assertEqual((preview["counts"]["persons"], preview["counts"]["images"], preview["counts"]["relations"]), (3, 1, 1))
+        self.assertEqual((preview["counts"]["persons"], preview["counts"]["images"], preview["counts"]["relations"]), (3, len(photos), 1))
 
         profile = self.b(f"/api/share-profiles/{profile['id']}", {
             "options": {**profile["options"], "pulled": {"persons": [clara]}}}, "PATCH")
         seen = review()
         self.assertEqual({p["id"] for p in seen["people"]}, {KNOWN, OTTO_HERE, NORA, clara})
         self.assertEqual(seen["counts"]["relations"], 2, "with her place in the family")
-        self.assertEqual([p["id"] for p in seen["photos"]], [401])
+        self.assertEqual({p["id"] for p in seen["photos"]}, photos)
 
         # A full copy of the project still knows what is not B's; a share does not say.
         full = self.root / "full.db"
         with zipfile.ZipFile(io.BytesIO(self.b("/api/projects/export", raw=True))) as zf:
             full.write_bytes(zf.read("project.db"))
-        for path, kept in ((full, len(theirs)),):
+        for path, kept in ((full, len(theirs) + len(their_photos)),):
             db = sqlite3.connect(path)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM hub_links WHERE is_pulled = 1").fetchone(), (kept,))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM hub_pulls").fetchone(), (0,))

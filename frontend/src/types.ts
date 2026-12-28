@@ -1041,6 +1041,8 @@ export interface ShareSummary {
   stay_reasons: Record<ShareKind, Record<string, number>>
   /** Photos that went until events began to take theirs along. Only for a profile the user was not told about yet. */
   newly_home: number[]
+  /** What came after the last sending, by what becomes of it; null if nothing was sent yet. */
+  new: Record<'images' | 'documents' | 'events', Record<ShareAnswer, number>> | null
 }
 
 export type LivingPolicy = 'include' | 'redact' | 'exclude'

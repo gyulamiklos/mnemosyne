@@ -16,9 +16,11 @@ import { Button, EmptyState, IconButton, Input, Toast } from '../ui'
 import ShareSorting from './ShareSorting'
 import ShareItems, { sameList, ShareItemView, useTicks, type OpenItem, type ShareView } from './ShareItems'
 import { choosesSomebody, HomePart, LivingPart, Part, SWITCHES, useCount, useRuleSentence, WhatPart, WhoPart } from './ShareParts'
-import type { PersonFull, ShareBefore, ShareItem, ShareKind, ShareOptions, ShareProfile as Profile, ShareRules, ShareStay } from '../types'
+import type { PersonFull, ShareAnswer, ShareBefore, ShareItem, ShareKind, ShareOptions, ShareProfile as Profile, ShareRules, ShareStay } from '../types'
 
 const SAVE_DELAY = 400
+const NEW_KINDS = ['images', 'documents', 'events'] as const
+const total = (answers: Record<ShareAnswer, number>) => answers.go + answers.wait + answers.stay
 
 interface Draft { name: string | null; rules: ShareRules; options: ShareOptions }
 
@@ -63,7 +65,7 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
   const [right, setRight] = useState(false)           // on a narrow window: which of the two sides
   const [state, setState] = useState<'saved' | 'saving' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState<{ text: string; before: ShareBefore } | null>(null)
+  const [done, setDone] = useState<{ text: string; before: ShareBefore; warn: boolean } | null>(null)
   const [deleting, setDeleting] = useState(false)
 
   // ── saving ──────────────────────────────────────────────────────────────────
@@ -141,9 +143,11 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
       const r = await api.share.decide(latest.current.profile!.id, { kind, ids, answer })
       const home = Object.values(r.still_home).reduce((a, b) => a + b, 0)
       const what = count(kind, ids.length)
+      // Nothing that is still at home after "always" is held back by a named event or folder.
+      const why = Object.keys(r.still_home).map(reason => t(`share.why.${reason}`)).join('; ')
       const text = answer === 'never' ? t('share.done.never', { what }) : answer === 'rules' ? t('share.done.rules', { what })
-        : home ? t('share.done.some', { what: count(kind, ids.length - home), n: home }) : t('share.done.always', { what })
-      setDone({ text, before: r.before })
+        : home ? t(home === ids.length ? 'share.done.none' : 'share.done.some', { what: count(kind, ids.length - home), n: home, why }) : t('share.done.always', { what })
+      setDone({ text, before: r.before, warn: answer === 'always' && home > 0 })
       return r.profile
     })
   }
@@ -202,7 +206,7 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
   )
 
   return (
-    <Frame note={done && <Done text={done.text} onUndo={() => undo(done.before)} onDismiss={() => setDone(null)} />}>
+    <Frame note={done && <Done text={done.text} warn={done.warn} onUndo={() => undo(done.before)} onDismiss={() => setDone(null)} />}>
       {/* It stays where it is under the large view, with what was typed, loaded, ticked and scrolled. */}
       <div className={`flex h-full min-h-0 ${open ? 'invisible' : ''}`} inert={!!open}>
         <div className={`${right ? 'hidden @4xl:flex' : 'flex'} w-full min-h-0 flex-col @4xl:w-104 @4xl:shrink-0 @4xl:border-r border-line`}>
@@ -236,6 +240,21 @@ export default function ShareProfile({ profile: given, persons, familyMap, newOp
               </p>
             )}
             {failed && !lost && <p role="alert" className="border-b border-line px-5 py-3 text-sm text-red-300">{t('share.failed')}</p>}
+            {preview?.new && NEW_KINDS.some(k => total(preview.new![k]) > 0) && (
+              <section className="flex flex-col gap-2 border-b border-line px-5 py-4">
+                <h3 className="text-sm font-semibold text-ink">{t('share.new')}</h3>
+                {NEW_KINDS.filter(k => total(preview.new![k]) > 0).map(k => (
+                  <div key={k} role="group" aria-label={count(k, total(preview.new![k]))} className="flex flex-wrap items-center gap-2 text-sm text-ink">
+                    <span className="mr-auto tabular-nums">{count(k, total(preview.new![k]))}</span>
+                    {(['go', 'wait', 'stay'] as const).filter(a => preview.new![k][a] > 0).map(a => (
+                      <Button key={a} size="md" onClick={() => look({ kind: k, answer: a, because: { ask: 'new', name: t('share.new') } })}>
+                        {t(`share.pile.${a}`)}: {preview.new![k][a].toLocaleString(locale)}
+                      </Button>
+                    ))}
+                  </div>
+                ))}
+              </section>
+            )}
             <Part title={t('share.who')} count={counts?.persons} summary={nobody ? <span className="text-amber-300">{t('share.selectsNobody')}</span> : who} open={part === 'who'} onToggle={() => toggle('who')}>
               <WhoPart {...props} profile={profile} onDecide={decide}
                 onShowOnTree={onShowOnTree && (() => { void flush(); onShowOnTree(preview!.person_ids, latest.current.name) })} />
@@ -298,7 +317,7 @@ const Frame = ({ note, children }: { note: React.ReactNode; children: React.Reac
   </div>
 )
 
-function Done({ text, onUndo, onDismiss }: { text: string; onUndo: () => void; onDismiss: () => void }) {
+function Done({ text, warn, onUndo, onDismiss }: { text: string; warn: boolean; onUndo: () => void; onDismiss: () => void }) {
   const t = useT()
-  return <Toast key={text} tone="success" duration={8000} onDismiss={onDismiss} action={<Button size="md" onClick={onUndo}>{t('review.undo')}</Button>}>{text}</Toast>
+  return <Toast key={text} tone={warn ? 'neutral' : 'success'} duration={8000} onDismiss={onDismiss} action={<Button size="md" onClick={onUndo}>{t('review.undo')}</Button>}>{text}</Toast>
 }

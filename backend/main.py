@@ -499,13 +499,36 @@ def _share_resolve(db: Session, rules: dict, options: dict, profile_id: int | No
             "stay_reasons": {k: decided.reasons(k) for k in share_decide.KINDS},
             # Photos that went until events began to take theirs along.
             "newly_home": newly_home,
+            "new": _new_since(db, decided, options, profile_id),
         },
     }
 
 
+def _last_sent(db: Session, options: dict, profile_id: int | None) -> dict[str, int] | None:
+    """The highest numbers at the last sending; None if nothing was sent. The stored ones win:
+    a client may still hold the options from before it."""
+    p = db.get(DBShareProfile, profile_id) if profile_id else None
+    return (_json_or(p.options_json, {}) if p else options).get("last_sent")
+
+
+def _new_since(db: Session, decided: "share_decide.Decided", options: dict, profile_id: int | None) -> dict | None:
+    """How many photos, documents and events came after the last sending, by what becomes of them."""
+    sent = _last_sent(db, options, profile_id)
+    if not sent:
+        return None
+    out = {}
+    for kind in ("images", "documents", "events"):
+        answers = [v.answer for i, v in decided.verdicts[kind].items() if i > sent.get(kind, 0)]
+        out[kind] = {a: answers.count(a) for a in (share_decide.GO, share_decide.WAIT, share_decide.STAY)}
+    return out
+
+
 def _pulled(db: Session) -> dict[str, dict[int, str]]:
+    """What came from somebody else's branch and stays at home until it is ticked. Photos are not
+    among them: a profile treats them like the user's own."""
     conn = db.connection()
-    return hub_pull.pulled_records(lambda sql: conn.exec_driver_sql(sql).fetchall())
+    pulled = hub_pull.pulled_records(lambda sql: conn.exec_driver_sql(sql).fetchall())
+    return {kind: ids for kind, ids in pulled.items() if kind != "images"}
 
 
 def _pulled_left_out(db: Session, options: dict) -> dict[str, list[int]]:
@@ -798,7 +821,7 @@ def share_profile_items(
     profile_id: int,
     kind: Literal["persons", "images", "documents", "events", "notes"] = "images",
     answer: Literal["go", "wait", "stay"] = "go",
-    because: str = Query("", pattern=r"^((event|document|stay):\d{1,15}|reason:[a-z_]{1,30})?$"),
+    because: str = Query("", pattern=r"^((event|document|stay):\d{1,15}|reason:[a-z_]{1,30}|new)?$"),
     q: str = "",
     offset: int = Query(0, ge=0),
     limit: int = Query(60, ge=1, le=500),
@@ -816,7 +839,8 @@ def share_profile_items(
     resolved = _share_resolve(db, rules, _json_or(p.options_json, {}), p.id)
     found = share_items.find(
         lambda sql: conn.exec_driver_sql(sql).fetchall(), resolved["data"], resolved["decided"], rules.get("stay"),
-        kind, answer=answer, because=because, q=q, offset=offset, limit=limit, one=one, numbers=everything)
+        kind, answer=answer, because=because, q=q, offset=offset, limit=limit, one=one, numbers=everything,
+        since=_last_sent(db, {}, p.id))
     said = {d["stable_id"]: d for d in _share_decisions(db, rules, p.id) if d["kind"] == kind}
     if everything:
         model = _SHARE_KINDS[kind]
