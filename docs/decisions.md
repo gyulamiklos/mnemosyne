@@ -2,6 +2,11 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-28 · An event none of whose photos goes stays out of a share profile (the rule: the user's wish; the rest awaiting the user's approval)
+- **Decision:** if an event has photos and none of them goes, the event stays too, with the reason *None of its photos go*. One chosen by hand goes all the same.
+- **Mine:** it holds for profiles made earlier too. A photo that still waits for an answer does not count as going; the event comes back with the answer. An event that never had a photo goes with its people, and a profile that sends no photos keeps its events.
+- **To undo:** the block *events whose photos all stay* in `backend/share_decide.py`.
+
 ## 2026-12-27 · An administrator chooses which pages the hub has in its menu (the feature: the user's wish; the rest awaiting the user's approval)
 - **Decision:** photos, events, documents and connections can each be switched off, under style and language. It counts for everybody, administrators too.
 - **Mine:** home, the tree and the people always stay. What is on a hidden page still shows on the page of a person and in the search. It is not a lock: what somebody may see is chosen for each member and each code, as before.

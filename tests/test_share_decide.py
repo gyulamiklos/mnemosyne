@@ -390,7 +390,33 @@ class Events(Case):
         self.check("events", 1, STAY, "nobody", self.d)
         self.check("images", 1, GO, "person", self.d)
 
-    def test_row_8_goes(self):
+    def test_row_8_no_photo_of_it_goes(self):
+        kept = said("images", 1, "never")
+        self.check("events", 1, STAY, "no_photo", self.d, decisions=[kept])
+        self.check("events", 1, GO, "always", self.d, decisions=[kept, self.always])
+        self.check("events", 1, GO, "person", self.d, None, {"include_images": False})
+        # One that goes is enough, and an event that never had a photo is no matter of photos.
+        self.d.images[2], self.d.event_images = image(2), [(1, 1), (1, 2)]
+        self.d.faces.append((2, ADA, False))
+        self.check("events", 1, GO, "person", self.d, decisions=[kept])
+        self.d.event_images = []
+        self.check("events", 1, GO, "person", self.d, decisions=[kept])
+
+    def test_row_8_what_waits_does_not_go_yet(self):
+        self.d.faces.append((1, DAN, False))
+        self.check("images", 1, WAIT, "outsider", self.d, {"ask": {}})
+        self.check("events", 1, STAY, "no_photo", self.d, {"ask": {}})
+        self.check("events", 1, GO, "person", self.d, {"ask": {}}, None, [said("images", 1, "always")])
+
+    def test_row_8_frees_no_document_of_an_event_left_out(self):
+        # Event 2 is left out, and only event 1, which goes without a photo, held its document against it.
+        self.d.events[2], self.d.documents = event(2), {1: document(1)}
+        self.d.source_documents, self.d.event_citations = {1: 1}, [(1, 1), (1, 2)]
+        gone, kept = said("events", 2, "never"), said("images", 1, "never")
+        self.check("documents", 1, GO, "person", self.d, decisions=[gone])
+        self.check("documents", 1, STAY, "event", self.d, decisions=[gone, kept])
+
+    def test_row_9_goes(self):
         self.check("events", 1, GO, "person", self.d)
 
 

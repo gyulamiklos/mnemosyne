@@ -77,6 +77,11 @@ def _document_groups(data: Data, ids: list[int], small: int) -> dict[tuple, list
     return _joined(groups, small, [lambda i: ("person", whose[i], None), lambda i: ("time", None)])
 
 
+def _brings(event: share_decide.Verdict) -> bool:
+    """Its photos may be offered: it goes, or stays only until one of them does."""
+    return event.answer == GO or event.reason == "no_photo"
+
+
 def _cover(ids: list[int], with_faces: set[int]) -> list[int]:
     """Some of them to look at: those with faces first, spread over the time of the group."""
     faces = [i for i in ids if i in with_faces]
@@ -175,7 +180,7 @@ def sorting(rows: Callable[[str], Iterable[Any]], data: Data, decided: Decided, 
     offered = [] if signal else [
         i for i, v in decided.verdicts["images"].items()
         if v.answer == STAY and v.reason == "nobody" and decided.same[i] not in on_picture
-        and i in event_of and decided.verdicts["events"][event_of[i]].answer == GO]
+        and i in event_of and _brings(decided.verdicts["events"][event_of[i]])]
     offers = _photo_groups(data, offered, event_of, small) if offered else {}
 
     roots = {r[0]: r[1] for r in rows("SELECT id, name FROM library_roots")}

@@ -143,6 +143,10 @@ class Groups(unittest.TestCase):
         found = self.sort()
         self.assertEqual([(g["offer"], len(g["items"])) for g in found["groups"]], [(True, 9)])
         self.assertEqual(found["waiting"]["images"], 0)
+        # Without a photo the event stays at home; sending one brings it along.
+        self.assertEqual(self.decided.verdicts["events"][1].reason, "no_photo")
+        self.sort(decisions=[said("images", 1, "always")])
+        self.assertEqual(self.decided.verdicts["events"][1].reason, "person")
 
     def test_documents_by_person_after_the_photos(self):
         self.photos(1, 9, "trip")

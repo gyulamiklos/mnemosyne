@@ -99,7 +99,8 @@ Rows 1, 4, 6, 7 and 10 look at all copies of the photo together (`duplicate_of`,
 | 5 | *always* | goes |
 | 6 | its place or its date stays, or it has no date and a period stays | stays, with its photos, documents and sources |
 | 7 | none of its people brings events into this profile | stays; its photos are judged on their own |
-| 8 | otherwise | goes |
+| 8 | it has photos, the profile sends photos, and none of its photos goes | stays |
+| 9 | otherwise | goes |
 
 | # | Person | Answer |
 |---|---|---|
@@ -126,6 +127,7 @@ An entry in the list of what stays that is unknown, or whose folder, person or p
 - **A photo sent as a group, whose event is left out later:** it stays, row 6 before row 8. This is the user's complaint, and why a group answer is weaker than one by hand.
 - **Keeping some:** the event's row in *Stays at home* says *41 photos stay with it* and opens them; there one ticks some and presses *Send these 3*, which makes them *always*.
 - **An event that merely is not in the profile** (nobody in it is) holds nothing back. A photo of the grandmother at a neighbour's wedding is still a photo of the grandmother.
+- **An event none of whose photos goes** (row 8) stays by itself, whether they were kept at home, wait for an answer or show nobody of the profile. It holds nothing back, and goes as soon as one of its photos does. *Always* sends it without them. An event that never had a photo is not touched by this.
 - **A private event that was not left out** stays, and its photos are judged on their own, as today. New profiles treat *its event is private* as a signal, so they wait.
 
 ## Sorting thousands
@@ -181,7 +183,7 @@ Above the groups the signals stand as filters with their numbers. With one chose
 
 **The way through 20,000 photos** (an assumed library, not a measured one): the rules drop those with nobody of the profile on them; events and folders left out drop whole blocks; *only our closest family* is one filter that can stay as a whole; what is left comes in groups. Task 05 measures the number of groups on its generated project. **Target: at most 60 groups for 10,000 photos.** If there are more, the limits of steps 2 and 3 are raised, not the target.
 
-**An offer, never sent by itself:** photos of events that go on which nobody is named (the house, the cake). They stand last as *You could send these too*.
+**An offer, never sent by itself:** photos on which nobody is named (the house, the cake), of events that go or that stay only because none of their photos goes. They stand last as *You could send these too*.
 
 ### Remembering
 

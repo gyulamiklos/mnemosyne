@@ -400,10 +400,10 @@ function EventCard({ ev, onClick, onEdit, onTogglePrivacy, onNavToGenealogy }: {
       <div className="px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-start gap-1.5">
               <EventIcon type={ev.event_type} />
               {ev.title ? (
-                <p className="text-xs font-semibold text-zinc-100 truncate"
+                <p className="min-w-0 text-xs font-semibold text-zinc-100 [overflow-wrap:anywhere]"
                   onClick={e => {
                     const anchor = (e.target as Element).closest('a.note-person-ref')
                     if (!anchor) return
@@ -413,7 +413,7 @@ function EventCard({ ev, onClick, onEdit, onTogglePrivacy, onNavToGenealogy }: {
                   }}
                   dangerouslySetInnerHTML={{ __html: renderTitleMentions(ev.title) }} />
               ) : (
-                <p className="text-xs font-semibold text-zinc-100 truncate">{typeLabel}</p>
+                <p className="min-w-0 text-xs font-semibold text-zinc-100 [overflow-wrap:anywhere]">{typeLabel}</p>
               )}
             </div>
             {ev.title && <p className="text-xs text-zinc-500 mt-0.5 ml-5">{typeLabel}</p>}

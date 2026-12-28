@@ -171,9 +171,9 @@ function PersonLinks({ person, page, onPersonTree, onPersonPhotos, onPersonFaces
   const t = useT()
   return (
     <>
-      {page !== 'genealogy' && <Button icon="tree" onClick={() => onPersonTree(person.id)}>{t('shell.inTree')}</Button>}
-      {page !== 'images' && person.face_count > 0 && <Button icon="photo" onClick={() => onPersonPhotos(person.id)}>{t('shell.photosOf')}</Button>}
-      {page !== 'clusters' && person.clusters[0] && <Button icon="faces" onClick={() => onPersonFaces(person.clusters[0].id)}>{t('shell.facesOf')}</Button>}
+      {page !== 'genealogy' && <Button size="md" icon="tree" onClick={() => onPersonTree(person.id)}>{t('shell.inTree')}</Button>}
+      {page !== 'images' && person.face_count > 0 && <Button size="md" icon="photo" onClick={() => onPersonPhotos(person.id)}>{t('shell.photosOf')}</Button>}
+      {page !== 'clusters' && person.clusters[0] && <Button size="md" icon="faces" onClick={() => onPersonFaces(person.clusters[0].id)}>{t('shell.facesOf')}</Button>}
     </>
   )
 }

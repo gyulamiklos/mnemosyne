@@ -161,8 +161,8 @@ function useWrong(list: string | undefined) {
 function Links({ person, tree }: { person: PersonFull; tree: boolean }): ReactNode {
   const { id } = person, t = useT(), hub = useContext(HubClient), give = useGive(`person:${id}`)
   return <>
-    {!tree && <Button icon="tree" onClick={() => navigate(href('tree', id))}>{t('shell.inTree')}</Button>}
-    {give && <Button icon="edit" onClick={give}>{t('hub.give.open')}</Button>}
+    {!tree && <Button size="md" icon="tree" onClick={() => navigate(href('tree', id))}>{t('shell.inTree')}</Button>}
+    {give && <Button size="md" icon="edit" onClick={give}>{t('hub.give.open')}</Button>}
     <Access person={person} hub={hub} />
   </>
 }
