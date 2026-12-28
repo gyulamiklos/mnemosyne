@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from PIL import Image
+
 import sample_family as sample
 
 SCAN = """
@@ -116,6 +118,22 @@ class ScanPending(unittest.TestCase):
         self.assertEqual(self.run_code(FOLDER, "whole", str(empty)), "None")
         self.assertEqual(self.sql("SELECT manually_assigned, length(embedding) FROM faces WHERE image_id = ?", image),
                          [(1, 2048)])
+
+    def test_a_date_that_is_not_in_the_file_stays(self):
+        """A photo from the hub has no metadata; its date came beside it."""
+        image = self.waiting()
+        path = self.sql("SELECT path FROM images WHERE id = ?", image)[0][0]
+        Image.open(path).convert("RGB").save(path, "JPEG", exif=b"")
+        self.assertFalse(Image.open(path).getexif())
+        for near in (False, True):
+            with self.subTest(near_duplicate=near):
+                self.sql("UPDATE images SET scan_status = 'pending', exif_date = '1931-05-06 07:08:09.000000' WHERE id = ?", image)
+                if near:        # another photo that looks the same
+                    self.sql("UPDATE images SET scan_status = 'done', phash = (SELECT phash FROM images WHERE id = ?) "
+                             "WHERE id = (SELECT max(id) FROM images)", image)
+                self.assertEqual(self.scan()[1:3], [1, 0])
+                self.assertEqual(self.sql("SELECT scan_status = 'near_duplicate', exif_date FROM images WHERE id = ?", image),
+                                 [(near, "1931-05-06 07:08:09.000000")])
 
     def test_a_photo_nobody_scanned_waits_again(self):
         image = self.waiting()

@@ -190,6 +190,7 @@ def _register(db, root: Path, skip_duplicates: bool) -> None:
             existing.mtime = mtime
             existing.scan_status = "pending"
             existing.scanned_at = None
+            existing.exif_date = None       # of the file that was there before
             existing.error_msg = None
             existing.phash = None
             existing.duplicate_of = None
@@ -326,7 +327,7 @@ def _scan_waiting(db, det_size: int) -> None:
                 img_rec.scan_status = "near_duplicate"
                 img_rec.duplicate_of = near_dup_id
                 img_rec.scanned_at = datetime.utcnow()
-                img_rec.exif_date = _extract_exif_date(Path(img_rec.path))
+                img_rec.exif_date = _extract_exif_date(Path(img_rec.path)) or img_rec.exif_date
                 img_rec.meta_json = _extract_meta_json(Path(img_rec.path))
                 db.commit()
                 with _state.lock:
@@ -337,7 +338,8 @@ def _scan_waiting(db, det_size: int) -> None:
             faces = app.get(bgr)
 
             img_rec.scanned_at = datetime.utcnow()
-            img_rec.exif_date  = _extract_exif_date(Path(img_rec.path))
+            # A photo from the hub has its date in the database only: the file came without metadata.
+            img_rec.exif_date  = _extract_exif_date(Path(img_rec.path)) or img_rec.exif_date
             img_rec.meta_json  = _extract_meta_json(Path(img_rec.path))
             # One named on the hub stays a face, also if the model does not see it.
             if not faces and not db.query(DBFace.id).filter(DBFace.image_id == img_id, DBFace.embedding == b"").first():

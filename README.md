@@ -374,7 +374,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 - EXIF metadata extraction (date, camera, resolution)
 
 ### The date of a photo
-A photo has two dates. `images.exif_date` is what the file says and is read again by every scan; `images.given_date` is what somebody wrote, as text: `1950-03-04`, `1950-03`, `1950` or `1950s`. The one given by hand wins everywhere, the scanner never touches it, and removing it brings the date of the file back. `backend/photo_date.py` is the only place that knows this.
+A photo has two dates. `images.exif_date` is what the file says and is read again by every scan. A file without a date leaves the one that is there, because a photo from the hub arrives without metadata and its date is in the database only; a file whose content has changed starts anew. `images.given_date` is what somebody wrote, as text: `1950-03-04`, `1950-03`, `1950` or `1950s`. The one given by hand wins everywhere, the scanner never touches it, and removing it brings the date of the file back. `backend/photo_date.py` is the only place that knows this.
 
 - **As texts the two sort together**, so a query orders by `Image.date` (`COALESCE(given_date, exif_date)`) and a list by `photo_date.order`, without turning a year into a day. A year comes before the days in it and a decade after its first year.
 - **A decade means ten years** (`photo_date.years`): the assistant's year filter, the years of a face group and the period of a share profile each take a photo of the *1950s* for any of them. In a share profile that is the safe way round: it stays at home if one of the ten does.
