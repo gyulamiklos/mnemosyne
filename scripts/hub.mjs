@@ -39,11 +39,11 @@ const TRIES = {
     await h.sees({ text: 'Belépek' }); await h.see('empty')
     const start = await h.run(`document.documentElement.dataset.look + ' ' + document.documentElement.dataset.mode + ' ' + getComputedStyle(document.querySelector('h1')).fontFamily.includes('Hanken') + ' ' + [...document.fonts].some(f => f.status === 'loaded' && f.family.includes('Hanken'))`)
     if (start !== 'base light true true') fail(h.where, `starts as: ${start}`)
-    await h.tap({ text: 'Belépek' }); await h.sees({ text: 'Írd be a neved.' }); await h.sees({ text: 'Írd be a jelszavad.' })
-    await h.signIn(hub.admin, 'ez nem az a jelszó'); await h.sees({ text: 'A név vagy a jelszó nem jó' }); await h.see('wrong')
+    await h.tap({ text: 'Belépek' }); await h.sees({ text: 'Írd be a felhasználóneved.' }); await h.sees({ text: 'Írd be a jelszavad.' })
+    await h.signIn(hub.admin, 'ez nem az a jelszó'); await h.sees({ text: 'A felhasználónév vagy a jelszó nem jó' }); await h.see('wrong')
     await h.signIn(hub.admin, hub.password); await h.sees(HOME)
     await h.reload(); await h.sees(HOME)
-    if (!phone) { await h.tap({ text: 'Kilépés' }); await h.sees({ text: 'A neveddel és a jelszavaddal' }); await h.see('leave'); await h.tap({ text: 'Kilépek' }) }
+    if (!phone) { await h.tap({ text: 'Kilépés' }); await h.sees({ text: 'A felhasználóneveddel és a jelszavaddal' }); await h.see('leave'); await h.tap({ text: 'Kilépek' }) }
     else { await h.tap({ text: 'Továbbiak' }); await h.see('menu'); await h.tap({ text: 'Kilépés' }); await h.tap({ text: 'Kilépek' }) }
     await h.sees({ text: 'Belépek' })
     if (await h.run(`document.body.innerText.includes('Kiléptél')`)) fail(h.where, 'somebody who signed out themselves is told that they were signed out')

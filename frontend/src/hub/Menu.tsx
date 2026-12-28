@@ -64,8 +64,8 @@ function PagesShown() {
 
 const ROW = 'flex min-h-14 w-full items-center gap-3.5 rounded-lg px-3 text-left hover:bg-veil/8'
 function NameRow() {
-  const t = useT(), me = useMe()
-  return <button type="button" data-name className={ROW} onClick={() => openOver('name')}><Icon name="faces" className="size-5 text-soft" /><span className="min-w-0 flex-1"><span className="block">{t('hub.name.title')}</span><span className="block text-sm text-soft [overflow-wrap:anywhere]">{me.name}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></button>
+  const t = useT(), me = useMe(), { password } = useMay()
+  return <button type="button" data-name className={ROW} onClick={() => openOver('name')}><Icon name="faces" className="size-5 text-soft" /><span className="min-w-0 flex-1"><span className="block">{t(password ? 'hub.name.username' : 'hub.name.title')}</span><span className="block text-sm text-soft [overflow-wrap:anywhere]">{me.name}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></button>
 }
 
 /** What the others call one here. Whoever has a password signs in with it, so it takes the password. */
@@ -75,7 +75,7 @@ export function NameSheet({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<{ name?: string; password?: string; all?: string }>({})
   async function submit(e: FormEvent) {
     e.preventDefault()
-    const to = name.trim(), wrong = { name: to ? undefined : t('hub.signin.noName'), password: account && !password ? t('hub.signin.noPassword') : undefined }
+    const to = name.trim(), wrong = { name: to ? undefined : t(account ? 'hub.signin.noName' : 'hub.name.missing'), password: account && !password ? t('hub.signin.noPassword') : undefined }
     if (to === me.name) { onClose(); return }
     setError(wrong)
     if (wrong.name || wrong.password) { document.querySelector<HTMLElement>(`[name="${wrong.name ? 'called' : 'password'}"]`)?.focus(); return }
@@ -91,10 +91,10 @@ export function NameSheet({ onClose }: { onClose: () => void }) {
     }
   }
   return (
-    <Sheet title={t('hub.name.title')} onClose={onClose}>
+    <Sheet title={t(account ? 'hub.name.username' : 'hub.name.title')} onClose={onClose}>
       <form onSubmit={submit} noValidate className="space-y-5 px-5 pb-6">
         <p className="text-soft">{t('hub.name.about')}</p>
-        <Field label={t('hub.signin.name')} error={alert(error.name)}>{ids => <Input {...ids} data-autofocus name="called" autoComplete={account ? 'username' : 'name'} autoCapitalize="words" maxLength={200} value={name} onChange={e => setName(e.target.value)} />}</Field>
+        <Field label={t(account ? 'hub.signin.name' : 'hub.invite.name')} error={alert(error.name)}>{ids => <Input {...ids} data-autofocus name="called" autoComplete={account ? 'username' : 'name'} autoCapitalize={account ? 'none' : 'words'} spellCheck={false} maxLength={200} value={name} onChange={e => setName(e.target.value)} />}</Field>
         {account && <>
           <p className="flex gap-3 rounded-lg bg-raised p-3.5"><Icon name="info" className="mt-0.5 size-5 shrink-0 text-link" /><span className="min-w-0">{t('hub.name.account')}</span></p>
           <Field label={t('hub.name.password')} error={alert(error.password)}>{ids => <Input {...ids} type="password" name="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />}</Field>

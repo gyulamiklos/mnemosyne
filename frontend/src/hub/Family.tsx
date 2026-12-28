@@ -75,7 +75,7 @@ function Name({ token, code, onDead, onJoined }: { token: string; code: Scanned;
       <h1 className={DOOR_TITLE}>{code.title ?? t('hub.family.title')}</h1>
       <p className={TEXT}>{t(atOnce ? 'hub.family.atOnce' : 'hub.family.afterApproval')}</p>
       <div className="space-y-4">
-        <Field label={t('hub.family.name')} hint={t('hub.family.nameHint')} error={alert(error.name)}>{ids => <Input {...ids} name="username" autoComplete="username" autoCapitalize="words" maxLength={200} value={name} onChange={e => setName(e.target.value)} />}</Field>
+        <Field label={t('hub.family.name')} hint={t('hub.family.nameHint')} error={alert(error.name)}>{ids => <Input {...ids} name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={200} value={name} onChange={e => setName(e.target.value)} />}</Field>
         {chosen.fields(error)}
         {error.all && <p className="text-sm text-red-300">{alert(error.all)}</p>}
         <Button type="submit" variant="primary" size="md" busy={busy} className="w-full">{t(atOnce ? 'hub.family.go' : 'hub.family.ask')}</Button>

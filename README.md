@@ -350,6 +350,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | The four grandparent lines in the look Branches | [Genealogy](#genealogy) | `frontend/src/familyLines.ts`, `lineStrands.ts`, `lineMarks.tsx`, `scripts/lines.mjs` |
 | Colours, fonts, the three styles, dark and light | [Keeping this document up to date](#keeping-this-document-up-to-date) | `DESIGN.md` (*Colors*, *Album*, *Branches*), `index.css`, `looks.css`, `look.ts`, the head script in `index.html`, `scripts/contrast.py`, `scripts/shots.mjs`, `scripts/first_paint.mjs` |
 | The mock-up of the shared hub | `frontend/mockup/README.md` | `frontend/mockup.html`, `frontend/mockup/`, `scripts/mockup.mjs`, `scripts/mockup_shots.mjs`, `DESIGN.md`, `docs/specs/2026-12-24-looks.md`, `docs/kiprobalas.md` (the user's guide to trying it all, in Hungarian) |
+| The relatives' guide to the hub (Hungarian, with pictures) | `docs/utmutato/`: `elso-lepesek.html` and `telefonon.html` (the short guide, for a phone), `kezdes.html` and `gepen.html` (the same steps at a computer, for the whole guide), `belepes.html` and `elakadtam.html` (in both), `hogyan-mukodik.html` (hub and desktop app), `hogyan-tudom.html` (how do I), `haladoknak.html` (editors, administrators, the desktop app) | `scripts/relatives_guide.mjs` and `scripts/relatives_guide_app.mjs` (take the pictures of the hub and of the app), `scripts/guide_shots.mjs`, `scripts/relatives_guide_page.mjs` (HTML and PDF in `dist/utmutato/`), `docs/utmutato/stilus.css`, `docs/utmutato/kepek/` |
 | A user-visible string, a date, a language issue | [Keeping this document up to date](#keeping-this-document-up-to-date) | `i18n/translations.ts`, `SettingsContext.tsx` |
 | What a feature is *supposed* to do for the user | [What you can do](#what-you-can-do) | — |
 | Where a file lives at all | [Project structure](#project-structure) | — |
@@ -1705,6 +1706,10 @@ mnemosyne/
 │   ├── hub_attack.mjs       # Script in every text of the hub: opens every page as each role and fails when any of it runs
 │   ├── hub_hands.mjs        # The hub, and the hands and keys on its page, for the ones above
 │   ├── hub_guide.mjs        # Does the steps of docs/hub-local.md by clicking, at the home network's address: code, sending, bringing home
+│   ├── relatives_guide.mjs  # Pictures of the relatives' guide, on a hub with the invented family
+│   ├── relatives_guide_app.mjs # The same for the desktop app, started with a new MNEMOSYNE_TRY_DIR
+│   ├── relatives_guide_page.mjs # The guide as HTML files and PDFs, checked at four widths
+│   ├── guide_shots.mjs      # A picture and where its marked buttons stand, for the two above
 │   ├── hub-local.sh         # The hub on this computer: start, --wifi, --demo, copy, restore
 │   ├── hub_sample.py        # Starts a hub with the invented family and an account for each role; `--people 400` enlarges the family, `--photos 2000` the photos, `--hostile` puts script into every text
 │   ├── mockup.mjs           # Tries every action of the hub mock-up, with fingers and with a mouse
@@ -2706,6 +2711,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **A new question of the hub's page that needs a tree** → `enabled` with `useHasTree()` in `frontend/src/hub/data.ts`; `scripts/hub_empty.mjs` finds it if it is asked on an empty hub
 - **New reason why the app cannot reach or use its hub** → a `code` on the `HubError` in `hub_client.py`, `hubTab.wrong.<code>` in both dictionaries, `tests/test_hub_connect.py`
 - **A browser function on the hub's page that needs a secure context** → a way without it, and a step in `scripts/hub_guide.mjs`: at home there is no HTTPS
+- **A label, button or step that the relatives' guide shows** → its text in `docs/utmutato/` (a step on the hub is in `telefonon.html` for a phone and in `gepen.html` for a computer; `hogyan-tudom.html` answers questions, `haladoknak.html` is for editors, administrators and the desktop app), then the pictures: `npm run build:hub` and `node scripts/relatives_guide.mjs` for the hub, `scripts/relatives_guide_app.mjs` for the app, and `node scripts/relatives_guide_page.mjs` at the end
 - **A step or a text of `scripts/hub-local.sh`** → `docs/hub-local.md`, which quotes it, and `tests/test_hub_local.py`
 - **Something the hub writes outside its data folder** (a log, a temporary file) → below `/var/lib/mnemosyne-hub`, or it lies unencrypted on the server's disk
 - **A new Python package for the hub** → `requirements-hub.txt`, then `deploy/renew-packages.sh`, which writes `requirements-hub.lock`
