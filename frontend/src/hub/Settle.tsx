@@ -9,7 +9,7 @@ import { useWords } from './change'
 import { newAnswers, useAppKey, useDoing, useHasTree, useKept, useMe, useNewUpload, useOwnT, useUpload } from './data'
 import { isDate, readDate } from './dates'
 import { useDay } from './Members'
-import { PersonRow, Portrait, shortName, useAgo, useNameOf } from './people'
+import { PersonRow, Portrait, useAgo, useNameOf } from './people'
 import { counted, LoadingRows, secondsOf, useWrong, Words } from './Review'
 import { href, navigate, openOver, stays } from './route'
 import { PersonPicker } from './Search'
@@ -169,7 +169,7 @@ function useFacts() {
   const t = useT(), nameOf = useNameOf(), { fieldName, value } = useWords()
   return (p: SentCard) => [
     ...FACTS.map(f => ({ key: f, label: fieldName(f), said: value(f, p.facts[f]) })),
-    ...(Object.keys(KIN) as (keyof typeof KIN)[]).map(k => ({ key: k, label: t(`hub.relation.${KIN[k]}`), said: p.family[k].map(o => o.is_placeholder ? '?' : k === 'children' ? shortName(o) : nameOf(o)).join(', ') || null })),
+    ...(Object.keys(KIN) as (keyof typeof KIN)[]).map(k => ({ key: k, label: t(`hub.relation.${KIN[k]}`), said: p.family[k].map(o => nameOf(o)).join(', ') || null })),
   ]
 }
 const Face = ({ person, className }: { person: SentCard; className: string }) => <Portrait project={person.portrait?.project ?? ''} face={person.portrait?.number ?? null} name={person} className={className} />

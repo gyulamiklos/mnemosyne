@@ -10,6 +10,7 @@ export function useNameOf() {
   const { nameOrder } = useSettings(), t = useT()
   return (p: NameParts) => displayPersonName(p, nameOrder, t('hub.unnamed'))
 }
+/** Only to greet somebody by. Everybody else is written with the whole name: a nickname alone does not say who it is. */
 export const shortName = (p: NameParts) => p.nickname?.trim() || p.first_name?.trim() || p.name || '?'
 /** The first part of a place is the settlement; the rest is the same for most of the family. */
 export const shortPlace = (place: string | null) => place?.split(',')[0] ?? null
@@ -61,7 +62,7 @@ function useRelatives() {
   return ({ family: f }: PersonLine): string[] => {
     const names = (some: NameParts[]) => joinCapped(some.map(nameOf), 2)
     const lines = [f.spouses.length && `♥ ${names(f.spouses)}`, f.parents.length && `↑ ${names(f.parents)}`,
-      f.children.length && `↓ ${joinCapped(f.children.map(c => c.is_placeholder ? '?' : shortName(c)), 3)}`].filter(l => !!l) as string[]
+      f.children.length && `↓ ${joinCapped(f.children.map(nameOf), 3)}`].filter(l => !!l) as string[]
     return lines.length ? lines : f.siblings.length ? [`~ ${names(f.siblings)}`] : []
   }
 }

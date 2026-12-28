@@ -5,7 +5,7 @@ import { Button, Icon, IconButton } from '../ui'
 import { ApiError, faceUrl, photoUrl } from './api'
 import { useMay, usePhoto, usePhotosOf, useSentFaces } from './data'
 import { FrameContext, useFrame } from './frame'
-import { Portrait, shortName, shortPlace, useDate, yearsOf } from './people'
+import { Portrait, shortPlace, useDate, useNameOf, yearsOf } from './people'
 import { PhotoStage } from './PhotoStage'
 import { href, navigate, openOver, useOverlay, useRoute } from './route'
 import { Problem } from './states'
@@ -26,7 +26,7 @@ export function PhotoViewer({ id, onClose }: { id: number; onClose: () => void }
     return () => watch.disconnect()
   }, [!photo])
   // Without face recognition on the hub, a photo that has come here has no faces until somebody marks them.
-  const may = useMay(), mayMark = may.edit, [mark, setMark] = useState<Mark | null>(null), marking = mark?.photo === id ? mark : null, known = about?.faces.length
+  const nameOf = useNameOf(), may = useMay(), mayMark = may.edit, [mark, setMark] = useState<Mark | null>(null), marking = mark?.photo === id ? mark : null, known = about?.faces.length
   useEffect(() => { setMark(null) }, [id, known])
   const close = <IconButton data-autofocus autoFocus icon="close" size="md" label={t('hub.close')} onClick={onClose} />
   if (!photo || !photos || !tree) return (
@@ -39,9 +39,9 @@ export function PhotoViewer({ id, onClose }: { id: number; onClose: () => void }
   const size = Math.max(frame.width, frame.height) * Math.min(devicePixelRatio, 3) * 1.2 > 1280 ? 2560 : 1280
   const turn = (to: number) => openOver('photo', photos[to].id), faces = about?.faces ?? [], events = about?.events ?? []
   const open = (f: PhotoFace) => { if (f.person) navigate(href('person', f.person.id)); else if (may.send && !sent.includes(f.id)) who.open(f.id) }
-  const said = (f: PhotoFace) => f.person ? shortName(f.person) : t(sent.includes(f.id) ? 'hub.photo.sent' : may.send ? 'hub.who.title' : 'images.unnamed')
+  const said = (f: PhotoFace) => f.person ? nameOf(f.person) : t(sent.includes(f.id) ? 'hub.photo.sent' : may.send ? 'hub.who.title' : 'images.unnamed')
   const room = { width: frame.width, height: frame.height - (chrome ? bar : 0) }
-  const label = faces.some(f => f.person) ? t('hub.photoOf', { names: faces.flatMap(f => f.person ? [shortName(f.person)] : []).join(', ') }) : t('hub.photo')
+  const label = faces.some(f => f.person) ? t('hub.photoOf', { names: faces.flatMap(f => f.person ? [nameOf(f.person)] : []).join(', ') }) : t('hub.photo')
 
   return (
     <div role="dialog" aria-modal="true" aria-label={t('hub.viewer')} className="on-photo absolute inset-0 text-ink">
@@ -60,7 +60,7 @@ export function PhotoViewer({ id, onClose }: { id: number; onClose: () => void }
         </FrameContext>
       </div>
       <div ref={foot} data-no-pan className={`absolute inset-x-0 bottom-0 bg-black pb-(--safe-bottom) ${chrome ? '' : 'invisible'}`}>
-        <div className="h-[7.75rem]">
+        <div className="h-[8.75rem]">
           {marking ? (
             <div className="flex h-full flex-col justify-center gap-2 px-4">
               <p role="status">{t(marking.at ? 'hub.mark.fit' : 'hub.mark.tap')}</p>
@@ -73,9 +73,9 @@ export function PhotoViewer({ id, onClose }: { id: number; onClose: () => void }
           ) : names && faces.length > 0 ? (
             <div className="strip flex h-full touch-pan-x items-center gap-1 overflow-x-auto px-3">
               {faces.map((f, i) => (
-                <button key={f.id} type="button" onClick={() => open(f)} className="flex w-20 shrink-0 flex-col items-center gap-0.5 self-start pt-2 text-sm leading-tight">
+                <button key={f.id} type="button" onClick={() => open(f)} className="flex w-24 shrink-0 flex-col items-center gap-0.5 self-start pt-2 text-sm leading-tight">
                   <Portrait plain project={tree} face={f.id} name={f.person ?? { is_placeholder: true }} className="size-11 rounded-md" src={face => faceUrl(tree, face)} />
-                  <span className="line-clamp-1 max-w-full"><span className="text-soft tabular-nums">{i + 1} </span>{said(f)}</span>
+                  <span className="line-clamp-3 max-w-full [overflow-wrap:anywhere]"><span className="text-soft tabular-nums">{i + 1} </span>{said(f)}</span>
                   {f.person && <span className="text-sm text-soft tabular-nums">{yearsOf(f.person)}</span>}
                 </button>
               ))}
