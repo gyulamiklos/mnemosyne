@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { QueryCache, QueryClient, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from './api'
+import { useT } from '../SettingsContext'
 import { group, kinship, type TreePeople } from './tree/kin'
 import { SIGHTS, type Choice, type Contribution, type DatedPhoto, type Me, type PersonField, type Role, type SentVerdict, type Sight, type TreeMember, type Upload, type Waiting, type WholeTree, type HidingPage } from './types'
 
@@ -86,6 +87,18 @@ export function useRename() {
     client.setQueryData<Me | null>(SESSION, me => me && { ...me, name })
     await newAnswers(client)
   }
+}
+/** What is said another way to an editor whose work goes live without a review: `key.own` instead of `key`. */
+const SAID_TO_PUBLISHERS = new Set([
+  'hub.draft.submit', 'hub.draft.again', 'hub.draft.submitHint', 'hub.draft.noneHint',
+  'hub.draft.returnedHint', 'hub.draft.conflicts', 'hub.draft.conflictsOne', 'hub.draft.earlier',
+  'hub.start.draftHint', 'hub.start.returnedHint', 'hub.settle.first', 'hub.edit.draft',
+  'hub.send.aboutEditor', 'hub.send.afterEditor', 'hub.state.accepted', 'hub.review.accepted',
+  'hub.review.after', 'hub.review.takeTheirs',
+])
+export function useOwnT(): ReturnType<typeof useT> {
+  const t = useT(), { publishes } = useMe()
+  return (key, ...rest) => t(publishes && SAID_TO_PUBLISHERS.has(key) ? `${key}.own` : key, ...rest)
 }
 /** Which pages are in the menus, for everybody. The others notice within a minute. */
 export function useHidePages() {
@@ -220,6 +233,8 @@ export const useDecided = () => useInfiniteQuery({
 })
 /** Photos that wait and look like another one, found a few at a time. */
 export const useAlike = (enabled: boolean) => useQuery({ queryKey: ['review', 'alike'], queryFn: api.alike, enabled, refetchOnMount: 'always', refetchInterval: q => q.state.data?.left ? 300 : false })
+/** Where somebody else has written too, for an editor who says themselves what stays. */
+export const useUndecided = (enabled: boolean) => useQuery({ queryKey: ['draft', 'undecided'], queryFn: api.undecided, enabled, refetchOnMount: 'always' })
 /** `again`: also when it is there already. What is asked over the page is about what the page shows. */
 export const useProposal = (id: string | null, again = true) => useQuery({ queryKey: ['review', 'one', id], queryFn: () => api.proposal(id!), enabled: !!id, refetchOnMount: again ? 'always' : true })
 export const useHistory = () => useInfiniteQuery({
@@ -227,7 +242,8 @@ export const useHistory = () => useInfiniteQuery({
   queryFn: ({ pageParam }) => api.history(pageParam, PAGE),
   getNextPageParam: (last, all) => last.items.length === PAGE ? all.length * PAGE : undefined,
 })
-export const useEntry = (id: string, open: boolean) => useQuery({ queryKey: ['history', id], queryFn: () => api.historyEntry(id), enabled: open, staleTime: Infinity })
+/** `at` is that of its last change: the one of today can go on. */
+export const useEntry = (id: string, at: string, open: boolean) => useQuery({ queryKey: ['history', id, at], queryFn: () => api.historyEntry(id), enabled: open, staleTime: Infinity })
 /** The own draft as the administrator will read it, and what became of the earlier ones. */
 export const useTold = (enabled: boolean) => useQuery({ queryKey: ['draft', 'told'], queryFn: api.draftTold, enabled, refetchOnMount: 'always' })
 export const useOwnDecided = () => useQuery({ queryKey: ['draft', 'decided'], queryFn: api.draftDecided, refetchOnMount: 'always' })

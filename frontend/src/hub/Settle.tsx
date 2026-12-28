@@ -6,7 +6,7 @@ import { Button, Field, Icon, Input, Segmented } from '../ui'
 import { api, ApiError } from './api'
 import { Column, Foot, Head } from './bits'
 import { useWords } from './change'
-import { newAnswers, useAppKey, useDoing, useHasTree, useKept, useNewUpload, useUpload } from './data'
+import { newAnswers, useAppKey, useDoing, useHasTree, useKept, useMe, useNewUpload, useOwnT, useUpload } from './data'
 import { isDate, readDate } from './dates'
 import { useDay } from './Members'
 import { PersonRow, Portrait, shortName, useAgo, useNameOf } from './people'
@@ -33,7 +33,7 @@ export function Settle() {
 }
 
 function Questions({ upload }: { upload: Upload }) {
-  const t = useT(), client = useQueryClient(), show = useNewUpload(), wrongWords = useWrong(), { busy, run } = useDoing()
+  const t = useOwnT(), client = useQueryClient(), show = useNewUpload(), wrongWords = useWrong(), { busy, run } = useDoing()
   const [sending, setSending] = useState<string | null>(null), [wrong, setWrong] = useState<{ id: string; text: string } | null>(null), list = useRef<HTMLDivElement>(null)
   const { questions, open, taken } = upload
   async function answer(q: UploadQuestion, given: Given | null) {
@@ -247,15 +247,19 @@ function RightDate({ label, now, wait, answer }: { label: string; now: ReactNode
 
 /** `send` brings it into the draft, or on to the review; `drop` throws it away. */
 export function SettlingSheet({ what, onClose }: { what: string; onClose: () => void }) {
-  const t = useT(), upload = useUpload().data, { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useKept(['settle'], ''), [wrong, setWrong] = useState<string | null>(null), [pressed, setPressed] = useState('')
+  const t = useOwnT(), { publishes } = useMe(), upload = useUpload().data, { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useKept(['settle'], ''), [wrong, setWrong] = useState<string | null>(null), [pressed, setPressed] = useState('')
   const [opened] = useState(upload), shown = opened ?? upload
   if (!shown || (!busy && !upload)) return <Sheet title={t('hub.nav.sync')} onClose={onClose}><p className="px-5 pb-8">{t(upload === undefined ? 'hub.loading' : 'hub.appKey.none')}</p></Sheet>
   const { at_once, taken, draft_changes } = shown
-  async function go(which: string, does: () => Promise<unknown>, done: string, to: Parameters<typeof href>[0] | null) {
+  /** `other` is what an answer of the hub makes of it, if that is not what the button said. */
+  async function go<T>(which: string, does: () => Promise<T>, done: string, to: Parameters<typeof href>[0] | null, other?: (answer: T) => typeof to) {
     setPressed(which); setWrong(null)
-    const here = stays(), error = await run(does)
+    let answer: T | undefined
+    const here = stays(), error = await run(async () => { answer = await does() })
     if (error) { setWrong(error.status === 409 && error.about.open ? t('hub.settle.stillOpen') : wrongWords(error)); return }
     setText('')
+    const instead = other?.(answer as T)
+    if (instead) { done = instead === 'home' ? 'hub.settle.inTree' : 'hub.draft.decide'; to = instead }
     if (!to) onClose(); else if (here()) navigate(href(to), { replace: true })
     say(t(done))
   }
@@ -268,12 +272,12 @@ export function SettlingSheet({ what, onClose }: { what: string; onClose: () => 
   return (
     <Sheet title={t(at_once ? 'hub.settle.atOnceGo' : 'hub.draft.submit')} onClose={onClose} footer={at_once
       ? <><Button size="md" onClick={onClose}>{t('hub.cancel')}</Button><Button size="md" variant="primary" data-autofocus busy={busy} onClick={() => go('live', () => api.takeUpload(false), 'hub.settle.inTree', 'home')}>{t('hub.settle.atOnceGo')}</Button></>
-      : <><Button size="md" className="flex-1 wide:flex-none" busy={busy && pressed === 'draft'} disabled={busy} onClick={() => go('draft', () => api.takeUpload(false), 'hub.settle.inDraft', 'draft')}>{t('hub.settle.toDraft')}</Button><Button size="md" variant="primary" className="flex-1 wide:flex-none" busy={busy && pressed === 'submit'} disabled={busy} onClick={() => go('submit', () => api.takeUpload(true, text.trim()), 'hub.draft.sent', 'draft')}>{t('hub.draft.submit')}</Button></>}>
+      : <><Button size="md" className="flex-1 wide:flex-none" busy={busy && pressed === 'draft'} disabled={busy} onClick={() => go('draft', () => api.takeUpload(false), 'hub.settle.inDraft', 'draft')}>{t('hub.settle.toDraft')}</Button><Button size="md" variant="primary" className="flex-1 wide:flex-none" busy={busy && pressed === 'submit'} disabled={busy} onClick={() => go('submit', () => api.takeUpload(true, publishes ? '' : text.trim()), 'hub.draft.sent', 'draft', a => a.published ? 'home' : a.submitted ? null : 'draft')}>{t('hub.draft.submit')}</Button></>}>
       <div className="space-y-4 px-5 pb-6">
         {alert}
         <p>{counted(t, 'hub.settle.brings', taken)} {!at_once && draft_changes > 0 && counted(t, 'hub.settle.withDraft', draft_changes)}</p>
         <p>{t(at_once ? 'hub.settle.atOnce' : 'hub.draft.submitHint')}</p>
-        {!at_once && <Words autoFocus optional label={t('hub.draft.message')} value={text} onChange={setText} />}
+        {!at_once && !publishes && <Words autoFocus optional label={t('hub.draft.message')} value={text} onChange={setText} />}
       </div>
     </Sheet>
   )

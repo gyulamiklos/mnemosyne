@@ -173,6 +173,7 @@ def next_time(day: str | None, today: date) -> tuple[int, int] | None:
 
 
 def days(db: Session, today: date) -> list[dict]:
+    """Birthdays, anniversaries of events, and events that are still to come."""
     found = []
     alive = select(Person).where(~Person.is_placeholder, Person.birth_date.is_not(None), Person.death_date.is_(None),
                                  Person.death_year.is_(None), Person.burial_date.is_(None), Person.burial_year.is_(None))
@@ -180,11 +181,11 @@ def days(db: Session, today: date) -> list[dict]:
                                      ("anniversary", lambda e: e.date, 10**4, db.scalars(select(Event).where(Event.title.is_not(None))))):
         for row in rows:
             when = next_time(day_of(row), today)
-            if when and 0 < when[0] <= most and when[1] <= DAYS_AHEAD:
-                found.append((when[1], kind, row.id, when[0], row))
+            if when and when[1] <= DAYS_AHEAD and (0 < when[0] <= most or when[0] == 0 and kind == "anniversary"):
+                found.append((when[1], kind if when[0] else "event", row.id, when[0], row))
     found = sorted(found, key=lambda f: f[:3])[:MOST_DAYS]
     people = {p["id"]: p for p in told_people(db, [f[4] for f in found if f[1] == "birthday"])}
-    pictures = photos_of_events(db, [f[2] for f in found if f[1] == "anniversary"])
+    pictures = photos_of_events(db, [f[2] for f in found if f[1] != "birthday"])
     out = []
     for in_days, kind, number, years, row in found:
         what = {"person": people[number]} if kind == "birthday" else {
@@ -208,11 +209,11 @@ def still_true(entries: Iterable[sqlite3.Row]) -> list[sqlite3.Row]:
 
 
 def news(conn: sqlite3.Connection, db: Session, number_of: Callable[[type, str], int | None], seen: str) -> list[dict]:
-    """The latest proposals that went live. `db` is live, `number_of` says a record's number in
+    """The latest proposals that went live, not what an administrator writes straight into the tree. `db` is live, `number_of` says a record's number in
     the tree the caller sees. What is not in live any more is not news. Whoever does not see
     everything (`seen`) is not told either that somebody has a new story or was changed: it can
     be in what they do not see."""
-    current = still_true(conn.execute("SELECT id, what, back_to FROM history ORDER BY number"))
+    current = [e for e in still_true(conn.execute("SELECT id, what, back_to, direct FROM history ORDER BY number")) if not e["direct"]]
     out: list[dict] = []
     for entry in current[:NEWS_ENTRIES]:
         row = conn.execute("SELECT * FROM history WHERE id = ?", (entry["id"],)).fetchone()

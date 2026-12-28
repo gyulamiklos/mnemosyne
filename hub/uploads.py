@@ -214,7 +214,7 @@ def take(tree: drafts.Access, submit: bool, message: str | None) -> dict:
         with transaction(tree.conn):
             tree.conn.execute("UPDATE drafts SET tree_id = ? WHERE id = ?", (tree_id, draft["id"]))
             _settled(tree, now, draft["id"])
-            if submit or not tree.edits_draft:
+            if submit and not tree.publishes or not tree.edits_draft:
                 drafts.submit(tree.conn, tree.own(), message)
     except BaseException:
         live.remove_trees(tree.data_dir, tree_id)
@@ -226,7 +226,13 @@ def take(tree: drafts.Access, submit: bool, message: str | None) -> dict:
         proposal = tree.own()
         items = drafts.versions(tree.data_dir, proposal, tree.live_id).against_live()
         review.decide(tree, proposal["id"], review.version(proposal, items), {}, "accept", None)
-    return {"taken": len(changes), "submitted": submit and tree.edits_draft}
+    elif submit and tree.publishes:
+        try:
+            published = review.publish(tree, message, {})
+        except drafts.NotSettled:       # they are asked on the page of the draft
+            return {"taken": len(changes), "submitted": False, "published": False}
+        return {"taken": len(changes), "submitted": not published, "published": published}
+    return {"taken": len(changes), "submitted": submit and tree.edits_draft, "published": False}
 
 
 def _settled(tree: drafts.Access, now: Look, draft_id: str) -> None:

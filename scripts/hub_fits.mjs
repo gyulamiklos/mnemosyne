@@ -289,6 +289,7 @@ async function proposed(sample, admin) {
   const { path } = await api(admin, '/admin/invitations', 'POST', { name: 'Klára', role: 'editor', person_id: null })
   const h = await family.visit(sample.address, '/', WIDTHS[0], 'proposing'); h.expect('/api/session'); await h.sees('input[name=username]')
   await api(h, '/invitations/accept', 'POST', { token: path.split('#')[1], name: 'Klára', password: 'egy hosszú jelszó' })
+  await api(admin, `/admin/members/${(await api(admin, '/admin/members')).accounts.find(a => a.name === 'Klára').id}/publishes`, 'PUT', { publishes: false })      // it is their proposal that is looked at
   const people = await api(h, '/persons'), gabor = people.find(p => p.first_name === 'Gábor').id
   const { id } = await api(h, '/persons', 'POST', { first_name: 'Hanna', last_name: 'Példaházy', birth_date: '2021-03-04' }, true)
   await api(h, '/relations', 'POST', { type: 'parent', person_a_id: gabor, person_b_id: id }, true)

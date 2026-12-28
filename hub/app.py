@@ -465,7 +465,8 @@ def tree_access(request: Request, caller: Reader, conn: Db) -> drafts.Access:
     # Ids start from 1 in every tree, so an address may name the one it means.
     return drafts.Access(request.app.state.settings.data_dir, request.app.state.trees, conn, row["tree_id"],
                          account and account.id, bool(account and account.role == roles.EDITOR),
-                         request.query_params.get("project"), bool(account and account.role == roles.ADMIN), sight=caller.sight)
+                         request.query_params.get("project"), bool(account and account.role == roles.ADMIN), sight=caller.sight,
+                         publishes=bool(account and account.role == roles.EDITOR and account.publishes))
 
 
 TreeAccess = Annotated[drafts.Access, Depends(tree_access)]
@@ -659,6 +660,10 @@ class Submitted(Strict):
     message: Annotated[str, StringConstraints(strip_whitespace=True, max_length=5000)] | None = None
 
 
+class SubmittedDraft(Submitted, Settled):
+    """`choices` only from an editor whose work is not reviewed: what stays where live has changed too."""
+
+
 @contextmanager
 def own_draft(tree: drafts.Access) -> Iterator[sqlite3.Row]:
     """Nobody writes to any tree meanwhile. The connections to trees it no longer has are closed."""
@@ -711,6 +716,15 @@ def tell_changes(tree: TreeAccess):
         return review.own(tree, draft)
 
 
+@root.get("/api/draft/undecided")
+def tell_conflicts(tree: TreeAccess):
+    """What an editor whose work is not reviewed says before it goes live, with both values and whose the other is.
+    Nothing without a draft: the page asks once more when the last one has just gone live."""
+    with tree.alone():
+        draft = tree.own()
+        return review.conflicts(tree, draft) if draft else {"items": [], "people": {}, "groups": []}
+
+
 @root.delete("/api/draft/changes/{change_id}")
 def undo_change(change_id: str, tree: TreeAccess):
     """Undoes with it what cannot be without it: the list says so before (`undone_with`)."""
@@ -726,10 +740,14 @@ def list_conflicts(tree: TreeAccess):
         return drafts.described([i for i in versions.against_live() if i.conflict], versions, in_live=True)
 
 
+def own_choices(choices: dict[str, str | OtherValue]) -> dict:
+    return {i: how if isinstance(how, str) else {"value": how.value} for i, how in choices.items()}
+
+
 @root.post("/api/draft/update")
 def update_draft(body: Settled, tree: TreeAccess):
     """Brings the draft up to date with live. 409 with the list while something is undecided."""
-    decided = {i: how if isinstance(how, str) else {"value": how.value} for i, how in body.choices.items()}
+    decided = own_choices(body.choices)
     with own_draft(tree) as draft:
         try:
             drafts.bring_up_to_date(tree.conn, tree.data_dir, draft, tree.live_id, decided)
@@ -739,13 +757,25 @@ def update_draft(body: Settled, tree: TreeAccess):
 
 
 @root.post("/api/draft/submit")
-def submit_draft(body: Submitted, tree: TreeAccess):
+def submit_draft(body: SubmittedDraft, tree: TreeAccess):
+    """On to the review, or straight into live if the editor's work is not reviewed (`review.publish`):
+    then there is no draft any more. 409 with the list while something has to be decided first."""
+    decided = own_choices(body.choices)
     with own_draft(tree) as draft:
         if uploads.waiting(tree.conn, tree.account_id):
             raise HTTPException(409, uploads.SETTLE_FIRST)
         if not drafts.versions(tree.data_dir, draft, tree.live_id).own():
             raise HTTPException(409, "Nothing has changed yet")
-        drafts.submit(tree.conn, draft, body.message or None)
+        if tree.publishes:
+            if draft["state"] not in drafts.EDITABLE:
+                raise HTTPException(409, drafts.FROZEN)
+            try:
+                review.publish(tree, body.message or None, decided)
+            except ValueError:
+                raise HTTPException(422, "This change cannot have that value")
+            tree.live_id = live.current(tree.conn)["tree_id"]
+        else:
+            drafts.submit(tree.conn, draft, body.message or None)
         return draft_state(tree)
 
 
@@ -1050,14 +1080,16 @@ async def show_contribution_file(contribution_id: str, tree: TreeAccess, max_siz
 
 def history_dict(row: sqlite3.Row) -> dict:
     return {"id": row["id"], "at": iso(row["at"]), "what": row["what"], "done_by": row["done_by"],
-            "proposed_by": json.loads(row["proposed_by"]), "count": row["count"], "can_go_back": bool(row["kept"]),
+            "proposed_by": json.loads(row["proposed_by"]), "count": row["count"], "can_go_back": bool(row["kept"]), "direct": bool(row["direct"]),
             "back_to": row["back_to"] and {"id": row["back_to"], "at": iso(row["back_to_at"])}}
 
 
 @root.get("/api/history")
 def list_history(tree: TreeAccess, offset: Offset = 0, limit: Limit = 60):
     """`live` has to be sent back with a wish to go back, so that nobody undoes what they have not seen."""
-    return {"live": tree.live_id, "items": [history_dict(r) for r in history.entries(tree.conn, offset, limit)]}
+    with tree.alone():
+        review.tell_direct(tree)
+        return {"live": tree.live_id, "items": [history_dict(r) for r in history.entries(tree.conn, offset, limit)]}
 
 
 @root.get("/api/history/{entry_id}")
@@ -1078,7 +1110,8 @@ def go_back(entry_id: str, body: SeenLive, tree: TreeAccess):
         if body.live != tree.live_id:
             raise HTTPException(409, history.CHANGED_SINCE)
         history.back(tree.conn, tree.data_dir, tree.live_id, entry_id, tree.account_id)
-        history.tidy(tree.conn, tree.data_dir, tree.trees)
+        tree.live_id = live.current(tree.conn)["tree_id"]
+        review.tidy(tree)
         return {"live": live.current(tree.conn)["tree_id"]}
 
 
@@ -1147,6 +1180,11 @@ def who(request: Request, conn: sqlite3.Connection, name: str, role: str, person
     return said if live.current(conn) else said | {"tree": False}
 
 
+def publishes(account: accounts.Account | None) -> dict:
+    """Of an editor whose work goes live without a review, so that their page says so."""
+    return {"publishes": True} if account and account.role == roles.EDITOR and account.publishes else {}
+
+
 def start_member_session(request: Request, conn: sqlite3.Connection, member_id: str, status: int = 200) -> Response | None:
     """Of somebody who came with a family code. None if they were sent away meanwhile. An account that was
     open in this browser is closed, or it would go on speaking for them."""
@@ -1166,7 +1204,7 @@ def start_session(request: Request, conn: sqlite3.Connection, account: accounts.
     session = accounts.open_session(conn, account, request.cookies.get(cookie_name(request, "account")))
     if session is None:
         return None
-    response = JSONResponse(who(request, conn, account.name, account.role, account.person))
+    response = JSONResponse(who(request, conn, account.name, account.role, account.person) | publishes(account))
     set_cookie(request, response, "account", session, accounts.SESSION_SECONDS)
     remember_browser(request, response, conn, account)
     return response
@@ -1212,7 +1250,7 @@ def sign_in(body: Credentials, request: Request, conn: Db):
 def session_info(caller: Reader, request: Request, conn: Db):
     """With `sight` and `claims_id` for somebody who came with a family code or sees less than everything,
     and `password` for whoever of them has one: "set", or "choose" when they need a new one first."""
-    said = who(request, conn, *identity(caller, conn))
+    said = who(request, conn, *identity(caller, conn)) | publishes(caller.account)
     return said if caller.account else said | limits(request, conn, own_grant(caller, conn))
 
 
@@ -1392,7 +1430,7 @@ def scanned(token: str, request: Request, conn: sqlite3.Connection) -> tuple[sql
     limit.succeeded(address)
     account = accounts.session_account(conn, request.cookies.get(cookie_name(request, "account")))
     if account:
-        return row, who(request, conn, account.name, account.role, account.person)
+        return row, who(request, conn, account.name, account.role, account.person) | publishes(account)
     try:
         grant = family.known(conn, row["branch_id"], request.cookies.get(cookie_name(request, "member")))
         if grant:
@@ -1465,6 +1503,10 @@ class NewRole(BaseModel):
     role: Literal["administrator", "editor"]
 
 
+class Publishes(Strict):
+    publishes: bool
+
+
 class NewPerson(BaseModel):
     person_id: int | None
 
@@ -1499,7 +1541,7 @@ def list_everybody(request: Request, conn: Db):
         with request.app.state.trees.session(project) as db:
             people = home.people_of(db, {r["person"] for r in (*signed_up, *links)} | {r["claims"] for r in links})
     return {"tree": tree and tree["tree_id"], "people": people, "links_without_maker": sum(r["code_id"] is None and r["made_by"] is None for r in links),
-            "accounts": [{**entry(r, r["role"]), "handed_out": accounts.handed_out(conn, r["id"]), "let_in": accounts.let_in(conn, r["id"])}
+            "accounts": [{**entry(r, r["role"]), **({"publishes": bool(r["publishes"])} if r["role"] == roles.EDITOR else {}), "handed_out": accounts.handed_out(conn, r["id"]), "let_in": accounts.let_in(conn, r["id"])}
                          for r in signed_up],
             "viewers": [link_entry(r, roles.VIEWER) for r in links if r["approved_at"] is not None],
             "newcomers": [link_entry(r, roles.NEWCOMER) for r in links if r["approved_at"] is None],
@@ -1554,6 +1596,13 @@ def change_role(member_id: str, body: NewRole, conn: Db):
     if is_viewer(conn, member_id):
         raise HTTPException(409, "A viewer stays one. Remove them and invite them as an editor")
     if not accounts.set_role(conn, member_id, body.role):
+        raise not_found()
+
+
+@root.put("/api/admin/members/{member_id}/publishes", status_code=204)
+def change_publishes(member_id: str, body: Publishes, conn: Db):
+    """Whether an editor's work goes live without a review. What waits already goes on waiting."""
+    if not accounts.set_publishes(conn, member_id, body.publishes):
         raise not_found()
 
 

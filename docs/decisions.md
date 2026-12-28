@@ -2,6 +2,23 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-28 · Editors publish without a review, and administrators' own work is in the history (the user's wish; what is under *Mine* awaiting the user's approval)
+- **Decision:** a new editor publishes their draft by themselves, and everybody sees it at once. An administrator can switch it off for one editor on *Members*. Where somebody else has changed the same thing meanwhile, the editor chooses which one stays. What an administrator writes straight into the tree is in the history, one line for a person and a day.
+- **Why:** the user does not want relatives to need their approval. The way back from the history is the protection instead.
+- **Mine:** editors from before go on being reviewed until somebody switches it. What waits when it is switched goes on waiting. An administrator who is made an editor is reviewed. What viewers and guests send still waits.
+- **The price:** what an administrator deletes is gone from the tree at once, but stays in the kept earlier states for up to 20 entries. Before, it was gone for good at once if no earlier state had it.
+- **To undo:** `publishes` in `_insert` (`hub/accounts.py`) makes new editors reviewed again; `begin_direct` in `hub/history.py` is the administrators' part.
+
+## 2026-12-28 · Events still to come stand on the hub's first page (the wish: the user's; how: awaiting the user's approval)
+- **Decision:** *Coming up* also shows events whose date is in the next 45 days, not only birthdays and anniversaries.
+- **Mine:** there is no message outside the hub: it knows no e-mail address of anybody.
+- **To undo:** the kind `event` in `days` in `hub/home.py`.
+
+## 2026-12-28 · An event none of whose photos goes stays out of a share profile (the rule: the user's wish; the rest awaiting the user's approval)
+- **Decision:** if an event has photos and none of them goes, the event stays too, with the reason *None of its photos go*. One chosen by hand goes all the same.
+- **Mine:** it holds for profiles made earlier too. A photo that still waits for an answer does not count as going; the event comes back with the answer. An event that never had a photo goes with its people, and a profile that sends no photos keeps its events.
+- **To undo:** the block *events whose photos all stay* in `backend/share_decide.py`.
+
 ## 2026-12-27 · An administrator chooses which pages the hub has in its menu (the feature: the user's wish; the rest awaiting the user's approval)
 - **Decision:** photos, events, documents and connections can each be switched off, under style and language. It counts for everybody, administrators too.
 - **Mine:** home, the tree and the people always stay. What is on a hidden page still shows on the page of a person and in the search. It is not a lock: what somebody may see is chosen for each member and each code, as before.
@@ -452,7 +469,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   2. **"Accept all" does not cover conflicts**, and it is refused as a whole when one change cannot be taken. Nothing is dropped silently.
   3. **A third value makes the result "partly accepted"**, because it is not what was proposed.
   4. **A rejected draft is over and its content is deleted**; only the list of its changes stays. *Return* is the way to let somebody go on.
-  5. **The history holds what was reviewed**, not the administrator's own direct changes. Those are part of the next earlier state, so going back can take them away; going forward again brings them back.
+  5. **The history holds what was reviewed**, and since 2026-12-28 the administrators' own direct changes too (see the entry of that day).
   6. **Going back leaves proposals as they were decided.** An accepted one stays "accepted".
   7. **Contributions decided together are one step** and use up one of the 20 states.
   8. **A photo's note becomes a text document with the photo in it**, as in the app's inbox, because a photo has no field for a text.

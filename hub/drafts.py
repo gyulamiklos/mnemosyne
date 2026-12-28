@@ -63,6 +63,7 @@ class Access:
     reviews: bool = False       # an administrator, who may look into what is submitted
     tree_id: str = ""           # the one it turned out to be
     sight: str = ""             # how much of it; an account sees everything, a link what it says
+    publishes: bool = False     # an editor whose work goes live without a review
 
     def __post_init__(self) -> None:
         self.sight = sight.EVERYTHING if self.account_id else self.sight or sight.NOTHING
@@ -131,15 +132,23 @@ class Access:
             if self.edits_draft and own is None:
                 own = made = make(self.conn, self.data_dir, self.live_id, self.account_id)
             project = self._project(own["tree_id"] if own else self.live_id)
+            entry = None if own else history.begin_direct(self.conn, self.data_dir, self.live_id, self.account_id)
             try:
                 with writing.transaction(project) as db:
                     yield db
             except BaseException:
                 if made:
                     self._unmake(made)
+                elif not own:
+                    history.end_direct(self.conn, self.data_dir, entry, False)
                 raise
             if made and not db.info["changed"]:
                 self._unmake(made)
+            if not own:
+                history.end_direct(self.conn, self.data_dir, entry, db.info["changed"])
+                if entry and db.info["changed"]:
+                    from . import review        # which needs this module
+                    review.tidy(self)
 
     def _unmake(self, draft: sqlite3.Row) -> None:
         """A first change that was refused, or changed nothing, leaves no draft."""

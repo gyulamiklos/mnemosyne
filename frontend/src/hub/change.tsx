@@ -7,6 +7,7 @@ import { isPositions, usePositionText } from '../positions'
 import { useT } from '../SettingsContext'
 import { Button, Icon, Tag, type IconName } from '../ui'
 import { faceUrl, photoUrl } from './api'
+import { useOwnT } from './data'
 import { PersonRow, Portrait, useDate, useNameOf, useWhen } from './people'
 import { openOver } from './route'
 import type { Brief, Card, Choice, PersonLine, Said } from './types'
@@ -175,7 +176,7 @@ export function ChangeItem({ said, about, people, author, blockedBy, why, childr
   why?: string | null
   children?: ReactNode
 }) {
-  const t = useT(), { fieldName, kindName, value, nameOfRecord } = useWords()
+  const t = useOwnT(), { fieldName, kindName, value, nameOfRecord } = useWords()
   const { action, field, conflict, decision } = said, own = said.record.key === about
   const what = own && field ? fieldName(field) : [own ? t(`hub.change.${said.kind}`) : kindName(said.record, about), field ? [nameOfRecord(said.record), fieldName(field)].filter(Boolean).join(', ') : null].filter(Boolean).join(': ')
   const by = !conflict || !said.live_by ? null : said.live_by.direct ? t('hub.review.byAdmin') : said.live_by.names?.length ? t('hub.review.by', { name: said.live_by.names.join(', ') }) : null
@@ -203,7 +204,7 @@ export function ChangeItem({ said, about, people, author, blockedBy, why, childr
 
 /** Accept or refuse, as two buttons of which one stays pressed. For a conflict each says what stands afterwards. */
 export function Decide({ said, choice, choose }: { said: Said; choice: Choice | undefined; choose: (c: Choice | null) => void }) {
-  const t = useT(), { conflict, action } = said, [writes, setWrites] = useState(typeof choice === 'object')
+  const t = useOwnT(), { conflict, action } = said, [writes, setWrites] = useState(typeof choice === 'object')
   const yes: Choice = conflict ? 'draft' : 'accept', no: Choice = conflict ? 'live' : 'refuse'
   const words = !conflict ? ['hub.review.accept', 'hub.review.refuse'] : action === 'restored' ? ['hub.review.bringBack', 'hub.review.staysGone'] : action === 'deleted' ? ['hub.review.delete', 'hub.review.keep'] : ['hub.review.takeTheirs', 'hub.review.keepLive']
   const pick = (c: Choice) => { setWrites(false); choose(choice === c ? null : c) }

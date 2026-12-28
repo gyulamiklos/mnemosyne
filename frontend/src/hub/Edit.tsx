@@ -1,10 +1,10 @@
 /** A few plain fields of one person. What an editor saves goes into their draft, what an administrator saves into the tree. */
 import { useState, type FormEvent } from 'react'
 import SuggestInput, { type SuggestOption } from '../components/SuggestInput'
-import { useSettings, useT } from '../SettingsContext'
+import { useSettings } from '../SettingsContext'
 import { Button, Field, Input } from '../ui'
 import { ApiError, DRAFT_FROZEN, OTHER_TREE } from './api'
-import { useChangePerson, useKept, useKnown, useMe, usePerson, useWork } from './data'
+import { useChangePerson, useKept, useKnown, useMe, useOwnT, usePerson, useWork } from './data'
 import { isBefore, isDate, readDate } from './dates'
 import { useNameOf } from './people'
 import { Sheet } from './Sheet'
@@ -16,7 +16,7 @@ const isDay = (f: PersonField) => f === 'birth_date' || f === 'death_date'
 export const valueOf = (p: Life, f: PersonField): string => (f === 'birth_date' ? p.birth_date ?? p.birth_year?.toString() : f === 'death_date' ? p.death_date ?? p.death_year?.toString() : p[f]) ?? ''
 
 export function EditSheet({ id, onClose }: { id: number; onClose: () => void }) {
-  const t = useT(), nameOf = useNameOf(), { nameOrder } = useSettings(), { role } = useMe(), { draft } = useWork()
+  const t = useOwnT(), nameOf = useNameOf(), { nameOrder } = useSettings(), { role } = useMe(), { draft } = useWork()
   const one = usePerson(id), person = one.data?.person, tree = one.data?.tree
   const known = useKnown(tree), { change, again } = useChangePerson()
   // Only what was touched: the rest stays what the tree says, also when that is loaded again. Kept when the sheet is only pushed away.

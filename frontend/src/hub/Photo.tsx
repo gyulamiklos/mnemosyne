@@ -45,7 +45,8 @@ export function PhotoViewer({ id, onClose }: { id: number; onClose: () => void }
 
   return (
     <div role="dialog" aria-modal="true" aria-label={t('hub.viewer')} className="on-photo absolute inset-0 text-ink">
-      <div className="absolute left-0 top-0 overflow-clip" style={room}>
+      {/* Held by its edges and a pixel under the bar: measured sizes are whole numbers, a phone's screen often is not, and the page would show through the gap. */}
+      <div className="absolute inset-x-0 top-0 overflow-clip" style={{ bottom: chrome ? Math.max(0, bar - 1) : 0 }}>
         <FrameContext value={room}>
           <PhotoStage photos={photos} src={p => photoUrl(tree, p.id, size)} at={at} onTurn={turn} onClose={onClose} onTap={marking ? undefined : () => setChrome(!chrome)} label={label}
             over={p => marking ? <Marker photo={p} mark={marking} onMark={setMark} /> : names && p.id === about?.photo.id && faces.map((f, i) => (

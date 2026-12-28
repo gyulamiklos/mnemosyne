@@ -4,7 +4,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useDateLocale, useT } from '../SettingsContext'
 import { Button, Field, Icon, Input, Segmented, SkeletonList } from '../ui'
 import { api, ApiError } from './api'
-import { Column, Foot, Head, Part } from './bits'
+import { Column, Foot, Head, Part, Track } from './bits'
 import { refused, useCodes, useFamily, useMe, useMembers, usePerson } from './data'
 import { CodeList } from './Codes'
 import { useWide } from './frame'
@@ -179,6 +179,11 @@ export function MemberSheet({ id, onClose }: { id: string; onClose: () => void }
               onChange={r => { if (r === m.role) setSure(null); else if (r === 'editor') setSure(r); else if (r === 'administrator') does(() => api.setRole(m.id, r), () => say(t('hub.member.roleSet'))) }}
               options={[{ value: 'editor', label: t('hub.role.editor') }, { value: 'administrator', label: t('hub.role.administrator') }]} />
             <p className="mt-1.5 text-sm text-soft">{t(`hub.role.${sure === 'editor' ? sure : m.role}About`)}</p>
+            {m.role === 'editor' && <div className="mt-4">
+              <button type="button" role="switch" aria-checked={!!m.publishes} data-publishes disabled={busy} onClick={() => does(() => api.setPublishes(m.id, !m.publishes), () => say(t('hub.member.publishesSet')))} className="flex min-h-control w-full items-center justify-between gap-3 text-left">
+                <span className="min-w-0">{t('hub.member.publishes')}</span><Track on={!!m.publishes} /></button>
+              <p className="text-sm text-soft">{t(m.publishes ? 'hub.member.publishesOn' : 'hub.member.publishesOff')}</p>
+            </div>}
             {sure === 'editor' && signsIn && <div className="mt-4">
               <p className="font-medium">{t('hub.member.editorSure', { name: m.name })}</p>
               <Goes account={signsIn} unknown={all.links_without_maker} />

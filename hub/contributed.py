@@ -23,7 +23,7 @@ from backend.database import Event, Image
 from . import access, drafts, editing, history, home, live, submissions, writing
 from .database import transaction
 from .media import Media
-from .review import Words, without_addresses
+from .review import Words, tidy, without_addresses
 from .submissions import Refused
 
 NEW, ACCEPTED, REJECTED = "new", "accepted", "rejected"
@@ -218,7 +218,7 @@ def decide(tree: drafts.Access, main: ModuleType, decisions: list[Decision]) -> 
                         also=close)
     for path in step.originals:
         path.unlink(missing_ok=True)
-    history.tidy(tree.conn, tree.data_dir, tree.trees)
+    tidy(tree)
 
 
 def _write(tree: drafts.Access, main: ModuleType, tree_id: str, accepted: list[Decision], rows: dict, step: _Step) -> None:

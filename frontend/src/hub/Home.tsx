@@ -3,7 +3,7 @@ import { displayInitials, useSettings, useT } from '../SettingsContext'
 import { EmptyState, Icon, Skeleton, type IconName } from '../ui'
 import { ApiError, photoUrl } from './api'
 import { Column, Head, Part, PRIMARY } from './bits'
-import { useHasTree, useHome, useMay, useMe, useWork } from './data'
+import { useHasTree, useHome, useMay, useMe, useOwnT, useWork } from './data'
 import { useWide } from './frame'
 import { Mark } from './Mark'
 import { PersonRow, Portrait, shortName, useAgo, useNameOf, useWhen } from './people'
@@ -89,7 +89,7 @@ function Lead({ home: { lead, tree } }: { home: Shown }) {
 /** What waits for whoever is signed in. It must not ask for the first page itself: on a hub without a tree that has no answer,
  *  and asking anew each time this is drawn draws it again, without end. */
 function Waiting({ home }: { home?: Shown }) {
-  const t = useT(), me = useMe(), { draft, toReview, newcomers, upload } = useWork(), { items, phase, sent } = useSending()
+  const t = useOwnT(), me = useMe(), { draft, toReview, newcomers, upload } = useWork(), { items, phase, sent } = useSending()
   const line = (icon: IconName, title: string, hint: string | null, to: string) => (
     <a key={title} href={to} className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3 transition-colors hover:bg-raised">
       <Icon name={icon} className="size-5 text-link" />
@@ -138,7 +138,7 @@ function News({ home }: { home: Shown }) {
 }
 
 function Days({ home }: { home: Shown }) {
-  const t = useT(), { lang } = useSettings()
+  const t = useT(), when = useWhen(), { lang } = useSettings()
   const soon = (d: Day) => <span className="shrink-0 self-start pt-1 text-sm text-soft tabular-nums">{d.in_days === 0 ? t('hub.day.today') : d.in_days === 1 ? t('hub.day.tomorrow') : t('hub.day.in', { n: d.in_days })}</span>
   return (
     <div className="mt-10">
@@ -151,7 +151,7 @@ function Days({ home }: { home: Shown }) {
                 : d.event && (
                   <a href={href('event', d.event.id)} className="flex min-h-14 items-center gap-3 py-2 hover:bg-veil/8">
                     {d.photo ? <img src={photoUrl(home.tree, d.photo, 320)} alt="" loading="lazy" className="person-face shrink-0 rounded-md object-cover" /> : <span className="person-face grid shrink-0 place-items-center rounded-md bg-raised text-soft"><Icon name="calendar" /></span>}
-                    <span className="min-w-0 flex-1"><span className="block font-medium">{d.event.title ?? t('hub.event')}</span><span className="block text-sm text-soft">{t(d.years === 1 ? 'hub.day.anniversaryOne' : 'hub.day.anniversary', { n: d.years })}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block font-medium">{d.event.title ?? t('hub.event')}</span><span className="block text-sm text-soft">{d.kind === 'event' ? when(d.event) : t(d.years === 1 ? 'hub.day.anniversaryOne' : 'hub.day.anniversary', { n: d.years })}</span></span>
                     {soon(d)}
                   </a>
                 )}

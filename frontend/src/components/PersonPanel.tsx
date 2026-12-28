@@ -193,6 +193,9 @@ function LeafPortrait({ person }: { person: PersonFull }) {
     : <span aria-hidden="true" className="leaf-print w-full aspect-[5/6] flex items-center justify-center font-display text-6xl text-soft bg-raised">{displayInitials(person)}</span>
 }
 
+/** The row of buttons under the name: they fill it together, however many there are. */
+const ACTIONS = 'flex flex-wrap gap-2 *:grow [&_button]:justify-center [&>div>button]:w-full'
+
 /** The face in the corner of the person's page, running to its edges. */
 function Portrait({ person }: { person: PersonFull }) {
   const [failed, setFailed] = useState(false)
@@ -1777,7 +1780,7 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
                 {!lines.of.has(person.id) && <span className="text-sm text-soft">{t('lines.none')}</span>}
               </div>
             )}
-            {(can.edit || links) && <div className="mt-3 flex flex-wrap items-center gap-2">{can.edit && <Button size="md" icon="edit" onClick={() => setEditing(true)}>{t('person.edit')}</Button>}{links}</div>}
+            {(can.edit || links) && <div className={`mt-3 ${ACTIONS}`}>{can.edit && <Button size="md" icon="edit" onClick={() => setEditing(true)}>{t('person.edit')}</Button>}{links}</div>}
           </header>
         ) : (
           <header className="shrink-0">
@@ -1799,11 +1802,11 @@ export default function PersonPanel({ person, persons, relations, onClose, onNav
                     <p className="mt-1 text-sm text-soft tabular-nums">
                       {[personYears(person), ageInfo && t(ageInfo.alive ? 'person.ageTodayDisplay' : 'person.ageLived', { n: ageInfo.age })].filter(Boolean).join(', ')}
                     </p>
-                    {can.edit && <Button size="md" icon="edit" className="mt-auto" onClick={() => setEditing(true)}>{t('person.edit')}</Button>}
+                    {can.edit && !links && <Button size="md" icon="edit" className="mt-auto" onClick={() => setEditing(true)}>{t('person.edit')}</Button>}
                   </div>
               </div>
             </div>
-            {links && <div className="px-5 pt-3 pb-1 flex flex-wrap gap-2">{links}</div>}
+            {links && <div className={`px-5 pt-3 pb-1 ${ACTIONS}`}>{can.edit && <Button size="md" icon="edit" onClick={() => setEditing(true)}>{t('person.edit')}</Button>}{links}</div>}
           </header>
         )}
 

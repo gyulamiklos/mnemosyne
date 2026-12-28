@@ -1,9 +1,8 @@
 /** Above the tree and the people: whose changes these are, who sees them, and what can be done with them. */
 import { useState } from 'react'
-import { useT } from '../../SettingsContext'
 import { Button, Icon, Segmented, type IconName } from '../../ui'
 import { SECONDARY } from '../bits'
-import { setToldLive, toldLive, useMay, useMe, useWork } from '../data'
+import { setToldLive, toldLive, useMay, useMe, useOwnT, useWork } from '../data'
 import { counted } from '../Review'
 import { href, openOver } from '../route'
 
@@ -11,7 +10,7 @@ import { href, openOver } from '../route'
 export type View = 'draft' | 'live'
 
 export function DeskBar({ view, onView }: { view: View; onView: (view: View) => void }) {
-  const t = useT(), { role } = useMe(), { edit: mayEdit } = useMay(), { draft } = useWork(), [told, setTold] = useState(toldLive)
+  const t = useOwnT(), { role } = useMe(), { edit: mayEdit } = useMay(), { draft } = useWork(), [told, setTold] = useState(toldLive)
   if (!mayEdit || (role === 'administrator' && told)) return null
   if (role === 'administrator') return <Strip state="live" icon="info" title={t('hub.desk.admin')}><Button size="md" onClick={() => { setToldLive(); setTold(true) }}>{t('hub.desk.known')}</Button></Strip>
   if (!draft || (!draft.count && draft.state === 'draft')) return <Strip state="none" icon="edit" hint={t('hub.edit.draft')} />

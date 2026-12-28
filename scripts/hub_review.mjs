@@ -100,7 +100,7 @@ async function journey(sample, size) {
   await a.sees({ text: 'Ezt közben más is módosította' })
   const conflict = await a.run(`[...document.querySelectorAll('[data-change]')].find(e => e.textContent.includes('Ezt közben más is')).dataset.change`), at = `[data-change="${conflict}"]`
   const told = await a.run(`document.querySelector('${at}').textContent`)
-  for (const what of [before ?? 'üres', 'tanító', 'méhész 1930-tól', 'egy adminisztrátor írta', `${sample.editor} írta`]) check(told.includes(what), `the conflict does not say “${what}”: ${told}`)
+  for (const what of [before ?? 'üres', 'tanító', 'méhész 1930-tól', `${sample.admin} írta`, `${sample.editor} írta`]) check(told.includes(what), `the conflict does not say “${what}”: ${told}`)
   const item = words => a.run(`[...document.querySelectorAll('[data-change]')].find(e => e.querySelector('h3').textContent.startsWith(${JSON.stringify(words)}) && e.closest('[data-group]').textContent.includes('Hajna')).dataset.change`)
   const person = await item('Személy')
   await act(a, `[data-change="${person}"] [data-no]`); await a.sees('[data-blocked]')
@@ -129,6 +129,7 @@ async function journey(sample, size) {
   await act(c, { in: '[data-decided]', text: 'Mi volt benne' }); await c.sees({ text: 'Így került be: tanító, 1930-tól méhész' }); await c.see('decided', { shot: false })
 
   step('7: back to the state before')
+  a.expect('/thumbnail')       // one still asked for with the tree that is gone after going back: that id means nobody any more
   await act(a, 'a[href="#/history"]'); await act(a, { in: '[data-entry]', text: 'Mi volt benne' }); await a.sees({ in: '[data-entry] ul', text: 'Foglalkozás' })
   await act(a, '[data-entry] [data-back]'); await a.sees(inside('Visszaállsz egy korábbi')); await a.see('restore'); await a.escape(); await a.gone('[role=dialog]')
   check(await occupation(a) === 'tanító, 1930-tól méhész', 'a question alone has changed the tree')
@@ -136,7 +137,7 @@ async function journey(sample, size) {
   check(await occupation(a) === 'tanító', `after going back the tree says ${await occupation(a)}`)
   check((await behind(a, '/persons', 'GET', null, false)).said.some(p => p.first_name === gone.first_name), 'whoever was deleted is not back')
   await a.sees({ text: 'Visszaállás ez elé: ' }); await a.see('history')
-  await act(a, '[data-entry] [data-back]'); await act(a, inside('Visszaállok')); await a.until('going back cannot be undone', `document.querySelectorAll('[data-entry]').length > 4`)
+  await act(a, '[data-entry] [data-back]'); await act(a, inside('Visszaállok')); await a.until('going back cannot be undone', `document.querySelectorAll('[data-entry]').length > 5`)
   check(await occupation(a) === 'tanító, 1930-tól méhész', 'going back cannot be undone')
 
   step('what a viewer has sent')
@@ -173,7 +174,7 @@ async function journey(sample, size) {
   check(lone, 'nobody to delete'); a.expect('/api/persons/')
   await c.reload(); await place(c, 'draft'); await act(c, { in: 'main', text: 'Beküldöm átnézésre' }); await act(c, inside('Beküldöm átnézésre')); await c.sees('[data-state=submitted]')
   await a.go('#/home'); await place(a, 'review'); await act(a, await a.run(`(async () => { for (;;) { const e = [...document.querySelectorAll('[data-proposal]')].find(e => e.textContent.includes('Mintavölgyi') && e.textContent.includes('ütközés')); if (e) return '[data-proposal="' + e.dataset.proposal + '"]'; await new Promise(r => setTimeout(r, 50)) } })()`))
-  await a.sees({ text: 'Ezt közben törölték a fából.' }); await a.sees({ text: 'Ezt közben törölték a fából. Egy adminisztrátor törölte.' }); await a.sees({ text: 'Maradjon törölve' })
+  await a.sees({ text: 'Ezt közben törölték a fából.' }); await a.sees({ text: 'Ezt közben törölték a fából. Törölte: ' + sample.admin }); await a.sees({ text: 'Maradjon törölve' })
   await act(a, { text: 'Nem így kérem' }); if (phone) await a.tap(inside('Elutasítom az egészet')); else { await a.reach('[role=dialog] input[type=radio]:checked'); await a.press('ArrowDown') }
   await act(a, inside('Mindet elutasítom')); await a.sees({ text: 'Lezárva, semmi nem került a fába.' })
   check(!(await behind(a, '/persons', 'GET', null, false)).said.some(p => p.id === lone.id), 'a refused one is in the tree')

@@ -210,7 +210,7 @@ export function useWrong() {
   const t = useT()
   return (e: ApiError) => t(e.status === 0 ? 'hub.offline' : e.status === 409 ? 'hub.review.changedMeanwhile' : e.status === 404 ? 'hub.review.notThere' : 'hub.error')
 }
-const REASONS = new Set(['needs', 'loop', 'with_self', 'twice', 'third_parent', 'placeholder', 'undecided'])
+export const REASONS = new Set(['needs', 'loop', 'with_self', 'twice', 'third_parent', 'placeholder', 'undecided'])
 
 /** `finish` carries the decision out, `back` returns or rejects it, `rest` asks because something would be deleted. */
 export function ProposalSheet({ id, what, onClose }: { id: string; what: string; onClose: () => void }) {

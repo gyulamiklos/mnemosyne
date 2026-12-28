@@ -491,13 +491,14 @@ def _ref(kind: str, number: int) -> dict:
 
 def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iterable[dict] = (),
            pulled: dict[str, Iterable[int]] | None = None, proband: int | None = None, *,
-           as_before: bool = False) -> Decided:
+           as_before: bool = False, bare: frozenset[int] = frozenset()) -> Decided:
     """The answer for every person, photo, document, event and note.
 
     `decisions` are rows of `share_decisions` that count here: the profile's, and those of any
     profile. `pulled` is what came from somebody else's branch and was not ticked, by table.
     Raises `LostStay`. `as_before` leaves out what was new when events began to take their photos
     along, to say what changed for a profile from before that; nothing is ever sent by it.
+    `bare` is for its own second round: events already found to have no photo left.
     """
     rules, options = rules or {}, options or {}
     pulled = {k: set(v) for k, v in (pulled or {}).items()}
@@ -579,7 +580,9 @@ def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iter
         if entry:                                                               # 6
             return standing_verdict(entry)
         here = present.get(number, set()) & bearers
-        return Verdict(GO, "person", _ref("persons", min(here))) if here else Verdict(STAY, "nobody")     # 7, 8
+        if not here:                                                            # 7
+            return Verdict(STAY, "nobody")
+        return Verdict(STAY, "no_photo") if number in bare else Verdict(GO, "person", _ref("persons", min(here)))   # 8, 9
 
     verdicts["events"] = {i: judge_event(i, r) for i, r in data.events.items()}
 
@@ -732,6 +735,23 @@ def decide(data: Data, rules: dict | None, options: dict | None, decisions: Iter
         return row_10("images", number, spoken) or Verdict(GO, "person", _ref("persons", min(here)))   # 10, 11
 
     verdicts["images"] = {i: judge_image(i) for i in data.images}
+
+    # ── events whose photos all stay ──
+    # Only the rules' own choice is taken back, and not in a profile that sends no photos at all.
+    if options.get("include_images", True) and not as_before:
+        answers: dict[int, set[str]] = {}
+        for event, image in data.event_images:
+            if image in verdicts["images"]:
+                answers.setdefault(event, set()).add(verdicts["images"][image].answer)
+        emptied = {e for e, said in answers.items() if GO not in said and verdicts["events"][e].reason == "person"}
+        for event in emptied:
+            verdicts["events"][event] = Verdict(STAY, "no_photo")
+        for document in [d for d, by in cited.items() if by & emptied]:
+            cited[document] -= emptied
+            if not cited[document]:
+                del cited[document]
+                if document in of_events:       # nothing holds it against its left-out event any more
+                    return decide(data, rules, options, decisions, pulled, proband, bare=bare | emptied)
 
     going = {kind: {i for i, v in verdicts[kind].items() if v.answer == GO} for kind in KINDS}
     travelling = people.open | people.placeholders

@@ -191,6 +191,8 @@ def shown(tree: drafts.Access, draft: sqlite3.Row) -> dict:
     items = v.against_live()
     words = Words((draft["tree_id"], v.draft), (tree.live_id, v.live), (draft["base_id"], v.base))
     told = _told(items, v, words)
+    if any(i.conflict for i in items):
+        tell_direct(tree)
     since = _entries_since(tree.conn, draft["created_at"])
     for said in told["items"]:
         if said["conflict"]:
@@ -213,8 +215,8 @@ def _entries_since(conn: sqlite3.Connection, at: int) -> list[dict]:
 
 
 def _who_changed(entries: list[dict], said: dict) -> dict | None:
-    """Whose value stands in live in a conflict: `names` of whoever proposed it, or `direct` if an
-    administrator wrote it into the tree themselves, which leaves no entry. None if it cannot be
+    """Whose value stands in live in a conflict: `names` of whoever proposed it or wrote it straight into
+    the tree, or `direct` if no entry says so, which was an administrator before those had any. None if it cannot be
     told: after going back, and for a deletion, where the change may be in any field."""
     if said["field"] is None and said["action"] != compare.RESTORED:
         return None
@@ -303,8 +305,59 @@ def decide(tree: drafts.Access, proposal_id: str, seen: str, choices: dict[str, 
             history.go_live(tree.conn, tree.live_id, new_id, history.PROPOSAL, tree.account_id,
                             proposed_by=[author(tree.conn, draft)["name"]],
                             items=[said for said in told["items"] if said["id"] in taken], also=close)
-    history.tidy(tree.conn, tree.data_dir, tree.trees)
+    tidy(tree)
     return state
+
+
+def publish(tree: drafts.Access, message: str | None, choices: dict[str, Any]) -> bool:
+    """The draft of an editor who `publishes` goes live, with an entry in the history like any other.
+    Where live has another value by now they say themselves which one stays (`choices`, as in
+    `drafts.bring_up_to_date`; NotSettled until all are named). False if it does not go together with
+    the tree in another way: then it waits for an administrator."""
+    draft = tree.own()
+    if any(i.conflict for i in drafts.versions(tree.data_dir, draft, tree.live_id).against_live()):
+        drafts.bring_up_to_date(tree.conn, tree.data_dir, draft, tree.live_id, choices)
+        draft = tree.own()
+        if not drafts.versions(tree.data_dir, draft, tree.live_id).own():       # live stays in everything
+            drafts.discard(tree.conn, tree.data_dir, draft)
+            return True
+    drafts.submit(tree.conn, draft, message)
+    try:
+        draft = tree.own()
+        items = drafts.versions(tree.data_dir, draft, tree.live_id).against_live()
+        decide(tree, draft["id"], version(draft, items), {}, "accept", None)
+    except drafts.NotSettled:
+        return False
+    return True
+
+
+def conflicts(tree: drafts.Access, draft: sqlite3.Row) -> dict:
+    """What `publish` asks first, told as the review tells it."""
+    told = shown(tree, draft)
+    return told | {"items": [i for i in told["items"] if i["conflict"]]}
+
+
+def tell_direct(tree: drafts.Access) -> None:
+    """Writes down what the administrators' own work has changed: the state before it beside the one
+    before the next entry, or beside live. `live.changing` must be held."""
+    rows = tree.conn.execute("SELECT id, was, kept, direct, LEAD(was) OVER (ORDER BY number) AS next FROM history ORDER BY number").fetchall()
+    for row in rows:
+        if row["direct"] != 1:
+            continue
+        after_id, items = row["next"] or tree.live_id, []
+        if row["kept"]:
+            before = drafts.read(tree.data_dir, row["was"])
+            v = drafts.Versions(before, drafts.read(tree.data_dir, after_id, before), before)
+            told = _told(v.against_live(), v, Words((after_id, v.draft), (row["was"], v.live)))
+            items = [said | {"decision": "accept"} for said in without_addresses(told)["items"]]
+        tree.conn.execute("UPDATE history SET items = ?, direct = ? WHERE id = ?",
+                          (json.dumps(items, ensure_ascii=False), 2 if row["next"] else 1, row["id"]))
+
+
+def tidy(tree: drafts.Access) -> None:
+    """After a new entry. What is let go of has been told before."""
+    tell_direct(tree)
+    history.tidy(tree.conn, tree.data_dir, tree.trees)
 
 
 def reject(tree: drafts.Access, proposal_id: str, seen: str, answer: str | None) -> str:
