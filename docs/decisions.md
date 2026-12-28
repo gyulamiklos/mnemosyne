@@ -19,12 +19,17 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 - **Mine:** it holds for profiles made earlier too. A photo that still waits for an answer does not count as going; the event comes back with the answer. An event that never had a photo goes with its people, and a profile that sends no photos keeps its events.
 - **To undo:** the block *events whose photos all stay* in `backend/share_decide.py`.
 
-## 2026-12-27 · An administrator chooses which pages the hub has in its menu (the feature: the user's wish; the rest awaiting the user's approval)
+## 2026-12-28 · People sign in to the hub with a username, and the guide shows a computer (approved by the user)
+- **Decision:** the field says *Username* where somebody signs in or joins; the relatives' guide uses the invented `peldahazyzoltan`. It is still the only name an account has, so the others see it beside what somebody sends; names chosen earlier go on working.
+- **The guide:** the whole one shows a computer after the sign-in, with one page on what differs on a phone; the short one stays for a phone, because the link arrives there. How the hub and the desktop app work together comes before *How do I*.
+- **Administrators:** two or three for now, the other active relatives are editors, who publish without a review. A viewer cannot be made an editor without a new invitation.
+
+## 2026-12-27 · An administrator chooses which pages the hub has in its menu (approved by the user)
 - **Decision:** photos, events, documents and connections can each be switched off, under style and language. It counts for everybody, administrators too.
 - **Mine:** home, the tree and the people always stay. What is on a hidden page still shows on the page of a person and in the search. It is not a lock: what somebody may see is chosen for each member and each code, as before.
 - **To undo:** `PagesShown` in `frontend/src/hub/Menu.tsx`; an empty `hidden_pages` shows everything.
 
-## 2026-12-27 · A bar says on every page that a change waits in the draft (the bar: the user's wish; the rest awaiting the user's approval)
+## 2026-12-27 · A bar says on every page that a change waits in the draft (approved by the user)
 - **Decision:** while an editor's draft holds something that is not submitted, a bar at the top of every page says that only they see it, with the button to submit. After photos are sent the page says that they are in the draft, not that all is sent.
 - **Why:** in a trial neither the user nor the relative noticed that a photo was not public yet.
 - **Mine:** an editor who is made an administrator keeps the draft they had. The bar shows it to them, and they submit it and accept it themselves. It does not go into the tree by itself, because nobody has looked at it. The line about the draft on the first page is gone, because the bar says the same.

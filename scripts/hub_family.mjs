@@ -53,9 +53,9 @@ async function journey(sample, size) {
   }
   const join_ = async (path, who, button) => {
     const h = await come(path, who); h.expect('/api/session'); await h.sees('input[name=again]'); await h.see('join')
-    await h.tap({ text: button }); await h.sees({ text: 'Írd be a neved.' }); await h.sees({ text: 'Válassz egy jelszót.' }); await h.type('[name=new-password]', 'rövid'); await h.tap({ text: button }); await h.sees({ text: 'Még 3 karakter kell.' })
+    await h.tap({ text: button }); await h.sees({ text: 'Írd be a felhasználóneved.' }); await h.sees({ text: 'Válassz egy jelszót.' }); await h.type('[name=new-password]', 'rövid'); await h.tap({ text: button }); await h.sees({ text: 'Még 3 karakter kell.' })
     h.expect('/api/family/join', 'status of 409', 'status of 422'); await h.type('[name=new-password]', 'jelszo123'); await h.type('[name=again]', 'jelszo123'); await h.type('[name=username]', who); await h.tap({ text: button }); await h.sees({ text: 'Ezt túl könnyű kitalálni' })
-    await h.type('[name=new-password]', SECRET); await h.type('[name=again]', SECRET); await h.type('[name=username]', sample.editor); await h.tap({ text: button }); await h.sees({ text: 'Ilyen nevű tag már van.' }); await h.see('join-taken')
+    await h.type('[name=new-password]', SECRET); await h.type('[name=again]', SECRET); await h.type('[name=username]', sample.editor); await h.tap({ text: button }); await h.sees({ text: 'Ez a felhasználónév már foglalt.' }); await h.see('join-taken')
     await h.type('[name=username]', who); await h.tap({ text: button }); await h.gone('[name=again]')
     return h
   }
@@ -131,7 +131,7 @@ async function journey(sample, size) {
 
   step('a forgotten password'); await toMembers(); await a.tap(`[data-member="${id}"]`); await a.tap(inside('Új jelszó')); await a.sees(inside('Béla elfelejtette a jelszavát?')); await a.see('password-sure')
   await a.tap(inside('Elkészítem a linket')); await a.sees('[role=dialog] [name=link]'); await a.see('password-link'); const anew = await a.run(`document.querySelector('[name=link]').value`); await a.back()
-  bela.expect('/api/', 'status of 40'); await bela.reload(); await bela.sees('input[name=username]'); await bela.signIn('Béla', SECRET); await bela.sees({ text: 'A név vagy a jelszó nem jó' })
+  bela.expect('/api/', 'status of 40'); await bela.reload(); await bela.sees('input[name=username]'); await bela.signIn('Béla', SECRET); await bela.sees({ text: 'A felhasználónév vagy a jelszó nem jó' })
   await bela.send('Page.navigate', { url: anew }); await bela.tap({ text: 'Belépés' }); await bela.sees({ text: 'Válassz egy új jelszót' }); await bela.see('another-password')
   await bela.type('[name=new-password]', 'hat meleg takaró'); await bela.type('[name=again]', 'hat meleg takaró'); await bela.tap({ text: 'Mentés és belépés' }); await bela.gone('[name=again]'); await bela.sees({ text: 'Szia, ' })
   { const again = await come(anew.replace(sample.address, ''), 'used-link'); again.expect('/i/'); await again.sees({ text: 'Ez a link nem' }) }

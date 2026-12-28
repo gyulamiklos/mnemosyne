@@ -72,7 +72,7 @@ function Accept({ token, invitation, dead, onDead }: { token: string; invitation
       <h1 className={DOOR_TITLE}>{t('hub.join.title', { name: invitation.name })}</h1>
       <p className="mb-5 text-soft">{t('hub.join.text', { by: invitation.invited_by })}</p>
       <div className="space-y-4">
-        <Field label={t('hub.signin.name')} hint={t('hub.join.nameHint')} error={alert(error.name)}>{ids => <Input {...ids} name="username" autoComplete="username" autoCapitalize="words" maxLength={200} value={name} onChange={e => setName(e.target.value)} />}</Field>
+        <Field label={t('hub.signin.name')} hint={t('hub.join.nameHint')} error={alert(error.name)}>{ids => <Input {...ids} name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={200} value={name} onChange={e => setName(e.target.value)} />}</Field>
         {chosen.fields(error)}
         {error.all && <p className="text-sm text-red-300">{alert(error.all)}</p>}
         <Button type="submit" variant="primary" size="md" busy={busy} className="w-full">{t('hub.join.go')}</Button>

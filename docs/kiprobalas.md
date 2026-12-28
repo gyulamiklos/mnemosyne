@@ -12,7 +12,7 @@ Minden itt leírt próba kitalált családdal megy, a saját adataidhoz nem nyú
 | Egyszerűbb kapcsolódás az alkalmazásból | A hubon *Szinkronizálás → Kódot kérek*, az alkalmazásban *Családi hub*. Utána két gomb van: *Küldés a hubra* és *Hazahozás* |
 | Egy kód az egész családnak | *Tagok → Új kód*. Itt hagyod jóvá és itt küldöd el, aki ezzel jött |
 | Meghívás valakinek az adatlapjáról | Egy élő rokon adatlapján: *Meghívom* |
-| A saját nevem módosítása | *Továbbiak → A neved*, számítógépen *Megjelenés és nyelv → A neved* |
+| A felhasználónevem módosítása | *Továbbiak → A felhasználóneved*, számítógépen *Megjelenés és nyelv → A felhasználóneved* |
 | Több hub | Csak terv: [a leírás](specs/2026-12-25-several-hubs.md) végén négy kérdés vár rád. Addig egy projektet egy hubhoz kapcsolj |
 
 ## Indítás

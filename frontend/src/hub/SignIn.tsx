@@ -48,7 +48,7 @@ export function SignIn() {
         </div>
       )}
       <div className="space-y-4">
-        <Field label={t('hub.signin.name')} error={alert(error.name)}>{ids => <Input {...ids} name="username" autoComplete="username" autoCapitalize="words" value={name} onChange={e => setName(e.target.value)} />}</Field>
+        <Field label={t('hub.signin.name')} error={alert(error.name)}>{ids => <Input {...ids} name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} value={name} onChange={e => setName(e.target.value)} />}</Field>
         <Field label={t('hub.signin.password')} error={alert(error.password)}>{ids => <Input {...ids} name="password" type={show ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />}</Field>
         <Checkbox label={t('hub.signin.show')} checked={show} onChange={e => setShow(e.target.checked)} className="min-h-control" />
         <Button type="submit" variant="primary" size="md" busy={busy} className="w-full">{t('hub.signin.go')}</Button>
