@@ -541,6 +541,40 @@ class TheAdministrator(FamilyCase):
         for path in ("/api/admin/codes/nothing", "/api/admin/codes/nothing/members"):
             self.assertEqual(self.as_ada(path, method="DELETE").status, 404)
 
+    def test_a_code_for_editors(self):
+        def join(code, name, **more):
+            answer = self.scan(code, name, **more)
+            self.assertEqual(answer.status, 201, answer.text)
+            return cookies(answer)["account"], answer.json()
+        code = self.code(role="editor", entry="after approval", sight="tree")
+        cookie, me = join(code, "Elsie Editor")
+        self.assertEqual((me["role"], me["publishes"]), ("editor", True))
+        self.assertEqual(self.hub("/api/documents", cookie=cookie).status, 200, "the choice of a sight is for viewers")
+        self.assertEqual(self.hub("/api/admin/members", cookie=cookie).status, 403)
+        self.assertEqual(self.scan(code, "Elsie Editor").status, 409, "a name is given out once")
+        self.assertEqual(self.scan(code, cookie=cookie).json()["name"], "Elsie Editor", "who is in stays who they are")
+
+        with self.subTest("a viewer may become one, and a viewer's code makes none"):
+            _, viewer, _ = self.join(self.code())
+            self.assertIsNone(self.scan(code, cookie=viewer, what="look").json()["me"])
+            second, _ = join(code, "Vera Editor", cookie=viewer)
+            self.assertEqual(self.session(second)["role"], "editor")
+            self.assertEqual(self.db("SELECT COUNT(*) FROM accounts WHERE code_id IS NOT NULL AND code_id <> ?", code["id"]), [(0,)])
+
+        def listed():
+            return next((c for c in self.as_ada("/api/admin/codes").json() if c["id"] == code["id"]), None)
+        self.assertEqual({k: listed()[k] for k in ("role", "entry", "sight", "members", "waiting")},
+                         {"role": "editor", "entry": "at once", "sight": "everything", "members": 2, "waiting": 0})
+        everybody = self.as_ada("/api/admin/members").json()["accounts"]
+        self.assertEqual({a["name"] for a in everybody if a["code_id"] == code["id"]}, {"Elsie Editor", "Vera Editor"})
+        self.assertIn("Elsie Editor", next(a for a in everybody if a["name"] == ADA[0])["let_in"])
+        self.assertEqual(self.as_ada(f"/api/admin/codes/{code['id']}", method="DELETE").status, 204)
+        self.assertEqual(self.scan(code).status, 404)
+        self.assertEqual(self.inside(cookie), 200)
+        self.assertEqual(self.as_ada(f"/api/admin/codes/{code['id']}/members", method="DELETE").status, 204)
+        self.assertEqual([self.inside(c) for c in (cookie, second)], [401, 401])
+        self.assertIsNone(listed())
+
     def test_how_long_a_code_lasts(self):
         def days(code):
             return round((self.db("SELECT expires_at - created_at FROM family_codes WHERE id = ?", code["id"])[0][0]) / 86400)

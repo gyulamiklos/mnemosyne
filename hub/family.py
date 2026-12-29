@@ -5,6 +5,9 @@ with sessions like every other viewer, and `code_id` says which code they came w
 approved them (`approved_at`) they are newcomers, who look and send nothing. `sight` is what they
 see (sight.py): what the code said, until an administrator changes it for one of them.
 
+A code with the role of an editor gives each an account instead, like an accepted invitation: they
+are in at once, see everything and publish without a review.
+
 A code belongs to a branch and a member to the branch of their code, so neither has to know how
 many trees a hub has.
 """
@@ -13,6 +16,7 @@ import sqlite3
 
 from . import access, accounts
 from .access import DeadToken, Grant, UnknownToken, hash_token, new_id, new_token, now
+from .allowlist import EDITOR, VIEWER
 from .database import transaction
 
 AT_ONCE, AFTER_APPROVAL = "at once", "after approval"
@@ -33,23 +37,26 @@ class Full(Exception):
 # --- codes -----------------------------------------------------------------------------
 
 def make_code(conn: sqlite3.Connection, branch_id: str, name: str, entry: str, sight: str,
-              expires_at: int, made_by: str) -> tuple[str, str]:
+              expires_at: int, made_by: str, role: str = VIEWER) -> tuple[str, str]:
     """(id, token)"""
     code_id, (token, token_hash) = new_id(), new_token()
     conn.execute(
-        """INSERT INTO family_codes (id, branch_id, name, token_hash, entry, sight, made_by, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (code_id, branch_id, name, token_hash, entry, sight, made_by, now(), expires_at))
+        """INSERT INTO family_codes (id, branch_id, name, token_hash, entry, sight, made_by, created_at, expires_at, role)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (code_id, branch_id, name, token_hash, entry, sight, made_by, now(), expires_at, role))
     return code_id, token
 
 
 def codes(conn: sqlite3.Connection, branch_id: str) -> list[sqlite3.Row]:
     """The newest first. A withdrawn one stays as long as somebody is in who came with it."""
     return conn.execute(
-        """SELECT c.*, COUNT(m.id) AS members, COUNT(m.id) FILTER (WHERE m.approved_at IS NULL) AS waiting
-           FROM family_codes c LEFT JOIN members m ON m.code_id = c.id AND m.revoked_at IS NULL
-           WHERE c.branch_id = ? GROUP BY c.id HAVING c.withdrawn_at IS NULL OR COUNT(m.id) > 0
-           ORDER BY c.created_at DESC, c.rowid DESC""", (branch_id,)).fetchall()
+        """SELECT * FROM (
+               SELECT c.*, c.rowid AS made, COUNT(m.id) FILTER (WHERE m.approved_at IS NULL) AS waiting, COUNT(m.id)
+                   + (SELECT COUNT(*) FROM accounts a WHERE a.code_id = c.id AND a.role = 'editor' AND a.removed_at IS NULL) AS members
+               FROM family_codes c LEFT JOIN members m ON m.code_id = c.id AND m.revoked_at IS NULL
+               WHERE c.branch_id = ? GROUP BY c.id)
+           WHERE withdrawn_at IS NULL OR members > 0
+           ORDER BY created_at DESC, made DESC""", (branch_id,)).fetchall()
 
 
 def withdraw(conn: sqlite3.Connection, branch_id: str, code_id: str) -> bool:
@@ -108,6 +115,14 @@ def join(conn: sqlite3.Connection, token: str, name: str, password: str) -> str:
     return member_id
 
 
+def join_as_editor(conn: sqlite3.Connection, token: str, name: str, password: str) -> accounts.Account:
+    def still_open() -> sqlite3.Row:
+        row = code(conn, token)
+        check_open(row)
+        return row
+    return accounts.join_as_editor(conn, still_open, name, password)
+
+
 def claim(conn: sqlite3.Connection, member_id: str, person: str | None) -> None:
     """Who they say they are. It counts for nothing until an administrator has said so too."""
     conn.execute("UPDATE members SET claims = ? WHERE id = ?", (person, member_id))
@@ -132,8 +147,11 @@ def send_away(conn: sqlite3.Connection, member_id: str) -> None:
 
 
 def send_all_away(conn: sqlite3.Connection, branch_id: str, code_id: str) -> bool:
-    """Everybody who came with this code. The code itself is another matter: see `withdraw`."""
+    """Everybody who came with this code, but not who was made an administrator since. The code itself is
+    another matter: see `withdraw`."""
     if not conn.execute("SELECT 1 FROM family_codes WHERE id = ? AND branch_id = ?", (code_id, branch_id)).fetchone():
         return False
     conn.execute(_SEND_AWAY + "code_id = ?", (now(), code_id))
+    for row in conn.execute("SELECT id FROM accounts WHERE code_id = ? AND role = ? AND removed_at IS NULL", (code_id, EDITOR)).fetchall():
+        accounts.remove(conn, row["id"])
     return True

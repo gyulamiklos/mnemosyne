@@ -1433,7 +1433,7 @@ def scanned(token: str, request: Request, conn: sqlite3.Connection) -> tuple[sql
         return row, who(request, conn, account.name, account.role, account.person) | publishes(account)
     try:
         grant = family.known(conn, row["branch_id"], request.cookies.get(cookie_name(request, "member")))
-        if grant:
+        if grant and row["role"] != roles.EDITOR:       # a viewer may become an editor with it
             return row, who(request, conn, *identity_of(conn, grant)) | limits(request, conn, grant)
         family.check_open(row)
     except family.SentAway:
@@ -1464,7 +1464,10 @@ def join_family(body: Joining, request: Request, conn: Db):
     for limit, key in counted:
         count_attempt(limit, key)
     try:
-        member_id = family.join(conn, body.token, body.name, body.password)
+        if row["role"] == roles.EDITOR:
+            editor = family.join_as_editor(conn, body.token, body.name, body.password)
+        else:
+            member_id = family.join(conn, body.token, body.name, body.password)
     except accounts.Busy:       # nobody has come in, and a whole party may try at once
         for limit, key in counted:
             limit.succeeded(key)
@@ -1475,9 +1478,11 @@ def join_family(body: Joining, request: Request, conn: Db):
         raise HTTPException(404, NOT_VALID)
     except family.Full:
         raise HTTPException(503, "Too many people wait for an approval")
-    response = start_member_session(request, conn, member_id, 201)
+    response = (start_session(request, conn, editor) if row["role"] == roles.EDITOR
+                else start_member_session(request, conn, member_id, 201))
     if response is None:
         raise HTTPException(404, NOT_VALID)
+    response.status_code = 201
     return response
 
 
@@ -1541,7 +1546,7 @@ def list_everybody(request: Request, conn: Db):
         with request.app.state.trees.session(project) as db:
             people = home.people_of(db, {r["person"] for r in (*signed_up, *links)} | {r["claims"] for r in links})
     return {"tree": tree and tree["tree_id"], "people": people, "links_without_maker": sum(r["code_id"] is None and r["made_by"] is None for r in links),
-            "accounts": [{**entry(r, r["role"]), **({"publishes": bool(r["publishes"])} if r["role"] == roles.EDITOR else {}), "handed_out": accounts.handed_out(conn, r["id"]), "let_in": accounts.let_in(conn, r["id"])}
+            "accounts": [{**entry(r, r["role"]), "code_id": r["code_id"], **({"publishes": bool(r["publishes"])} if r["role"] == roles.EDITOR else {}), "handed_out": accounts.handed_out(conn, r["id"]), "let_in": accounts.let_in(conn, r["id"])}
                          for r in signed_up],
             "viewers": [link_entry(r, roles.VIEWER) for r in links if r["approved_at"] is not None],
             "newcomers": [link_entry(r, roles.NEWCOMER) for r in links if r["approved_at"] is None],
@@ -1680,6 +1685,8 @@ class NewCode(Strict):
     entry: Literal["at once", "after approval"] = family.AT_ONCE
     sight: Literal["tree", "photos", "everything"] = sight.PHOTOS
     expires_at: AwareDatetime | None = None
+    # An editor is in at once and sees everything, whatever the two above say.
+    role: Literal["viewer", "editor"] = "viewer"
 
 
 def branch_of_codes(conn: sqlite3.Connection) -> str:
@@ -1705,7 +1712,7 @@ def list_codes(conn: Db):
     also on a hub without a tree."""
     tree = live.current(conn)
     return [{"id": r["id"], "name": r["name"], "entry": r["entry"], "sight": r["sight"], "created_at": iso(r["created_at"]),
-             "expires_at": iso(r["expires_at"]), "withdrawn_at": iso(r["withdrawn_at"]), "members": r["members"],
+             "expires_at": iso(r["expires_at"]), "withdrawn_at": iso(r["withdrawn_at"]), "members": r["members"], "role": r["role"],
              "waiting": r["waiting"]} for r in (family.codes(conn, tree["branch_id"]) if tree else [])]
 
 
@@ -1716,7 +1723,8 @@ def create_code(body: NewCode, account: SignedIn, request: Request, conn: Db):
     if not 0 < seconds <= family.MAX_CODE_SECONDS:
         raise HTTPException(422, "expires_at must be within the next year")
     expires_at = access.now() + seconds
-    code_id, token = family.make_code(conn, branch_for_links(conn), body.name, body.entry, body.sight, expires_at, account.id)
+    entry, sees = (family.AT_ONCE, sight.EVERYTHING) if body.role == roles.EDITOR else (body.entry, body.sight)
+    code_id, token = family.make_code(conn, branch_for_links(conn), body.name, entry, sees, expires_at, account.id, body.role)
     return {"id": code_id, **as_link(request, f"/family#{token}"), "expires_at": iso(expires_at)}
 
 

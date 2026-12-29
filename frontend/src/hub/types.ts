@@ -273,7 +273,7 @@ export interface Members {
 export interface Invited { id: string; link: string; /** An SVG. */ qr: string; expires_at: string | null }
 /** One code for the whole family. The link itself is told only once. */
 export type CodeEntry = 'at once' | 'after approval'
-export interface FamilyCode { id: string; name: string; entry: CodeEntry; sight: Exclude<Sight, 'nothing'>; created_at: string; expires_at: string; withdrawn_at: string | null; /** In with it, those who wait included. */ members: number; waiting: number }
+export interface FamilyCode { id: string; name: string; role: 'viewer' | 'editor'; entry: CodeEntry; sight: Exclude<Sight, 'nothing'>; created_at: string; expires_at: string; withdrawn_at: string | null; /** In with it, those who wait included. */ members: number; waiting: number }
 /** What the page behind the code learns. `me`: this browser is somebody already. */
 export interface Scanned { me: Me | null; entry: CodeEntry; sight: Sight; title: string | null }
 /** A link with which guests send photos. The link itself is told only once. */

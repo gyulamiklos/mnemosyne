@@ -6,7 +6,7 @@ Updated: 2026-12-29. Keep this to one page: `/agentic-code:save-work` rewrites i
 Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLite, React/TS), with a hub for relatives. Every change goes through a PR that the user tests and merges; a merge to `main` is a release for Windows, macOS and Linux.
 
 ## Now
-- **Everything up to PR #18 is on `main`** (2026-12-29), open: `fix/faces-on-a-photo` (an open photo lists every face and names can be put right there; a name put right on the hub comes home). It changes the app only, the server needs no update for it. Schema v28, hub schema 16.
+- **Everything up to PR #19 is on `main`** (2026-12-29), open: `feat/editor-link` (a family code that lets in editors); the server needs an update after it. Schema v28, hub schema 17 with that PR.
 - **Releases:** 62 has the scan of photos pulled from the hub (#13), but its scan **erases their dates**. Build 66 mends that. The merge of #16 started the next one, with nothing new for the app. If the macOS runner is missing: `gh run rerun <id> --failed`.
 - **The hub's server** runs #18 since 2026-12-29, as on `main`. The address and the way in are in the agent's memory: the repository is public. Six checked copies from before the updates are in `/var/lib/mnemosyne-hub/before-2026-12-2*`; delete them when all is well.
 - **Boxes of faces on the hub:** an upload put them in the wrong place on photos over 2560 px. Mended in #17, and the ones on the server by hand (2026-12-29). The two trees from before are in `staging/faces-before-2026-12-29` on the server, delete when all is well.
@@ -19,7 +19,7 @@ Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLit
 ## Waiting on the user
 - Look at the whole names on a real phone; they were only tried in a browser of that size.
 - Install build 73 or later on the other computers too. Until then no scan of newly pulled photos there.
-- Send the invitations with `dist/utmutato/` (made by `node scripts/relatives_guide_page.mjs`). Everybody is invited as an editor; the guide says so. Two editors from before are reviewed until switched on *Members*.
+- Send the invitations with `dist/utmutato/` (made by `node scripts/relatives_guide_page.mjs`). Everybody is an editor, with one shared link once `feat/editor-link` runs on the server. Two editors from before are reviewed until switched on *Members*.
 - Keep the disk's header and the keys in VeraCrypt; set the living in the share profile to *Everything*; send a photo from an iPhone and from their own phone.
 - **To decide:**
   - how long originals of refused and undecided photos stay on the hub; they hold the place the phone wrote into them;

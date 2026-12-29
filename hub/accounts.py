@@ -12,6 +12,7 @@ import sqlite3
 import threading
 import unicodedata
 from dataclasses import dataclass
+from typing import Callable
 
 from .access import DeadToken, UnknownToken, hash_token, new_id, new_token, now
 from .allowlist import ADMIN, EDITOR
@@ -165,15 +166,16 @@ def right_password(conn: sqlite3.Connection, name: str, password: str) -> "Accou
     return found if fits else None
 
 
-def _insert(conn: sqlite3.Connection, name: str, role: str, password_hash: str, person: str | None) -> str:
+def _insert(conn: sqlite3.Connection, name: str, role: str, password_hash: str, person: str | None,
+            code_id: str | None = None) -> str:
     account_id = new_id()
     if _was_called(conn, name, account_id) or member_by_name(conn, name, choosing=True):
         raise NameTaken
     try:
         conn.execute(
-            """INSERT INTO accounts (id, name, name_key, role, password_hash, person, created_at, publishes)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (account_id, name, name_key(name), role, password_hash, person, now(), role != ADMIN))
+            """INSERT INTO accounts (id, name, name_key, role, password_hash, person, created_at, publishes, code_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (account_id, name, name_key(name), role, password_hash, person, now(), role != ADMIN, code_id))
     except sqlite3.IntegrityError:
         raise NameTaken
     return account_id
@@ -341,7 +343,8 @@ def let_in(conn: sqlite3.Connection, account_id: str) -> list[str]:
     return [row["name"] for row in conn.execute(
         """SELECT m.name FROM members m LEFT JOIN family_codes c ON c.id = m.code_id
            WHERE m.revoked_at IS NULL AND (c.made_by = :maker OR m.made_by = :maker AND m.opened_at IS NOT NULL)
-           ORDER BY m.created_at, m.rowid""", {"maker": account_id})]
+           UNION ALL SELECT a.name FROM accounts a JOIN family_codes c ON c.id = a.code_id
+           WHERE a.removed_at IS NULL AND c.made_by = :maker AND a.id <> :maker""", {"maker": account_id})]
 
 
 def _withdraw_handed_out(conn: sqlite3.Connection, account_id: str) -> None:
@@ -469,6 +472,14 @@ def accept(conn: sqlite3.Connection, token: str, name: str, password: str) -> Ac
         row = invitation(conn, token)       # again, now that nobody else can use it
         account_id = _insert(conn, name, row["role"], password_hash, row["person"])
         conn.execute("UPDATE invitations SET used_at = ? WHERE id = ?", (now(), row["id"]))
+    return by_id(conn, account_id)
+
+
+def join_as_editor(conn: sqlite3.Connection, code: Callable[[], sqlite3.Row], name: str, password: str) -> Account:
+    """With a family code for editors. `code` reads it, and raises if it lets nobody in any more."""
+    password_hash = hash_password(password)
+    with transaction(conn):
+        account_id = _insert(conn, name, EDITOR, password_hash, None, code()["id"])
     return by_id(conn, account_id)
 
 

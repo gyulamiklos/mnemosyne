@@ -152,7 +152,7 @@ export const api = {
   /** All that are hidden from now on. */
   hidePages: (hidden: HidingPage[]) => ask<void>('/admin/pages', 'PUT', { hidden }),
   codes: () => ask<FamilyCode[]>('/admin/codes'),
-  makeCode: (code: { name: string; entry: CodeEntry; sight: Exclude<Sight, 'nothing'>; expires_at: string }) => ask<Invited>('/admin/codes', 'POST', code),
+  makeCode: (code: { name: string; role: FamilyCode['role']; entry: CodeEntry; sight: Exclude<Sight, 'nothing'>; expires_at: string }) => ask<Invited>('/admin/codes', 'POST', code),
   withdrawCode: (id: string) => ask<void>(`/admin/codes/${encodeURIComponent(id)}`, 'DELETE'),
   /** Everybody who came with it, approved or not. The code goes on until it is withdrawn too. */
   sendAway: (id: string) => ask<void>(`/admin/codes/${encodeURIComponent(id)}/members`, 'DELETE'),
