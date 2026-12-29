@@ -52,6 +52,6 @@ async function newEditor(sample) {
 return { enter, newEditor }
 }
 
-/** Buttons and fields that change something, on whatever is drawn now. */
-const CONTROLS = /^(Szerkesztés|Név szerkesztése|Személy törlése|Összevonás.*|Új személy.*|\+ .*|Privát|Priváttá.*|Forrás hivatkozása|Visszavon.*|Leválaszt.*|Megosztás.*|GEDCOM.*|Mentés|✎|✕)$/
+/** Buttons and fields that change something, on whatever is drawn now. “+ 1 további fotó” only shows more. */
+const CONTROLS = /^(Szerkesztés|Név szerkesztése|Személy törlése|Összevonás.*|Új személy.*|\+ (?!\d+ további fotó$).*|Privát|Priváttá.*|Forrás hivatkozása|Visszavon.*|Leválaszt.*|Megosztás.*|GEDCOM.*|Mentés|✎|✕)$/
 export const controls = h => h.run(`[...document.querySelectorAll('.desk :is(button, a)')].filter(e => e.getClientRects().length && !e.closest('[inert]')).flatMap(e => [e.getAttribute('aria-label') ?? e.textContent.trim(), e.title]).filter(Boolean)`).then(all => [...new Set(all.filter(w => CONTROLS.test(w)))])

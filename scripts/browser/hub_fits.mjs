@@ -281,7 +281,7 @@ async function editor(sample, admin) {
     await states(h, 'returned')
     await h.go('#/draft'); if (await h.run(`!!document.querySelector('[data-decided] button')`)) { await h.tap('[data-decided] button'); await look(h, 'draft, an earlier one') }
   })
-  await api(h, '/key', 'POST', {}); await inBoth(both, async h => { await see(h, '#/settle', 'settle, with a key'); await see(h, '#/home?name=1', 'name'); await h.type('.sheet input[name=called]', 'Mintavölgyi Péter Pál'); await h.tap(`.sheet ${SUBMIT}`); await h.sees('.sheet [aria-invalid=true]'); await look(h, 'name, no password') })
+  await api(h, '/key', 'POST', {}); await inBoth(both, async h => { await see(h, '#/settle', 'settle, with a key'); await see(h, '#/home?name=1', 'name'); await h.type('.sheet input[name=called]', 'Mintavölgyi Péter Pál'); await h.tap(`.sheet ${SUBMIT}`); await h.sees('.sheet [aria-invalid=true]'); await look(h, 'name, no password'); await see(h, '#/home?password=1', 'password'); await h.tap(`.sheet ${SUBMIT}`); await h.sees('.sheet [aria-invalid=true]'); await look(h, 'password, nothing filled in') })
 }
 
 /** An editor with changes of every kind, and something that would be deleted. */
