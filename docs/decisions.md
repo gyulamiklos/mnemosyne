@@ -2,6 +2,12 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-29 · One shared link that lets in editors (the wish: the user's; how: awaiting the user's approval)
+- **Decision:** a family code can be for editors. Whoever opens it chooses a name and a password and is an editor at once, without a personal invitation.
+- **Mine:** a new code is still for viewers unless one says otherwise; one for editors has no *After approval* and no choice of what they see; it lasts as long as any code, under a warning that whoever gets it edits without a review. A viewer may join with it, under another name. Sending away everybody who came with it leaves out one who was made an administrator.
+- **The cost:** a forwarded link makes a stranger an editor. The history goes back to before their changes, but not to before they looked. So it should be withdrawn once everybody is in.
+- **Affects:** `hub/family.py`, `hub/accounts.py`, `hub/app.py`, `hub/database.py` (schema 17), `Codes.tsx`, `docs/utmutato/`.
+
 ## 2026-12-28 · The relatives' guide is for editors, and a phone shows whole names (the user's wish)
 - **The guide:** everybody in the family gets an editor's invitation, so it starts with that link and shows an editor's screens: draft, *Publish*, no approval. It has nothing on what administrators do, on codes for the family, or on collecting photos at a gathering, and it says that the family has one hub and that the app does not make another.
 - **Names:** on a phone the cards of the tree, the names on a photo and the children in lists have the whole name and never a nickname alone. Only the greeting uses it.

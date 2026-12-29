@@ -275,6 +275,12 @@ MIGRATIONS = [
     ALTER TABLE accounts ADD COLUMN publishes INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE history ADD COLUMN direct INTEGER NOT NULL DEFAULT 0 CHECK (direct IN (0, 1, 2));
     """,
+    # A code can let in editors, who have an account instead of a row in `members`. `code_id` says with
+    # which code an account came.
+    """
+    ALTER TABLE family_codes ADD COLUMN role TEXT NOT NULL DEFAULT 'viewer' CHECK (role IN ('viewer', 'editor'));
+    ALTER TABLE accounts ADD COLUMN code_id TEXT REFERENCES family_codes(id);
+    """,
 ]
 
 

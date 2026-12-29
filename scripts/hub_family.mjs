@@ -136,6 +136,14 @@ async function journey(sample, size) {
   await bela.type('[name=new-password]', 'hat meleg takaró'); await bela.type('[name=again]', 'hat meleg takaró'); await bela.tap({ text: 'Mentés és belépés' }); await bela.gone('[name=again]'); await bela.sees({ text: 'Szia, ' })
   { const again = await come(anew.replace(sample.address, ''), 'used-link'); again.expect('/i/'); await again.sees({ text: 'Ez a link nem' }) }
 
+  step('a code for editors'); await toMembers(); await a.tap(main('Új kód')); await a.tap(inside('Szerkeszthetik')); await a.gone(inside('Hogyan jönnek be'))
+  check(await a.run(`document.querySelector('[role=dialog] [data-warning]')?.textContent.includes('jóváhagyásod nélkül')`), 'nothing says that they edit without a review'); await a.see('code-new-editors')
+  await a.type('[name=code]', 'Szerkesztők'); await a.tap(inside('Elkészítem a kódot')); await a.sees('[name=link]'); await a.sees(inside('Aki megnyitja, felhasználónevet és jelszót választ, és azonnal szerkesztő lesz.')); await a.see('code-ready-editors')
+  const third = (await a.run(`document.querySelector('[name=link]').value`)).replace(sample.address, ''); await a.tap(inside('Kész')); await a.gone('[role=dialog]')
+  const edit = await join_(third, 'Edit', 'Belépek'); await edit.sees({ text: 'Szia, ' }); await edit.see('editor-home')
+  { const me = (await ask(edit, '/session')).said; check(me.role === 'editor' && me.publishes, `came in as ${JSON.stringify(me)}`) }
+  await toMembers(); await a.tap(main('Szerkesztők')); await a.sees(inside('Edit')); await a.see('code-editors'); await a.back()
+
   step('one of them is out'); await toMembers(); await a.tap(`[data-member="${id}"]`); await a.tap(inside('Eltávolítom')); await a.sees(inside('Eltávolítod őt')); await a.tap({ in: '[role=dialog] .border-t', text: 'Eltávolítom' }); await a.sees({ text: 'Béla el van távolítva.' })
   bela.expect('/api/', 'status of 40'); await bela.reload(); await bela.sees('input[name=username]')
   await bela.send('Page.navigate', { url: 'about:blank' }); await bela.send('Page.navigate', { url: sample.address + second }); await bela.sees({ text: 'Ez a kód nem enged be' }); await bela.see('sent-away')

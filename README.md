@@ -2277,7 +2277,7 @@ The administrator prints one QR code; whoever scans it chooses a name and a pass
 
 | Path | For |
 |---|---|
-| `POST /api/admin/codes` `{name, entry, sight, expires_at}`, `GET` | `entry`: `at once` (default) or `after approval`. `sight`: `tree`, `photos` (default) or `everything`. 30 days unless said otherwise. The link is shown once |
+| `POST /api/admin/codes` `{name, role, entry, sight, expires_at}`, `GET` | `entry`: `at once` (default) or `after approval`. `sight`: `tree`, `photos` (default) or `everything`. 30 days unless said otherwise. The link is shown once |
 | `DELETE /api/admin/codes/{id}`, `…/{id}/members` | Withdraw the code (those who are in stay); send away everybody who came with it (the code goes on). Two steps, because they are two decisions |
 | `POST /api/family/look` `{token}` | How one comes in, and `me` if this browser is somebody already |
 | `POST /api/family/join` `{token, name, password}` | 201 and signed in; 200 for whoever is in already; 409 for a name somebody has |
@@ -2286,6 +2286,7 @@ The administrator prints one QR code; whoever scans it chooses a name and a pass
 | `POST /api/admin/members/{id}/approve` `{person_id}` | Makes a newcomer a viewer who is `person_id`, whatever they said |
 | `PUT /api/admin/members/{id}/sight` | Another choice for one person, also for an older link |
 
+- **A code can also let in editors** (`role` of `family_codes`, *What they may do* in the sheet of a new code). They get an account instead of a row in `members`, as with an accepted invitation: in at once, seeing everything, publishing without a review, whatever `entry` and `sight` say. Somebody who is a viewer in that browser may join with it under another name; the viewer stays until they are removed. `accounts.code_id` says with which code an account came, so they are counted and sent away with it, except one who was made an administrator since. Who they are in the tree an administrator sets on *Members*.
 - **A newcomer looks and sends nothing.** `newcomer` is a role of its own in `roles.TABLE`, so a route that sends has to name it to be open for it. With `after approval` their sight is `nothing` until then, whatever the row says (`access.member_grants`), and no answer holds a name of the family.
 - **What is left out is not filtered from the answers: it is not in the tree they are made from.** `sight.narrow` puts a temporary SQLite view over every table of the connection, and SQLite takes a temporary view before the table of the same name. So the search, the first page, counts and the desktop app's own handlers need no change. The views come from a list of what is shown; a table or column that is not on it is empty. An answer that is told from somewhere else than the tree (the news, from `history`) has to look at `Access.sight` itself.
 - **A route also needs a sight** (`roles.SIGHT`, `allowlist.Entry.sight`), and without one it needs everything.
