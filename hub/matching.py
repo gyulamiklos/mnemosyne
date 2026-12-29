@@ -82,10 +82,12 @@ class Plan:
         return {q.person: q.here for q in self.questions if q.kind == SAME and q.answer == "same"}
 
 
-def settle(here: Tree, upload: Tree, links: dict[str, str], seen: dict, answers: dict[str, Any], today: date) -> Plan:
+def settle(here: Tree, upload: Tree, links: dict[str, str], seen: dict, answers: dict[str, Any], today: date,
+           larger: Callable[[str, str], tuple[float, float]] = lambda here, there: (1, 1)) -> Plan:
     """`links` are the people this account has recognised before. `seen` is what `Plan.seen` said of
-    the uploads before: a value that has not changed over there since is not brought again."""
-    return _Settling(here, upload, links, seen, answers, today).run()
+    the uploads before: a value that has not changed over there since is not brought again.
+    `larger` says how many times as wide and high a photo of the tree is as the same one of the upload."""
+    return _Settling(here, upload, links, seen, answers, today, larger).run()
 
 
 def fits(question: Question, answer: Any, here: Tree) -> bool:
@@ -174,7 +176,9 @@ def _overlap(one: str, other: str) -> float:
 # --- the work --------------------------------------------------------------------------
 
 class _Settling:
-    def __init__(self, here: Tree, upload: Tree, links: dict[str, str], seen: dict, answers: dict, today: date):
+    def __init__(self, here: Tree, upload: Tree, links: dict[str, str], seen: dict, answers: dict, today: date,
+                 larger: Callable[[str, str], tuple[float, float]]):
+        self.larger = larger
         self.here, self.upload, self.links, self.before = here, upload, links, seen
         self.answers, self.today = answers, today
         self.wrong = {said for said in answers.values() if isinstance(said, str)}
@@ -186,6 +190,7 @@ class _Settling:
         self.rows = {k: dict(some) for k, some in here.rows.items()}
         self.came: dict[str, set[str]] = {k: set() for k in KINDS}
         self.same: dict[str, dict[str, str]] = {k: {} for k in KINDS}
+        self.boxes: dict[str, str] = {}     # of faces of the upload, where the tree's photo has another size
 
     def run(self) -> Plan:
         people = self.upload.records["persons"]
@@ -310,13 +315,16 @@ class _Settling:
                     there.setdefault(face["image"], []).append(name)
             exact: set[str] = set()         # those that need no guessing are nobody else's
             if kind == "faces":
+                self._place_faces()
                 exact = self.here.records[kind].keys() & {
-                    f"{self._to('images', r['image'])}/{r['bbox_json']}" for r in self.upload.records[kind].values()}
+                    f"{self._to('images', r['image'])}/{self.boxes.get(n, r['bbox_json'])}" for n, r in self.upload.records[kind].items()}
             content = {(tuple(r[k] for k in table.known_by), c._digest(r)) for r in self.here.records[kind].values()
                        } if table.several else set()
             pairs = {_pair(r) for r in self.here.records["relations"].values()} if kind == "relations" else set()
             for name, record in self.upload.records[kind].items():
                 row, record = self.upload.rows[kind][name], self._translated(kind, record)
+                if kind == "faces" and name in self.boxes:
+                    row, record = ({**r, "bbox_json": self.boxes[name]} for r in (row, record))
                 if isinstance(table.known_by, str):
                     target = self.same[kind].get(name, name)
                 else:
@@ -335,6 +343,20 @@ class _Settling:
                     self.records[kind][target], self.rows[kind][target] = record, row
                     self.came[kind].add(target)
                     self._saw(kind, target, record)
+
+    def _place_faces(self) -> None:
+        """A box is in pixels of its photo, and the tree keeps its own file: a photo added on the hub
+        has its full size there, while a package has it no larger than `WEB_EDGE`."""
+        times: dict[str, tuple[float, float]] = {}
+        for name, face in self.upload.records["faces"].items():
+            photo = face["image"]
+            if photo in self.same["images"]:
+                if photo not in times:
+                    times[photo] = self.larger(self.same["images"][photo], photo)
+                if times[photo] != (1, 1):
+                    across, down = times[photo]
+                    x1, y1, x2, y2 = json.loads(face["bbox_json"])
+                    self.boxes[name] = json.dumps([round(x1 * across), round(y1 * down), round(x2 * across), round(y2 * down)])
 
     def _face(self, name: str, record: Record, there: Iterable[str], taken: set[str]) -> str:
         """Two programs draw the box of one face a little differently: the one that covers it best,

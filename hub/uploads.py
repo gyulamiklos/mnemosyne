@@ -18,6 +18,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
 from backend import tree_apply, tree_compare as compare
 from backend.tree_compare import Tree
 
@@ -168,7 +170,16 @@ def look(tree: drafts.Access) -> Look:
         for kind, records in json.loads(said).items():
             for name, fields in records.items():        # an app may send one detail of somebody alone
                 seen.setdefault(kind, {}).setdefault(name, {}).update(fields)
-    return Look(row, here_id, here, sent, matching.settle(here, sent, links, seen, json.loads(row["answers"]), date.today()))
+
+    def size(tree_id: str, of: Tree, photo: str) -> tuple[int, int]:
+        with Image.open(live.HubProject(tree.data_dir, tree_id).image_file(of.rows["images"][photo]["path"])) as picture:
+            return picture.size
+
+    def larger(ours: str, theirs: str) -> tuple[float, float]:
+        (width, height), (their_width, their_height) = size(here_id, here, ours), size(row["tree_id"], sent, theirs)
+        return width / their_width, height / their_height
+    return Look(row, here_id, here, sent, matching.settle(
+        here, sent, links, seen, json.loads(row["answers"]), date.today(), larger))
 
 
 def answer(tree: drafts.Access, question_id: str, said: Any) -> None:

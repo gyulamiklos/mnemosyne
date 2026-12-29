@@ -16,11 +16,13 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from PIL import Image as Pil
+
 import other_family as other
 import sample_family as sample
 from sample_family import MARKER
 from test_backend import Server
-from test_hub_drafts import DraftCase
+from test_hub_drafts import DraftCase, picture
 from test_hub_live import CLARA, OTTO
 from backend import hub_package, tree_compare as compare
 from backend.hub_client import HubError
@@ -631,6 +633,32 @@ class Rules(unittest.TestCase):
         self.assertEqual(plan.open, [])
         plan = self.faces((here, [("a", box)]), (upload, [("x", box)]), **{question.id: "two"})
         self.assertIn(("differs", "person"), [(q.kind, q.field) for q in plan.open])
+
+
+class LargerHere(UploadCase):
+    """A photo added on the hub is there in full size; an app has it, and sends it, no larger than a package allows."""
+
+    def test_the_boxes_are_placed_on_the_photo_of_the_hub(self):
+        number = self.ok("/api/uploads/photo", "POST", cookie=self.ada, raw=picture(size=(4000, 3000)), about={"filename": "x.jpg"})["id"]
+        [(photo,)] = self.rows(self.db("SELECT tree_id FROM live_tree")[0][0], f"SELECT stable_id FROM images WHERE id = {number}")
+        small = self.root / "from-the-hub.jpg"
+        Pil.new("RGB", (2560, 1920), (90, 90, 120)).save(small)
+        self.change_theirs("INSERT INTO images (id, stable_id, path, mtime, scan_status, is_private) VALUES (50, ?, ?, 1.0, 'done', 0)",
+                           photo, str(small))
+        for box in ("[1000, 500, 1200, 800]", "[2000.4, 1000, 2560, 1920]"):
+            self.change_theirs("INSERT INTO faces (image_id, bbox_json, embedding, det_score, cluster_id, manually_assigned, dismissed) "
+                               "VALUES (50, ?, x'00', 0.9, 1, 1, 0)", box)
+
+        def boxes():
+            return self.rows(self.tree()["id"], f"SELECT bbox_json FROM faces WHERE image_id = {number} ORDER BY id")
+        placed = [("[1562, 781, 1875, 1250]",), ("[3125, 1562, 4000, 3000]",)]
+        self.send()
+        self.settle()
+        self.assertEqual(self.take()[0], 200)
+        self.assertEqual(boxes(), placed)
+        self.send()
+        self.settle()
+        self.assertEqual(self.upload()["taken"], 0, "sent once more, they are the same faces")
 
 
 class TwoApps(UploadCase):
