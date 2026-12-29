@@ -2,6 +2,13 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `docs/development.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-29 · A release does not wait for macOS (the user's decision)
+- **Decision:** Windows and Linux are published when they are built, and the Mac bundle is added to the same release when GitHub has a runner for it.
+- **Why:** without a macOS runner within 15 minutes nothing was published for anybody, which was most merges of two days.
+- **Mine:** build numbers start above 100, because the repository began anew and installed apps would take a lower number of the same day for an older build.
+- **The cost:** a release can be without a Mac file for a while, and a run without a runner still ends as failed.
+- **Affects:** `.github/workflows/build.yml` and `bundle.yml`.
+
 ## 2026-12-29 · One shared link that lets in editors (the wish: the user's; how: awaiting the user's approval)
 - **Decision:** a family code can be for editors. Whoever opens it chooses a name and a password and is an editor at once, without a personal invitation.
 - **Mine:** a new code is still for viewers unless one says otherwise; one for editors has no *After approval* and no choice of what they see; it lasts as long as any code, under a warning that whoever gets it edits without a review. A viewer may join with it, under another name. Sending away everybody who came with it leaves out one who was made an administrator.

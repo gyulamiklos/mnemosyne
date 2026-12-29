@@ -2,7 +2,7 @@
 
 Local-first family photo + genealogy desktop app. FastAPI + SQLite backend, React/TS frontend, packaged with PyInstaller and shipped from `main` by a single developer.
 
-Two facts shape everything below: **there is no automated test suite**, so "done" means you exercised the real path; and **the databases hold real living people**, so nothing derived from them may ever land in the repo.
+Two facts shape everything below: **the tests in `tests/` cover the backend and the hub, but almost nothing of what a screen shows**, so "done" means the tests pass and you exercised the real path; and **the databases hold real living people**, so nothing derived from them may ever land in the repo.
 
 ---
 
@@ -14,7 +14,7 @@ Two facts shape everything below: **there is no automated test suite**, so "done
 
 1. **Open `docs/development.md` → *Orientation*.** Its routing table maps a task to the sections that describe it and the files that implement it. Two minutes there saves re-deriving behaviour that is already written down.
 2. **Read the named section before the code.** That document explains *why* things are the way they are — most of it exists because the obvious implementation failed once.
-3. **Find the code by grepping, not by reading whole files.** `main.py` is 3.6k lines, `ClustersTab.tsx` 2.9k, `PersonPanel.tsx` 2.4k, `translations.ts` 2.5k. See *Finding things fast*.
+3. **Find the code by grepping, not by reading whole files.** `main.py` and `translations.ts` are over 6k lines, `ClustersTab.tsx` and `PersonPanel.tsx` over 2k. See *Finding things fast*.
 4. **Before finishing, walk `docs/development.md` → *Keeping this document up to date*.** It lists the files that silently drift apart when only one of them is edited. This is the single highest-value check in the repo.
 
 ---
@@ -23,13 +23,14 @@ Two facts shape everything below: **there is no automated test suite**, so "done
 
 | Layer | Where | What to know |
 |---|---|---|
-| REST API | `backend/main.py` (~160 endpoints, one flat module) | Endpoints are grouped by resource in file order. New ones go next to their siblings — no new routers |
+| REST API | `backend/main.py` (over 200 endpoints, one flat module) | Endpoints are grouped by resource in file order. New ones go next to their siblings — no new routers |
 | Serialisation | `_person_dict`, `_doc_dict`, `_event_dict`, … in `main.py` | Every response funnels through one of these. Add a field there, never ad-hoc inside an endpoint |
-| Schema | `backend/database.py` | SQLAlchemy models + `schema_version` + idempotent startup migrations (currently v21) |
+| Schema | `backend/database.py` | SQLAlchemy models + `schema_version` + idempotent startup migrations (the current version is in the table of `docs/development.md` → *Projects and database*) |
 | Projects | `backend/project_manager.py` | One SQLite DB per project; `get_db()` read-write, `get_readonly_db()` for the assistant |
 | Long jobs | `backend/scanner.py`, `backend/updater.py`, `backend/maintenance.py` | Daemon threads + a module-level state dict behind a lock, polled over HTTP |
 | Pipelines | `export_utils.py`, `merge_import.py`, `gedcom_*.py` | Copy-then-filter; the filters are hand-maintained and forgetting one leaks data |
-| Sharing | `backend/share_filter.py`, share endpoints in `main.py`, `ShareModal.tsx` | A saved rule set picks who an archive is for. Pure module, no FastAPI or ORM, so it can be run against a DB copy from a script |
+| Sharing | `backend/share_*.py`, share endpoints in `main.py`, `Share*.tsx`, `shareRules.ts` | A saved profile decides who and what goes to somebody. `share_filter.py` (people) and `share_decide.py` (everything else) take plain rows, no FastAPI or ORM, so they can be run against a DB copy from a script |
+| Family hub | `hub/`, `backend/hub_*.py`, `frontend/src/hub/`, `deploy/` | A server of its own for relatives. Reaches the app's data only through a reviewed package; every route has a stated role in `hub/roles.py` |
 | Assistant | `backend/ai/` | Read-only tool use over SQL, opt-in, off without an API key |
 | Document reading | `ai/doc_reader.py`, `transcriber.py` | Scans → transcripts → a triage report. Its own opt-in, its own model, its own page budget. One document can also be read on its own from the viewer and from the edit modal (`DocumentReadButton.tsx` in both) — same `read_file`, but the text is appended to the document's description rather than stored as a transcript |
 | API client | `frontend/src/api.ts` | The only place that knows URL strings |
@@ -80,10 +81,12 @@ Vite proxies `/api` to `:8000`, so the frontend is always talked to on 5173 in d
 
 ## Verifying — what "done" means here
 
-There are no tests. A change is verified when you have run it, not when it compiles.
+A change is verified when its tests pass and you have run it, not when it compiles. A mended bug or new behaviour of the backend or the hub gets a test.
 
-- **Floor:** `scripts/check.sh` — frontend type check + build and a backend byte-compile (no import, so safe). The pre-commit hook runs it; `OK` means it compiles, not that it works.
+- **Floor:** `scripts/check.sh` — frontend type check + build, a byte-compile of the Python code, and all tests on a scratch app dir. The pre-commit hook runs it, which takes over ten minutes. `OK` says nothing about how a screen looks or behaves.
 - **Frontend:** `cd frontend && npm run build`. This is `tsc && vite build`, so it is also the type check. It must pass before you claim anything.
+- **One test module:** `MNEMOSYNE_APP_DIR=$(mktemp -d) python -m unittest tests.<module>` from the repo root.
+- **Screens:** the scripts in `scripts/browser/` click through the app and the hub in headless Chrome, with the invented family of `scripts/try-looks.sh`.
 - **Backend:** call the actual endpoint (`curl` against `:8000`) and read the response. For anything with a UI, click it through at 5173 as well.
 - **Migrations:** run the backend against a *copy* of a real project DB in the scratchpad, then run it a second time — idempotency is the property that breaks silently.
 - **Exports (ZIP, GEDCOM, bulk download):** open the produced archive and look inside. Privacy filters and missing tables are invisible from the endpoint's status code.
@@ -136,7 +139,7 @@ Commit only when asked. Never push, force-push, amend, or skip hooks unless aske
 
 **Every change goes through a pull request; the user merges.** Branch from an up-to-date `origin/main` (`fix/…`, `feat/…`, `docs/…`), commit there, push the branch and open a PR with `gh pr create`. Never commit to `main`, never merge a PR, never push `main`: the user merges after testing. The PR description says what changed, how it was verified, and how to test it, with no assistant attribution. Notes alone (`STATE.md`, `docs/decisions.md`) never get a PR of their own: leave them uncommitted and carry them in the next real PR.
 
-`.github/workflows/build.yml` builds every PR for Windows, macOS and Linux and keeps the bundles as artifacts on the PR's run, which is what the user tests. Merging to `main` builds again and publishes a release, so a merge is a release, not a checkpoint.
+`.github/workflows/build.yml` builds every PR for Windows, macOS and Linux and keeps the bundles as artifacts on the PR's run, which is what the user tests. Merging to `main` builds again and publishes a release, so a merge is a release, not a checkpoint. Windows and Linux are published as soon as they are built; the Mac bundle joins them when GitHub has a runner for it.
 
 ---
 
@@ -184,7 +187,7 @@ Commit only when asked. Never push, force-push, amend, or skip hooks unless aske
 
 ## Definition of done
 
-- [ ] `cd frontend && npm run build` passes (frontend work)
+- [ ] `scripts/check.sh` says `OK`; backend and hub work has a test
 - [ ] The endpoint or screen was actually exercised, and you say how
 - [ ] New user strings exist in **both** dictionaries and render through `useT()`
 - [ ] `docs/development.md` → *Keeping this document up to date* walked; every file it names for this kind of change was edited

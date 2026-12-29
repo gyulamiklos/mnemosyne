@@ -24,7 +24,7 @@
       "name": "push to main is a release",
       "match": "git\\s+push\\b",
       "action": "ask",
-      "reason": "A push to main runs .github/workflows/build.yml and publishes a Windows + macOS + Linux release. Push only when the user asked for it."
+      "reason": "A push to main runs .github/workflows/build.yml and publishes a release for Windows, Linux and macOS. Push only when the user asked for it."
     }
   ]
 }
