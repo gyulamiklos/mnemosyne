@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createPortal } from 'react-dom'
 import type { ImageItem, ImagePerson, PersonEvent } from '../types'
 import { api } from '../api'
@@ -6,9 +7,10 @@ import { useAbilities, useArrangement } from '../abilities'
 import { useBackdropClose } from '../modalBackdrop'
 import { useSettings, useT } from '../SettingsContext'
 import { PhotoDate } from './PhotoDate'
+import { PersonPicker } from './PersonPanel'
 import { useNameOf } from './PersonSelect'
 import { plainMentions } from '../markdown'
-import { Icon, IconButton } from '../ui'
+import { Button, Icon, IconButton } from '../ui'
 import { useReturnFocus } from '../ui/overlay'
 import { BesideContext } from '../ui/PageHeader'
 import { LineLetters, LineRing, useLines } from '../lineMarks'
@@ -140,22 +142,85 @@ export function PhotoPage({ imageId, label, index, count, onStep, onClose, onFul
 }
 
 /** The face as it is on this photograph, inside its ring. */
-function PhotoFace({ on }: { on: ImagePerson }) {
+function PhotoFace({ face, person }: { face: number; person: number | null }) {
   const lines = useLines()
   return (
     <span className="relative shrink-0 w-11 h-11 flex items-center justify-center">
-      <LineRing lines={lines?.of.get(on.person_id) ?? []} size={44} width={3} />
-      <img src={api.faceThumbnailUrl(on.face_id, 96)} alt="" className="w-[35px] h-[35px] rounded-full! object-cover bg-raised" />
+      <LineRing lines={person != null && lines?.of.get(person) || []} size={44} width={3} />
+      <img src={api.faceThumbnailUrl(face, 96)} alt="" className="w-[35px] h-[35px] rounded-full! object-cover bg-raised" />
     </span>
   )
 }
 
+/** A dialog over the viewer of a photo. Esc is its own: without `onEscape` it closes itself. */
+export function OverPhoto({ onEscape, children }: { onEscape?: () => void; children: ReactNode }) {
+  const close = useRef(onEscape)
+  useEffect(() => { close.current = onEscape })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close.current?.() } }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
+  return createPortal(<div className="over-photo relative z-[400]" onClick={e => e.stopPropagation()}>{children}</div>, document.body)
+}
+
+/** Everybody on the photograph by their face, also those without a name, so that a wrong one can be put right here. */
+function FacesOnPhoto({ imageId, onPerson }: { imageId: number; onPerson: (person: ImagePerson) => (() => void) | undefined }) {
+  const t = useT(), lines = useLines(), nameOf = useNameOf(), foot = useContext(FootContext), client = useQueryClient(), { edit, report } = useAbilities()
+  const [who, setWho] = useState<number | null>(null), [busy, setBusy] = useState(false)
+  const { data: faces = [] } = useQuery({ queryKey: ['image-persons', imageId, 'faces'], queryFn: () => api.images.faces(imageId), staleTime: 120_000 })
+  const { data: persons = [] } = useQuery({ queryKey: ['persons'], queryFn: api.persons.list })
+  const { data: relations = [] } = useQuery({ queryKey: ['relations'], queryFn: api.relations.list })
+  const people = useMemo(() => persons.filter(p => !p.is_placeholder), [persons])
+  async function name(face: number, person: number | null) {
+    setBusy(true)
+    try { await api.face.name(face, person); await client.invalidateQueries() } catch (e) { report(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
+  }
+  if (!faces.length || lines && !foot) return null
+
+  const rows = faces.map(f => {
+    const on = f.person_id != null && f.cluster_id != null ? { ...f, person_id: f.person_id, cluster_id: f.cluster_id } : null
+    const open = on ? onPerson(on) : undefined
+    const row = lines ? <>
+      <PhotoFace face={f.face_id} person={f.person_id} />
+      {on && <span className="min-w-0 text-left">
+        <span className="block leading-tight">{nameOf(on) ?? t('images.unnamed')}</span>
+        <LineLetters lines={lines.of.get(on.person_id) ?? []} className="text-xs" />
+      </span>}
+    </> : <>
+      <img src={api.faceThumbnailUrl(f.face_id, 96)} alt="" className="w-10 h-10 rounded object-cover shrink-0 bg-raised" />
+      {on && <span className="min-w-0 break-words">{nameOf(on) ?? t('images.unnamed')}</span>}
+    </>
+    const cls = lines ? 'flex items-center gap-2 pl-1 pr-3 py-1 rounded-full text-sm max-w-72' : `${on ? 'flex-1' : ''} min-w-0 flex items-center gap-3 px-2 py-1 rounded-lg text-sm text-left`
+    return (
+      <li key={f.face_id} data-face={f.face_id} className="flex items-center">
+        {open ? <button type="button" onClick={open} className={`${cls} hover:bg-veil/8 transition-colors`}>{row}</button> : <span className={cls}>{row}</span>}
+        {!on && (edit ? <Button disabled={busy} onClick={() => setWho(f.face_id)}>{t('hub.who.title')}</Button> : <span className="text-sm text-soft">{t('images.unnamed')}</span>)}
+        {on && edit && <>
+          <IconButton icon="edit" label={t('hub.desk.other')} disabled={busy} onClick={() => setWho(f.face_id)} />
+          <IconButton icon="close" label={t('hub.desk.unname')} disabled={busy} onClick={() => void name(f.face_id, null)} />
+        </>}
+      </li>
+    )
+  })
+  return <>
+    {lines ? createPortal(
+      <section aria-label={t('images.onPhoto')} className="px-5 py-3"><ul className="flex flex-wrap justify-center gap-x-2 gap-y-1">{rows}</ul></section>, foot!,
+    ) : <section>
+      <h3 className="mb-1.5 text-sm font-semibold">{t('images.onPhoto')}</h3>
+      <ul className="-mx-2">{rows}</ul>
+    </section>}
+    {who != null && <OverPhoto onEscape={() => setWho(null)}>
+      <PersonPicker persons={people} excludeIds={new Set()} relations={relations} label={t('hub.who.title')} onClose={() => setWho(null)} onSelect={p => { setWho(null); void name(who, p.id) }} />
+    </OverPhoto>}
+  </>
+}
+
 /** When it was taken, who is on it, what it belongs to, and where the file is. */
-export function PhotoFacts({ img, camera, size, persons, onPerson, events = [], onEvent, children }: {
+export function PhotoFacts({ img, camera, size, onPerson, events = [], onEvent, children }: {
   img: ImageItem
   camera?: string
   size?: string
-  persons: ImagePerson[]
   /** Nothing: this person cannot be opened from here. */
   onPerson: (person: ImagePerson) => (() => void) | undefined
   events?: PersonEvent[]
@@ -164,9 +229,6 @@ export function PhotoFacts({ img, camera, size, persons, onPerson, events = [], 
   children?: ReactNode
 }) {
   const t = useT()
-  const lines = useLines()
-  const nameOf = useNameOf()
-  const foot = useContext(FootContext)
   const { files, photo, share: Share } = useAbilities()
   return (
     <>
@@ -174,43 +236,7 @@ export function PhotoFacts({ img, camera, size, persons, onPerson, events = [], 
         <PhotoDate img={img} />
         {(children || Share) && <div className="mt-3 flex flex-wrap items-center gap-2">{children}{Share && <Share key={img.id} kind="images" ids={[img.id]} />}</div>}
       </div>}
-      {photo ? <photo.Known key={img.id} img={img} /> : lines ? foot && persons.length > 0 && createPortal(
-        <section aria-label={t('images.onPhoto')} className="px-5 py-3">
-          <ul className="flex flex-wrap justify-center gap-x-2 gap-y-1">
-            {persons.map(p => {
-              const open = onPerson(p), own = lines.of.get(p.person_id) ?? []
-              const row = <>
-                <PhotoFace on={p} />
-                <span className="min-w-0 text-left">
-                  <span className="block leading-tight">{nameOf(p) ?? t('images.unnamed')}</span>
-                  <LineLetters lines={own} className="text-xs" />
-                </span>
-              </>
-              const cls = 'flex items-center gap-2 pl-1 pr-3 py-1 rounded-full text-sm max-w-72'
-              return <li key={p.person_id}>{open
-                ? <button type="button" onClick={open} className={`${cls} hover:bg-veil/8 transition-colors`}>{row}</button>
-                : <span className={cls}>{row}</span>}</li>
-            })}
-          </ul>
-        </section>, foot,
-      ) : persons.length > 0 && (
-        <section>
-          <h3 className="mb-1.5 text-sm font-semibold">{t('images.onPhoto')}</h3>
-          <ul className="-mx-2">
-            {persons.map(p => {
-              const open = onPerson(p)
-              const row = <>
-                <img src={api.faceThumbnailUrl(p.face_id, 96)} alt="" className="w-10 h-10 rounded object-cover shrink-0 bg-raised" />
-                <span className="min-w-0 break-words">{nameOf(p) ?? t('images.unnamed')}</span>
-              </>
-              const line = 'w-full flex items-center gap-3 px-2 py-1 rounded-lg text-sm text-left'
-              return <li key={p.person_id}>{open
-                ? <button type="button" onClick={open} className={`${line} hover:bg-veil/8 transition-colors`}>{row}</button>
-                : <span className={line}>{row}</span>}</li>
-            })}
-          </ul>
-        </section>
-      )}
+      {photo ? <photo.Known key={img.id} img={img} /> : <FacesOnPhoto key={img.id} imageId={img.id} onPerson={onPerson} />}
       {!photo && events.length > 0 && (
         <section>
           <h3 className="mb-1.5 text-sm font-semibold">{t('tab.events')}</h3>

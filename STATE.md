@@ -6,19 +6,19 @@ Updated: 2026-12-29. Keep this to one page: `/agentic-code:save-work` rewrites i
 Mnemosyne: a local-first family photo and genealogy desktop app (FastAPI + SQLite, React/TS), with a hub for relatives. Every change goes through a PR that the user tests and merges; a merge to `main` is a release for Windows, macOS and Linux.
 
 ## Now
-- **Everything up to PR #17 is on `main`** (2026-12-29), open: `fix/tree-second-partner` (couples without a marriage in the tree, the tools of the tree on the hub); the server needs an update after it. Schema v28, hub schema 16.
+- **Everything up to PR #18 is on `main`** (2026-12-29), open: `fix/faces-on-a-photo` (an open photo lists every face and names can be put right there; a name put right on the hub comes home). It changes the app only, the server needs no update for it. Schema v28, hub schema 16.
 - **Releases:** 62 has the scan of photos pulled from the hub (#13), but its scan **erases their dates**. Build 66 mends that. The merge of #16 started the next one, with nothing new for the app. If the macOS runner is missing: `gh run rerun <id> --failed`.
-- **The hub's server** runs #17 since 2026-12-29, as on `main`. The address and the way in are in the agent's memory: the repository is public. Five checked copies from before the updates are in `/var/lib/mnemosyne-hub/before-2026-12-2*`; delete them when all is well.
+- **The hub's server** runs #18 since 2026-12-29, as on `main`. The address and the way in are in the agent's memory: the repository is public. Six checked copies from before the updates are in `/var/lib/mnemosyne-hub/before-2026-12-2*`; delete them when all is well.
 - **Boxes of faces on the hub:** an upload put them in the wrong place on photos over 2560 px. Mended in #17, and the ones on the server by hand (2026-12-29). The two trees from before are in `staging/faces-before-2026-12-29` on the server, delete when all is well.
 - **No backup of the hub, by the user's decision** (2026-12-26). The keys of the trial are in `~/mnemosyne-backup-key`.
-- **The user's install** is `/opt/mnemosyne`, build 62, with their real project. Leave the data alone.
+- **The user's install** is `/opt/mnemosyne`, build 73, with their real project. Leave the data alone.
 - **By design:** the hub keeps the pixels and the date of an uploaded photo, no camera and no place, and deletes the original once accepted.
 - **Not explained:** a photo once stayed *Not scanned yet* after a scan; no trial on a copy repeated it. A scan now shows its error, so ask what the page says.
 - **Never tried:** Windows and macOS by hand, an iPhone.
 
 ## Waiting on the user
 - Look at the whole names on a real phone; they were only tried in a browser of that size.
-- Install build 66 here and on the other computers. Until then no scan of newly pulled photos.
+- Install build 73 or later on the other computers too. Until then no scan of newly pulled photos there.
 - Send the invitations with `dist/utmutato/` (made by `node scripts/relatives_guide_page.mjs`). Everybody is invited as an editor; the guide says so. Two editors from before are reviewed until switched on *Members*.
 - Keep the disk's header and the keys in VeraCrypt; set the living in the share profile to *Everything*; send a photo from an iPhone and from their own phone.
 - **To decide:**

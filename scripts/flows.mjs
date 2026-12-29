@@ -124,6 +124,17 @@ const FLOWS = {
     await h.click({ text: tr('Törlés', 'Clear'), in: SELECTION }); await h.gone(SELECTION)
     await h.click({ text: tr('Lista', 'List'), in: 'main' }); await h.sees({ text: tr('Fájl', 'File'), in: 'main' })
   },
+  /** Every face of a photo is listed, and who it is can be put right there. Esc takes only the choice away. */
+  async faces(h) {
+    const row = '[data-face]:has(button img)', pencil = `${row} button[aria-label="${tr('Ez valaki más', 'It is somebody else')}"]`
+    await h.click(tab('images')); await h.click({ text: tr('Van arc', 'Has a face'), in: 'main [role=radiogroup]' }); await h.click(PHOTO)
+    if (look === 'album') { await h.sees('.photo-page [data-face]'); await h.click('.photo-page button[aria-label="' + tr('Teljes méret', 'Full size') + '"]') }
+    await h.sees('.photo-viewer [data-face]')
+    const named = `!!document.querySelector(${JSON.stringify(`.photo-viewer ${pencil}`)})`      // the first photo may have only faces nobody named
+    for (let i = 0; i < 20 && !await h.run(named); i++) { await h.press('ArrowRight'); await h.sees('.photo-viewer [data-face]') }
+    await h.click(`.photo-viewer ${pencil}`); await h.sees('.over-photo input'); await h.see('who')
+    await h.press('ArrowRight'); await h.press('Escape'); await h.gone('.over-photo'); await h.sees('.photo-viewer')
+  },
   async events(h) {
     await h.click(tab('events')); await h.sees('main .grid img')
     await h.click({ text: tr('Mind', 'All'), in: 'main' })

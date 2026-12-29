@@ -1,4 +1,4 @@
-import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, WindowBrowser, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareKind, ShareBefore, ShareSummary, ShareCounts, ShareOptions, SharePreview, ShareContents, ShareAnswer, ShareItem, ShareStay, ShareStayChoices, ShareSignal, ShareSortingList, ShareAnswered, ShareMembershipList, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance, DocumentLook } from './types'
+import type { ScanStatus, MaintenanceStatus, Stats, Cluster, FaceInfo, FaceOnPhoto, SimilarFaceInfo, Project, ConnectionsData, ClusterConnection, ImageItem, ImagesPage, FsListing, PersonFull, Relation, ImagePerson, LinkedCluster, PersonDocument, DocumentType, Source, Citation, PersonNote, DocumentNote, NoteCitation, PersonEvent, GedcomPreview, GedcomImportDecision, GedcomImportStats, GedcomRollbackStatus, MergePreviewResponse, MergeDecision, MergeOptions, MergeStats, UpdateStatus, DuplicateGroup, AiSettings, AiModel, AiModelCatalog, AiProvider, WebResearchSettings, WindowBrowser, ChatThread, ChatMessage, ChatStreamEvent, DocumentAiSettings, TranscriptBatch, TranscriptBatchDetail, TranscriptPageFull, TranscriptStatus, TranscriptQuestion, PlaceUsage, FieldValueMap, LibraryRoot, ShareProfile, ShareRules, ShareKind, ShareBefore, ShareSummary, ShareCounts, ShareOptions, SharePreview, ShareContents, ShareAnswer, ShareItem, ShareStay, ShareStayChoices, ShareSignal, ShareSortingList, ShareAnswered, ShareMembershipList, HubSettings, HubStatus, HubJob, HubLink, HubBranch, PullChoice, HubContribution, HubAcceptance, DocumentLook } from './types'
 
 const BASE = '/api'
 
@@ -141,6 +141,9 @@ export const api = {
   face: {
     assign: (faceId: number, clusterId: number) =>
       patch<{ ok: boolean }>(`${BASE}/faces/${faceId}`, { cluster_id: clusterId }),
+    /** Null: nobody knows who it is. */
+    name: (faceId: number, personId: number | null) =>
+      put<{ ok: boolean }>(`${BASE}/faces/${faceId}/person`, { person_id: personId }),
     batchAssign: (faceIds: number[], clusterId: number) =>
       post<{ ok: boolean; count: number }>(
         `${BASE}/faces/batch-assign`,
@@ -471,6 +474,8 @@ export const api = {
       fetchJson<ImageItem>(`${BASE}/images/${id}`),
     persons: (id: number) =>
       fetchJson<ImagePerson[]>(`${BASE}/images/${id}/persons`),
+    faces: (id: number) =>
+      fetchJson<FaceOnPhoto[]>(`${BASE}/images/${id}/faces`),
     /** Null: the date of the file is back. */
     setDate: (ids: number[], date: string | null) =>
       post<{ ok: boolean; count: number; given_date: string | null }>(`${BASE}/images/given-date`, { image_ids: ids, date }),

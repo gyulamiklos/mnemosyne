@@ -64,6 +64,10 @@ class FaceAssignRequest(BaseModel):
     cluster_id: int
 
 
+class FacePersonRequest(BaseModel):
+    person_id: int | None
+
+
 class BatchFaceAssignRequest(BaseModel):
     face_ids: list[int]
     cluster_id: int
