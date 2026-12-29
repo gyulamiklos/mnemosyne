@@ -223,9 +223,10 @@ function buildSvg(
   return out.join('\n')
 }
 
-/** Whether the last pixel of a canvas was drawn. One larger than the browser allows stays empty, without an error. */
+/** Whether the last pixel of a canvas was drawn. One larger than the browser allows stays empty, without an error.
+ *  A tree half a pixel wide more than its canvas covers that pixel only partly, so any colour counts. */
 const reached = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
-  try { return ctx.getImageData(w - 1, h - 1, 1, 1).data[3] === 255 } catch { return false }
+  try { return ctx.getImageData(w - 1, h - 1, 1, 1).data[3] > 0 } catch { return false }
 }
 
 /** Asks the browser itself: the limits differ, and none of them says its own. */
