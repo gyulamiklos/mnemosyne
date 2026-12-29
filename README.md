@@ -48,6 +48,8 @@ There is also a timeline of events, a finder for how two people are related, sta
    | macOS 11 or newer | `Mnemosyne-mac.zip` | `Mnemosyne.app` |
    | Linux, glibc 2.35 or newer | `Mnemosyne-linux.tar.gz` | `./Mnemosyne/Mnemosyne` |
 
+   The Mac file can arrive a little later than the others. If it is missing, take it from the [release before](https://github.com/gyulamiklos/mnemosyne/releases).
+
 2. **Scan.** On the *Scan* tab choose the folder of your photos. The first scan also downloads the face recognition model, about 300 MB.
 3. **Name the faces** on the *Clusters* tab.
 4. **Build the tree** on the *Genealogy* tab, and link each person to their faces.

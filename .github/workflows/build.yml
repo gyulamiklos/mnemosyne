@@ -9,8 +9,23 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  # Once for the whole run, so that a job that is run again on a later day keeps the version.
+  # The number goes on after build 77 of the repository before this one: installed apps
+  # compare the day and then the number.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        run: echo "tag=build-$(date +%Y%m%d)-$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -18,103 +33,80 @@ jobs:
           - os: windows-latest
             name: windows
             asset: Mnemosyne-windows.zip
-          - os: macos-latest
-            name: mac
-            asset: Mnemosyne-mac.zip
           # The oldest supported runner: a PyInstaller build runs on the glibc it was
           # built against and newer, not older.
           - os: ubuntu-22.04
             name: linux
             asset: Mnemosyne-linux.tar.gz
+    uses: ./.github/workflows/bundle.yml
+    with:
+      os: ${{ matrix.os }}
+      name: ${{ matrix.name }}
+      asset: ${{ matrix.asset }}
+      version: ${{ needs.version.outputs.tag }}
 
-    runs-on: ${{ matrix.os }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Build frontend
-        working-directory: frontend
-        run: npm ci && npm run build
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: pip
-
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt pyinstaller aiofiles
-
-      - name: Write version (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $date = (Get-Date -Format "yyyyMMdd")
-          "build-$date-${{ github.run_number }}" | Out-File -FilePath version.txt -Encoding utf8 -NoNewline
-
-      - name: Write version (macOS, Linux)
-        if: runner.os != 'Windows'
-        run: printf "build-$(date +%Y%m%d)-${{ github.run_number }}" > version.txt
-
-      - name: Build with PyInstaller
-        run: pyinstaller mnemosyne.spec --clean --noconfirm
-
-      - name: Package (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Compress-Archive -Path dist\Mnemosyne\* -DestinationPath Mnemosyne-windows.zip
-
-      - name: Package (macOS)
-        if: runner.os == 'macOS'
-        run: cd dist && zip -r ../Mnemosyne-mac.zip Mnemosyne.app
-
-      # A tarball, not a zip: the updater extracts it with tarfile, which keeps the
-      # executable bits that zipfile drops (see backend/updater.py, ASSET_NAME).
-      - name: Package (Linux)
-        if: runner.os == 'Linux'
-        run: tar -czf Mnemosyne-linux.tar.gz -C dist Mnemosyne
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Mnemosyne-${{ matrix.name }}
-          path: ${{ matrix.asset }}
-          if-no-files-found: error
+  # On its own: GitHub often has no macOS runner for a long time, and the others do not wait for it.
+  mac:
+    needs: version
+    uses: ./.github/workflows/bundle.yml
+    with:
+      os: macos-latest
+      name: mac
+      asset: Mnemosyne-mac.zip
+      version: ${{ needs.version.outputs.tag }}
 
   release:
-    needs: build
+    needs: [version, build]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.version.outputs.tag }}
 
     steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
 
       - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="build-$(date +%Y%m%d)-${{ github.run_number }}"
+          # A run that finishes late must not put its older build in front of a newer one.
+          newest=$(gh release list --limit 100 --json tagName --jq '[.[].tagName | split("-")[2] | tonumber] | max // 0')
+          latest=true
+          if [ "$newest" -gt "${TAG##*-}" ]; then latest=false; fi
           gh release create "$TAG" \
             artifacts/Mnemosyne-windows/Mnemosyne-windows.zip \
-            artifacts/Mnemosyne-mac/Mnemosyne-mac.zip \
             artifacts/Mnemosyne-linux/Mnemosyne-linux.tar.gz \
+            --target "$GITHUB_SHA" \
+            --latest="$latest" \
             --title "Mnemosyne — $TAG" \
             --notes "## Letöltés
 
           | Platform | Fájl |
           |----------|------|
           | Windows | \`Mnemosyne-windows.zip\` → kicsomagol, duplakattint \`Mnemosyne.exe\` |
-          | Mac | \`Mnemosyne-mac.zip\` → kicsomagol, \`Mnemosyne.app\` az Applications mappába |
+          | Mac | \`Mnemosyne-mac.zip\` → kicsomagol, \`Mnemosyne.app\` az Applications mappába. Később kerülhet ide, mint a többi |
           | Linux | \`Mnemosyne-linux.tar.gz\` → \`tar -xzf\`, majd \`./Mnemosyne/Mnemosyne\` |
 
           > **Első indításkor** az insightface modell (~300 MB) automatikusan letöltődik — ehhez internet szükséges."
+
+  # If no runner came, running the failed jobs again adds the file to the same release.
+  release-mac:
+    needs: [version, mac, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Mnemosyne-mac
+
+      - name: Add the Mac bundle to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh release upload "$TAG" Mnemosyne-mac.zip --clobber

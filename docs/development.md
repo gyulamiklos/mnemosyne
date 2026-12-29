@@ -17,7 +17,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Data | one project directory per family archive: `projects/<id>/` with its own DB, documents and `project.json` |
 | Schema | version stamped in the DB, idempotent migrations at startup (currently v28) |
 | Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the app window ([The app window](#the-app-window)). It records that port in `.mnemosyne-instance.json` in the app folder, and a second launch that finds it answering (`/api/update/status`) asks it for a window (`POST /api/app/window`), or opens a tab, and exits before importing `backend.main`. On Linux it also restores the system `LD_LIBRARY_PATH` before starting the browser, which otherwise loads the bundle's GLib and dies. The header's power button calls `POST /api/app/quit`, which raises SIGINT so uvicorn shuts down normally and the instance file is removed, with a daemon `os._exit` timer as the backstop |
-| CI | `.github/workflows/build.yml` — every pull request is built for Windows, macOS and Linux, with the bundles kept as artifacts on its run for testing; a push to `main` (a merged PR) builds again and publishes them as a release |
+| CI | `.github/workflows/build.yml` — every pull request is built for Windows, macOS and Linux, with the bundles kept as artifacts on its run for testing; a push to `main` (a merged PR) builds again and publishes a release ([The release](#the-release)). The steps for one system are in `bundle.yml` |
 | Tests | `tests/`, run by `scripts/check.sh` together with the build and the type check; many start a real hub or a real backend on a scratch folder. What a screen looks like is checked in a browser with `scripts/browser/` |
 | Working rules | [`CLAUDE.md`](../CLAUDE.md) — commits, verification, conventions, data-handling rules |
 
@@ -1069,7 +1069,7 @@ any  → error
 
 State is held in a module-level dict (`_state`) protected by a `threading.Lock`. All state transitions happen in daemon background threads.
 
-**Version format**: `build-YYYYMMDD-N` where N is `github.run_number` (not zero-padded). Comparison uses `_parse_version()` which returns `(int(date), int(run_number))` tuples — necessary because `"9" > "14"` as strings.
+**Version format**: `build-YYYYMMDD-N` where N is `github.run_number` plus 100 (not zero-padded). The 100 keeps the numbers above those of the repository before this one, whose builds are still installed. Comparison uses `_parse_version()` which returns `(int(date), int(run_number))` tuples — necessary because `"9" > "14"` as strings.
 
 **A local build carries a CI tag, not its own identity.** `build_win.bat` stamps `version.txt` from `git describe --tags --abbrev=0`, and the tags in this repo are the release tags CI creates. So an app built locally claims to be whichever release was last tagged, regardless of what is actually in the working tree — and the updater will happily offer to "update" it to a newer release, replacing a hand-built app with a CI one. That is usually what you want, but it means the version in the UI is a statement about the last tag, not about the code that is running. Bear it in mind before concluding from a version string that a build is old.
 
@@ -1105,6 +1105,14 @@ State is held in a module-level dict (`_state`) protected by a `threading.Lock`.
 The app exits via `os._exit(0)` (not `sys.exit`) one second after launching the updater script, to guarantee the process terminates even if FastAPI shutdown hooks are slow.
 
 **Unversioned builds**: when `current_version == 'dev'` the tag cannot be compared, so `_do_check()` reports status `dev_build` rather than `up_to_date` — claiming "up to date" here hides real updates. The UI surfaces it as its own state with a link to the release page. `apply_update()` still raises `RuntimeError` when `IS_FROZEN` is false.
+
+### The release
+
+`build.yml` publishes Windows and Linux as soon as both are built. The Mac bundle has a job of its own, and `release-mac` adds it to the same release later: GitHub often has no macOS runner within the 15 minutes it waits, and nobody got anything then. Such a run ends as failed although its release is out; `gh run rerun <id> --failed` tries the Mac again and adds the file.
+
+- **An app on a Mac meanwhile** finds a release without its file. `_do_check()` then has no `download_url` and reports nothing new, and the next check after the file has arrived offers it.
+- **The version is made once**, in a job of its own, so a job that is run again on another day still belongs to the same release.
+- **A run that finishes late** does not become the latest release if one with a higher number is already out.
 
 ### The app window
 
@@ -2342,7 +2350,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **New background job** → add it to `_busy()` in `launcher.py`, or closing the window cuts it off, and to `test_what_counts_as_running_work`
 - **New file bundled into the build** → add it to `datas` in `mnemosyne.spec` **and** read it via `MNEMOSYNE_BUNDLE_DIR`, not `MNEMOSYNE_APP_DIR` — see *Auto-update* for why the two are not interchangeable
 - **Change to the update scripts in `updater.py`** → the script text is only half of it. Keep the paths as script *arguments* (never interpolated into the file, which is read back in the platform's own encoding), keep the file pure ASCII, keep `robocopy`'s retries bounded and its exit code read, keep `_internal/version.txt` copied last, and make sure whatever new way the update can fail ends up in `result.txt` so `check_install_result()` and `_copy_ok()` can see it. A new failure state that reaches the user needs `install_failed` in `updater.py`, the `UpdateStatus` interface in `types.ts`, the red block in `UpdateBanner.tsx`, and its keys in **both** dictionaries. See *Auto-update → Verifying that the update landed* — an update path that can fail silently is the one bug in this repo that costs the user a 160 MB download every time they retry
-- **A release asset is renamed, or a platform is added** → `ASSET_NAME` in `updater.py`, the matrix `asset` field, the package step and the `gh release create` file list and notes table in `.github/workflows/build.yml`, a `build_<os>` script, and *Installation* / *System requirements* / the *Auto-update* platform table here. An asset the updater looks for under a name CI does not publish reads as `update_available: false` forever, with nothing saying why
+- **A release asset is renamed, or a platform is added** → `ASSET_NAME` in `updater.py`, the `asset` field, the `gh release create` file list and the notes table in `.github/workflows/build.yml`, the package step in `bundle.yml`, a `build_<os>` script, and *Installation* / *System requirements* / the *Auto-update* platform table here. An asset the updater looks for under a name CI does not publish reads as `update_available: false` forever, with nothing saying why
 - **Any generated script or file a platform tool reads back** (a `.bat` for `cmd.exe`, an `.sh`, an `.ini`) → decide its encoding deliberately. Python writes UTF-8; `cmd.exe` reads a batch file in the console **OEM** code page. Pass variable text as arguments and keep the file itself ASCII rather than hoping the two agree
 - **New streaming ZIP endpoint** → wrap the pipe in `NonSeekableWriter` (see *ZIP export*), otherwise the archive is silently corrupt on Windows
 - **New UI that removes a shared object from one person's page** (a document row, a linked cluster, anything a second person can also be attached to) → call the *unlink* endpoint, never the delete one — for documents that is `DELETE /api/documents/{id}/persons/{person_id}` via `api.documents.unlinkPerson()`. A person's page shows one person's view of something shared, so an X there means "not on this page"; wiring it to the delete endpoint destroys the object for everybody else too, with nothing on screen to warn the user. Deleting outright belongs on the tab that lists every owner. Invalidate both `['person-docs', personId]` and `['docs-all']` afterwards

@@ -1,10 +1,11 @@
 ---
 paths:
   - "backend/export_utils.py"
-  - "backend/share_filter.py"
+  - "backend/share_*.py"
   - "backend/merge_import.py"
   - "backend/gedcom_*.py"
-  - "frontend/src/components/ShareModal.tsx"
+  - "frontend/src/components/Share*.tsx"
+  - "frontend/src/shareRules.ts"
   - "frontend/src/components/ExportModal.tsx"
   - "frontend/src/components/TreeExportModal.tsx"
   - "frontend/src/components/MergeModal.tsx"
