@@ -1492,8 +1492,30 @@ class Myself(Strict):
 
 @root.put("/api/session/person", status_code=204)
 def say_who_i_am(body: Myself, caller: Reader, request: Request, conn: Db):
-    """Only said. `person_id` of the session changes when an administrator agrees."""
-    family.claim(conn, own_grant(caller, conn).member_id, person_chosen(request, conn, body.person_id))
+    """Of a viewer or a newcomer it is only said: `person_id` of the session changes when an administrator
+    agrees. The choice of an account counts at once. An editor picks from their draft, so the number is
+    looked up in the tree they see, or in the one named with `project`."""
+    if caller.account is None:
+        family.claim(conn, own_grant(caller, conn).member_id, person_chosen(request, conn, body.person_id))
+        return
+    try:
+        if not accounts.choose_person(conn, caller.account.id, own_person_chosen(caller, request, conn, body.person_id)):
+            raise HTTPException(401, "Session required")
+    except accounts.PersonTaken:
+        raise HTTPException(409, "This person belongs to another member. Ask an administrator")
+    except accounts.PersonSet:
+        raise HTTPException(409, "You are somebody in the tree already. Only an administrator can change it")
+
+
+def own_person_chosen(caller: Caller, request: Request, conn: sqlite3.Connection, number: int | None) -> str | None:
+    """The same number can be somebody else in live, and whoever is only in a draft cannot be chosen."""
+    if number is None:
+        return None
+    with tree_access(request, caller, conn).reading() as db:
+        stable_id = live.person_stable_id(db, number)
+    if person_number(request, conn, stable_id) is None:
+        raise HTTPException(422, "There is no such person in the tree")
+    return stable_id
 
 
 # --- the administrator -----------------------------------------------------------------
