@@ -164,6 +164,8 @@ export const sending = {
   say(note: string) { set(now.items, note) },
   /** Does not wait for the next attempt. */
   hurry: () => wake?.(),
+  /** What has arrived is with the family or the administrator now: the page that says “only you see it” is of before. */
+  passedOn() { if (now.phase === 'done') sending.clear() },
   clear() { round++; now.items.forEach(forgetThumb); set([], ''); wake?.() },
 }
 const forgetThumb = (i: Item) => { if (i.thumb) URL.revokeObjectURL(i.thumb) }

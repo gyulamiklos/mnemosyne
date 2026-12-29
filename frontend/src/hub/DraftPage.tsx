@@ -9,6 +9,7 @@ import { useWide } from './frame'
 import { useAgo } from './people'
 import { href, navigate, openOver, stays, useOverlay } from './route'
 import { counted, Groups, LIST, REASONS, LoadingRows, secondsOf, settle, stateKey, TONE, useWrong, Words } from './Review'
+import { sending } from './sending'
 import { Sheet } from './Sheet'
 import { Problem, say } from './states'
 import type { Decided, Draft, Said, Told } from './types'
@@ -91,7 +92,7 @@ export function SubmitSheet({ onClose }: { onClose: () => void }) {
       setWrong(publishes && error.about.open && !open.length ? t('hub.draft.decide') : wrongWords(error))
       return
     }
-    setText(''); clear()
+    setText(''); clear(); sending.passedOn()
     // An administrator can have changed meanwhile whether this editor is reviewed.
     const live = !admin && (after as Draft | null)?.state !== 'submitted'
     if (live) onClose()             // on with what they were at

@@ -13,6 +13,7 @@ import { PersonRow, Portrait, useAgo, useNameOf } from './people'
 import { counted, LoadingRows, secondsOf, useWrong, Words } from './Review'
 import { href, navigate, openOver, stays } from './route'
 import { PersonPicker } from './Search'
+import { sending } from './sending'
 import { Sheet } from './Sheet'
 import { Problem, say } from './states'
 import type { Brief, SentCard, Upload, UploadAnswer, UploadQuestion } from './types'
@@ -259,6 +260,7 @@ export function SettlingSheet({ what, onClose }: { what: string; onClose: () => 
     if (error) { setWrong(error.status === 409 && error.about.open ? t('hub.settle.stillOpen') : wrongWords(error)); return }
     setText('')
     const instead = other?.(answer as T)
+    if (which === 'submit' && instead !== 'draft') sending.passedOn()
     if (instead) { done = instead === 'home' ? 'hub.settle.inTree' : 'hub.draft.decide'; to = instead }
     if (!to) onClose(); else if (here()) navigate(href(to), { replace: true })
     say(t(done))

@@ -85,7 +85,7 @@ const first = sample => async () => {
   }
   await choose(h, paths); await h.until('no pictures', `document.querySelectorAll('[data-sending] img').length === 2`); await top(h)
   await shot(h, 'foto-2', [{ text: '2 kép küldése' }])
-  await h.tap({ text: '2 kép küldése' }); await h.sees({ text: 'A vázlatodba került' }); await sleep(400); await shot(h, 'foto-3', [{ text: 'Közzéteszem' }])
+  await h.tap({ text: '2 kép küldése' }); await h.sees({ text: 'Még egy lépés van hátra' }); await sleep(400); await shot(h, 'foto-3', [{ text: 'Közzéteszem' }])
   await h.tap({ text: 'Közzéteszem' }); await h.sees('[role=dialog]'); await h.tap('[role=dialog] footer button:last-child'); await h.gone('[data-draft-bar]')
 
   // The same person at a computer, with the name and the password from the phone.

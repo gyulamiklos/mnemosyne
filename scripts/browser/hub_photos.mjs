@@ -151,7 +151,7 @@ async function journey(sample, role) {
 
   step('send'); await h.go('#/photos'); await h.tap('main a[href="#/send"]'); await h.sees({ text: 'Fényképek kiválasztása' }); await h.see('send', { shot: false })
   await send(h, role, { note: viewer && 'A kerti ünnep', meanwhile: async () => { await h.tap('nav a[href="#/"], nav a[href="#/home"]'); await h.sees({ text: 'Fényképek küldése' }); await h.go('#/send'); await h.sees('[data-sending]') } })
-  await h.sees({ text: viewer ? 'Köszönjük!' : role === 'editor' ? 'A vázlatodba került' : 'Minden elment' }); await h.see('done')
+  await h.sees({ text: viewer ? 'Köszönjük!' : role === 'editor' ? 'Még egy lépés van hátra' : 'Minden elment' }); await h.see('done')
   const after = (await h.get('/photos')).photos.length
   check(after === photos.length + (viewer ? 0 : 3), `there are ${after} photos after 3 were sent to ${photos.length}`)
   if (!viewer) { await h.tap({ text: 'Megnézem a fotókat' }); await h.sees({ text: `${after} fénykép` }) }
