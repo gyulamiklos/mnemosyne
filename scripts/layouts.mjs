@@ -181,6 +181,19 @@ for (const look of ['base', 'album', 'branches']) for (const [who, couples] of [
 const chain = treeOf([[1, 2, 10], [1, 3, 11, 12], [6, 2, 13, 14], [6, 7, 15, 16, 17]], 2)
 holds('several marriages in a row: nobody hangs in the air', whole(chain, 2) && beside(chain, 6, 2) && !chain.ids.has(7) && !chain.ids.has(3))
 
+// 1 and 2 have 3; 3 has 5 with 4, and 5 has 7 with 6. No marriage is written down.
+for (const look of ['base', 'album', 'branches']) for (const descendants of [1, 2, 3]) {
+  const relations = relationsOf([[1, 2, 3, 8], [3, 4, 5], [5, 6, 7]]).filter(r => r.type === 'parent')
+  const { ids } = treePeople(1, new Set([1, 2, 3, 4, 5, 6, 7, 8]), relations, { ...DEPTH, descendants }, new Map())
+  const place = (visible, what) => {
+    const maps = buildRelationMaps(relations, visible), rows = assignGenerations(1, visible, maps), geometry = treeGeometry(look)
+    const x = layoutBranches({ probandId: 1, visibleIds: visible, maps, genMap: rows, sexOf: () => null, geometry })
+    for (const [a, b] of [[1, 2], [3, 4], [5, 6]]) if (visible.has(a)) holds(`${look}, ${descendants} down, ${what}: ${b} does not stand beside ${a}`, beside({ x, rows, geometry }, a, b))
+  }
+  place(ids, 'the last child is not shown')
+  place(new Set([...ids].filter(id => id !== 7)), 'closed under the last couple')
+}
+
 { // Many invented families in which every third person marries again, seen from everybody.
   let seed = 11
   const chance = n => (seed = (seed * 48271) % 2147483647) % n

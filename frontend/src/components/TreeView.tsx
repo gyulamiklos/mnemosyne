@@ -421,7 +421,7 @@ function TreeTools({ zoom, onZoom, onActualSize, onFit, onExport, pinned, onPin,
     </span>
   )
   return (
-    <div role="group" aria-label={t('ui.tools')} className="tree-tools ml-auto pointer-events-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 p-1 rounded-xl bg-popover shadow-xl">
+    <div role="group" aria-label={t('ui.tools')} className="tree-bar ml-auto pointer-events-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 p-1 rounded-xl bg-popover shadow-xl">
       <span className="flex flex-wrap items-center">
         {depth(t('treeView.ancestors'), ancestors, onAncestors)}
         {depth(t('treeView.descendants'), descendants, onDescendants)}
