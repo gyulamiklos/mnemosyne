@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useEffect, useLayoutEffect } from 'react'
+import { memo, useState, useRef, useMemo, useEffect, useLayoutEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PersonFull, Relation } from '../types'
 import { api } from '../api'
@@ -10,7 +10,7 @@ import { useSettings, displayPersonName, displayInitials, useT } from '../Settin
 // ── Constants ─────────────────────────────────────────────────────────────────
 import { onlyChildPath, spouseAnchor, treeGeometry, type TreeGeometry } from '../treeGeometry'
 import { layoutBranches } from '../branchLayout'
-import { assignGenerations, buildRelationMaps, treePeople } from '../treePeople'
+import { assignGenerations, buildRelationMaps, treePeople, WHOLE_TREE } from '../treePeople'
 import { CASING, ribbons, STRAND, stations, strands, type Station } from '../lineStrands'
 import { LineLetters, lineColour, RingAvatar, useLines } from '../lineMarks'
 import type { FamilyLines } from '../familyLines'
@@ -29,8 +29,8 @@ interface LayoutNode {
 type EdgeType = 'spouse' | 'couple-stem' | 'couple-bar' | 'child-drop' | 'child-single'
 interface EdgeSpec { key: string; type: EdgeType; x1: number; y1: number; x2: number; y2: number; /** The two of a marriage. */ couple?: [number, number] }
 
-/** Height of the bar with the tools of the portrait tree. */
-const TOOLS = 60
+/** Below this nobody can be read, and a pin shows where the person in the middle is. */
+const FAR = 0.2
 
 function clamp(v: number, lo: number, hi: number) { return Math.max(lo, Math.min(hi, v)) }
 
@@ -250,7 +250,7 @@ function nameSize(name: string, zoom: number, { min, max, rows, width, height, l
  * The person as a print: the face as wide as the card, the name on the same sheet under it.
  * As the tree is zoomed out the name grows, and only the years stay with it.
  */
-function PortraitCard({ person, selected, isProband, zoom, face, width }: {
+const PortraitCard = memo(function PortraitCard({ person, selected, isProband, zoom, face, width }: {
   person: PersonFull
   selected: boolean
   isProband: boolean
@@ -296,13 +296,13 @@ function PortraitCard({ person, selected, isProband, zoom, face, width }: {
       </span>
     </button>
   )
-}
+})
 
 /**
  * The person as an oval portrait with a white edge, the name centred under it, and no card.
  * The name grows as the tree is zoomed out.
  */
-function OvalPortrait({ person, selected, isProband, zoom, face, oval }: {
+const OvalPortrait = memo(function OvalPortrait({ person, selected, isProband, zoom, face, oval }: {
   person: PersonFull
   selected: boolean
   isProband: boolean
@@ -346,13 +346,13 @@ function OvalPortrait({ person, selected, isProband, zoom, face, oval }: {
       </span>
     </button>
   )
-}
+})
 
 /**
  * The person as a station on the lines: a round portrait with its ring, the name on the outer side.
  * The name grows as the tree is zoomed out, as far as its longest word leaves room.
  */
-function StationPerson({ person, selected, isProband, zoom, label, geometry }: {
+const StationPerson = memo(function StationPerson({ person, selected, isProband, zoom, label, geometry }: {
   person: PersonFull
   selected: boolean
   isProband: boolean
@@ -393,10 +393,10 @@ function StationPerson({ person, selected, isProband, zoom, label, geometry }: {
       </span>
     </button>
   )
-}
+})
 
 /** The tools of the tree in one place: how much of it, how large, and what to do with it. */
-function TreeTools({ zoom, onZoom, onActualSize, onFit, onExport, pinned, onPin, ancestors, onAncestors, descendants, onDescendants }: {
+function TreeTools({ zoom, onZoom, onActualSize, onFit, onExport, pinned, onPin, ancestors, onAncestors, descendants, onDescendants, sides, onSides, whole, onWhole }: {
   zoom: number
   onZoom: (factor: number) => void
   onActualSize: () => void
@@ -410,23 +410,32 @@ function TreeTools({ zoom, onZoom, onActualSize, onFit, onExport, pinned, onPin,
   onAncestors: (step: 1 | -1) => void
   descendants: number
   onDescendants: (step: 1 | -1) => void
+  sides: number
+  onSides: (step: 1 | -1) => void
+  whole: boolean
+  onWhole: () => void
 }) {
   const t = useT()
-  const depth = (label: string, value: number, onStep: (step: 1 | -1) => void) => (
-    <span role="group" aria-label={label} className="flex items-center">
+  const depth = (label: string, value: number, onStep: (step: 1 | -1) => void, { least = 1, less = t('treeView.lessOf', { what: label }), more = t('treeView.moreOf', { what: label }), tip }: { least?: number; less?: string; more?: string; tip?: string } = {}) => (
+    <span role="group" aria-label={label} title={tip} className="flex items-center">
       <span className="pl-2 pr-1 text-xs text-soft">{label}</span>
-      <IconButton icon="minus" label={t('treeView.lessOf', { what: label })} onClick={() => onStep(-1)} disabled={value <= 1} />
+      <IconButton icon="minus" label={less} onClick={() => onStep(-1)} disabled={value <= least} />
       <span className="w-4 text-center text-xs font-medium tabular-nums">{value}</span>
-      <IconButton icon="plus" label={t('treeView.moreOf', { what: label })} onClick={() => onStep(1)} disabled={value >= 6} />
+      <IconButton icon="plus" label={more} onClick={() => onStep(1)} disabled={value >= 6} />
     </span>
   )
   return (
-    <div role="group" aria-label={t('ui.tools')} className="tree-bar ml-auto pointer-events-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 p-1 rounded-xl bg-popover shadow-xl">
-      <span className="flex flex-wrap items-center">
-        {depth(t('treeView.ancestors'), ancestors, onAncestors)}
-        {depth(t('treeView.descendants'), descendants, onDescendants)}
+    <div role="group" aria-label={t('ui.tools')} className="tree-bar ml-auto pointer-events-auto flex flex-wrap items-center justify-end gap-x-1 @2xl:gap-x-3 gap-y-1 p-1 rounded-xl bg-popover shadow-xl">
+      <span className="flex flex-wrap items-center justify-end">
+        {/* In the whole tree there is nothing to count. */}
+        {!whole && <>
+          {depth(t('treeView.ancestors'), ancestors, onAncestors)}
+          {depth(t('treeView.descendants'), descendants, onDescendants)}
+          {depth(t('treeView.lateral'), sides, onSides, { least: 0, less: t('treeView.lateralLess'), more: t('treeView.lateralMore'), tip: t('treeView.lateralTip') })}
+        </>}
       </span>
       <span className="flex items-center">
+        <Button variant="quiet" title={whole ? undefined : t('treeView.wholeTitle')} onClick={onWhole}>{t(whole ? 'hub.tree.near' : 'hub.tree.whole')}</Button>
         <IconButton icon="minus" label={t('treeView.zoomOut')} onClick={() => onZoom(0.8)} />
         <Button variant="quiet" title={t('treeView.actualSize')} onClick={onActualSize} className="min-w-13 px-1! tabular-nums">{Math.round(zoom * 100)}%</Button>
         <IconButton icon="plus" label={t('treeView.zoomIn')} onClick={() => onZoom(1.2)} />
@@ -462,8 +471,9 @@ export default function TreeView({
   const { NW, NH, PAD, face, oval, station } = geometry
   const lines = useLines()
   const containerRef = useRef<HTMLDivElement>(null)
-  const [pan,  setPan]  = useState({ x: 0, y: 0 })
-  const [zoom, setZoom] = useState(1)
+  const toolsRef = useRef<HTMLDivElement>(null)
+  /** How far the middle of the tree is from the middle of the window, and how large the tree is drawn. */
+  const [{ pan, zoom }, setView] = useState({ pan: { x: 0, y: 0 }, zoom: 1 })
   const dragOrigin = useRef<{ mx: number; my: number; px: number; py: number } | null>(null)
   const isDragging = useRef(false)
 
@@ -473,10 +483,13 @@ export default function TreeView({
   const setProbandId = lines ? lines.startFrom : setOwnFocus
   const [ancestorDepth,   setAncestorDepth]   = useState(3)
   const [descendantDepth, setDescendantDepth] = useState(3)
-  const lateralDepth = 1
+  const [lateralDepth,    setLateralDepth]    = useState(1)
+  const [whole,           setWhole]           = useState(false)
   const [collapsedIds,    setCollapsedIds]    = useState<Set<number>>(new Set())
   const [exportOpen,      setExportOpen]      = useState(false)
   const [activeSpouseOf,  setActiveSpouseOf]  = useState<Map<number, number>>(new Map())
+  /** What the close family gets back after the whole tree. */
+  const near = useRef({ collapsed: new Set<number>(), zoom: 1 })
 
   // ── Pinned proband ──────────────────────────────────────────────────────────
   // The person the tree opens on. Stored per project, because person ids are
@@ -519,7 +532,7 @@ export default function TreeView({
   }, [selectedId])
 
   // Reset collapse + active-spouse selection when proband changes
-  useEffect(() => { setCollapsedIds(new Set()); setActiveSpouseOf(new Map()) }, [probandId])
+  useEffect(() => { setCollapsedIds(new Set()); setActiveSpouseOf(new Map()); near.current.collapsed = new Set() }, [probandId])
 
   // Full children map for collapse count (uses all relations, not just visible)
   const fullChildrenOf = useMemo(() => {
@@ -587,8 +600,8 @@ export default function TreeView({
   }, [effectiveProbandId, relations])
 
   const people = useMemo(() => effectiveProbandId && persons.length
-    ? treePeople(effectiveProbandId, new Set(persons.map(p => p.id)), relations, { ancestors: ancestorDepth, descendants: descendantDepth, lateral: lateralDepth }, activeSpouseOf)
-    : null, [effectiveProbandId, persons, relations, ancestorDepth, descendantDepth, lateralDepth, activeSpouseOf])
+    ? treePeople(effectiveProbandId, new Set(persons.map(p => p.id)), relations, whole ? WHOLE_TREE : { ancestors: ancestorDepth, descendants: descendantDepth, lateral: lateralDepth }, activeSpouseOf)
+    : null, [effectiveProbandId, persons, relations, whole, ancestorDepth, descendantDepth, lateralDepth, activeSpouseOf])
 
   const nodes = useMemo(() => effectiveProbandId && people
     ? buildProbandLayout(effectiveProbandId, persons, relations, people.ids, collapsedIds, geometry)
@@ -629,46 +642,103 @@ export default function TreeView({
     return strands(places, parentsOf, lines?.of ?? NO_LINES, geometry)
   }, [places, layoutRelations, lines, geometry])
 
+  /** The window without the tools at its foot, which take more than one row where it is narrow. */
+  function room() {
+    const { width, height } = containerRef.current!.getBoundingClientRect()
+    const tools = (toolsRef.current?.offsetHeight ?? 36) + 24
+    return { width, height: height - tools, tools }
+  }
+
+  /** The size at which everybody is in the window. Only a tree somebody made large gets smaller than 0.15. */
+  function fitting() {
+    const { width, height } = room()
+    // The padding of the picture is margin enough.
+    return clamp(Math.min(width / bounds.canvasW, height / bounds.canvasH), whole || lateralDepth > 1 ? 0.001 : 0.15, 1.2)
+  }
+
   function resetView() {
     if (!containerRef.current || !nodes.length) return
-    const { width, height } = containerRef.current.getBoundingClientRect()
-    // The padding of the picture is margin enough; the tools below are left free.
-    setZoom(clamp(Math.min(width / bounds.canvasW, (height - TOOLS) / bounds.canvasH), 0.15, 1.2))
-    setPan({ x: 0, y: -TOOLS / 2 })
+    setView({ zoom: fitting(), pan: { x: 0, y: -room().tools / 2 } })
+  }
+
+  /** Where somebody stands, from the middle of the tree. */
+  function fromMiddle(id: number | null) {
+    const node = id === null ? undefined : nodeMap.get(id)
+    return node && { x: node.x - bounds.minX - bounds.canvasW / 2, y: node.y - bounds.minY - bounds.canvasH / 2 }
+  }
+
+  /**
+   * Somebody comes to the middle, but only as far as the tree reaches: no empty window on one side
+   * while relatives are cut off on the other.
+   */
+  function centre(id: number | null, scale: number) {
+    const at = fromMiddle(id)
+    if (!at) return
+    const { width, height, tools } = room()
+    const overX = Math.max(0, (bounds.canvasW * scale - width) / 2), overY = Math.max(0, (bounds.canvasH * scale - height) / 2)
+    setView({ zoom: scale, pan: { x: clamp(-at.x * scale, -overX, overX), y: clamp(-at.y * scale, -overY, overY) - tools / 2 } })
+  }
+
+  /** Larger or smaller around a point of the window, given from its middle: what is there stays there. */
+  function zoomBy(factor: number, point: { x: number; y: number }) {
+    moved.current = true
+    const least = Math.min(0.15, fitting())
+    setView(v => {
+      // From far away the steps are twice as large, or a large tree takes too many of them.
+      const next = clamp(v.zoom * (v.zoom < FAR ? factor ** 2 : factor), least, 3), by = next / v.zoom
+      return { zoom: next, pan: { x: point.x - (point.x - v.pan.x) * by, y: point.y - (point.y - v.pan.y) * by } }
+    })
+  }
+
+  /** The buttons zoom around the person in the middle of the tree while they are in sight, else around the middle of the window. */
+  function zoomStep(factor: number) {
+    const { width, height, tools } = room(), at = fromMiddle(selectedId ?? effectiveProbandId)
+    const x = pan.x + (at?.x ?? Infinity) * zoom, y = pan.y + (at?.y ?? Infinity) * zoom
+    const inSight = Math.abs(x) < width / 2 && y > -(height + tools) / 2 && y < (height - tools) / 2
+    zoomBy(factor, inSight ? { x, y } : { x: 0, y: -tools / 2 })
+  }
+
+  const turned = useRef(false)
+  function toggleWhole() {
+    turned.current = true; moved.current = false
+    if (whole) setCollapsedIds(near.current.collapsed)
+    else { near.current = { collapsed: collapsedIds, zoom }; setCollapsedIds(new Set()) }
+    setWhole(!whole)
   }
 
   useEffect(() => { resetView() }, []) // eslint-disable-line
 
   // Portraits: the whole tree stays fitted to the window, while the people and then their relations
-  // arrive and when the window changes, until the user moves it or chooses somebody. The chosen
-  // person comes to the middle only as far as the tree reaches: no empty window on one side while
-  // relatives are cut off on the other.
+  // arrive and when the window changes, until the user moves it or chooses somebody.
   const moved = useRef(false)
   const drawn = nodes.length > 0
   const fit = useRef(resetView)
   useLayoutEffect(() => { fit.current = () => { if (!moved.current && !selectedId) resetView() } })
   // Back at the pinned person the tree is shown whole again, wherever it was moved before.
   useLayoutEffect(() => { if (station && !selectedId) moved.current = false }, [station, selectedId, effectiveProbandId])
-  useLayoutEffect(() => { fit.current() }, [bounds])
+  // More or fewer people move the middle of the tree. Where it is not fitted again, the person it stands
+  // around keeps their place in the window.
+  const stood = useRef<{ id: number | null; geometry: typeof geometry; at: { x: number; y: number } }>(undefined)
+  useLayoutEffect(() => {
+    const before = stood.current, at = fromMiddle(effectiveProbandId)
+    stood.current = at && { id: effectiveProbandId, geometry, at }
+    if (turned.current) {
+      turned.current = false
+      if (whole || !selectedId) resetView()
+      else centre(selectedId, Math.max(near.current.zoom, 0.44))
+    } else if (!moved.current && !selectedId) resetView()
+    else if (at && before?.id === effectiveProbandId && before.geometry === geometry) {
+      setView(v => ({ ...v, pan: { x: v.pan.x + (before.at.x - at.x) * v.zoom, y: v.pan.y + (before.at.y - at.y) * v.zoom } }))
+    }
+  }, [bounds, whole]) // eslint-disable-line
   useEffect(() => {
     if (!drawn) return
     const resized = new ResizeObserver(() => fit.current())
     resized.observe(containerRef.current!)
     return () => resized.disconnect()
   }, [drawn])
-  useEffect(() => {
-    const node = selectedId ? nodeMap.get(selectedId) : undefined
-    if (!node) return
-    const { minX, minY, canvasW, canvasH } = bounds
-    const scale = Math.max(zoom, 0.44)     // the names grow as far as this, so they stay readable
-    const { width, height } = containerRef.current!.getBoundingClientRect()
-    const overX = Math.max(0, (canvasW * scale - width) / 2), overY = Math.max(0, (canvasH * scale - (height - TOOLS)) / 2)
-    setZoom(scale)
-    setPan({
-      x: clamp(-(node.x - minX - canvasW / 2) * scale, -overX, overX),
-      y: clamp(-(node.y - minY - canvasH / 2) * scale, -overY, overY) - TOOLS / 2,
-    })
-  }, [geometry, selectedId, effectiveProbandId]) // eslint-disable-line
+  // The names grow as far as 0.44, so they stay readable.
+  useEffect(() => { centre(selectedId, Math.max(zoom, 0.44)) }, [geometry, selectedId, effectiveProbandId]) // eslint-disable-line
 
   if (!nodes.length) {
     return (
@@ -680,6 +750,8 @@ export default function TreeView({
   }
 
   const { minX, minY, canvasW, canvasH } = bounds
+  /** Outside these the names have their largest and smallest size, so a card that stays the same is not drawn again: in a tree of a thousand every move of the wheel waited for it. */
+  const cardZoom = clamp(zoom, 0.5, 0.9)
   /** The small handles at a card keep a size that can be hit. */
   const handle = zoom < 0.8 ? 1.5 : 1
   /** Thin lines keep their width on the screen. */
@@ -698,28 +770,34 @@ export default function TreeView({
       onMouseMove={e => {
         if (!dragOrigin.current) return
         isDragging.current = true; moved.current = true
-        setPan({ x: dragOrigin.current.px + e.clientX - dragOrigin.current.mx, y: dragOrigin.current.py + e.clientY - dragOrigin.current.my })
+        const { px, py, mx, my } = dragOrigin.current
+        setView(v => ({ ...v, pan: { x: px + e.clientX - mx, y: py + e.clientY - my } }))
       }}
       onMouseUp={() => {
         if (dragOrigin.current && !isDragging.current) onClear?.()
         dragOrigin.current = null; isDragging.current = false
       }}
       onMouseLeave={() => { dragOrigin.current = null; isDragging.current = false }}
-      onWheel={e => { e.preventDefault(); moved.current = true; setZoom(z => clamp(z * (e.deltaY > 0 ? 0.9 : 1.1), 0.15, 3)) }}
+      onWheel={e => {
+        e.preventDefault()
+        const { left, top, width, height } = containerRef.current!.getBoundingClientRect()
+        zoomBy(e.deltaY > 0 ? 0.9 : 1.1, { x: e.clientX - left - width / 2, y: e.clientY - top - height / 2 })
+      }}
     >
         <div data-tools className="@container absolute bottom-3 inset-x-3 z-30 pointer-events-none cursor-default">
-         <div className="flex flex-wrap items-end justify-end @2xl:justify-between gap-x-4 gap-y-2">
-          {/* Where the lines have their colours, the key stands above the tree. */}
-          {!station && <p className={`hidden ${oval ? '@5xl:flex' : '@2xl:flex'} items-center gap-4 h-9 px-3 rounded-xl bg-popover shadow-xl text-xs text-soft`}>
+         <div ref={toolsRef} className="flex flex-wrap items-end justify-end @2xl:justify-between gap-x-4 gap-y-2">
+          {/* Where the lines have their colours, the key stands above the tree. Elsewhere it is there only where it fits beside the tools. */}
+          {!station && <p className={`hidden @min-[1170px]:flex items-center gap-4 h-9 px-3 rounded-xl bg-popover shadow-xl text-xs text-soft`}>
             <span className="flex items-center gap-1.5"><svg width="22" height="8" aria-hidden="true"><path d="M0 4h22" stroke="var(--tree-descent)" strokeWidth={oval ? 1.25 : 2} /></svg>{t('treeView.legendParent')}</span>
             <span className="flex items-center gap-1.5"><svg width="22" height="8" aria-hidden="true">{oval ? <path d="M0 2.5h22M0 5.5h22" stroke="var(--tree-marriage)" strokeWidth="1.25" /> : <path d="M0 4h22" stroke="var(--tree-marriage)" strokeWidth="3" strokeDasharray="4 3" />}</svg>{t('treeView.legendSpouse')}</span>
-            <span className="hidden @6xl:inline">{t('treeView.dragHint')}</span>
+            <span className="hidden @min-[1430px]:inline">{t('treeView.dragHint')}</span>
           </p>}
-          <TreeTools zoom={zoom} onZoom={f => { moved.current = true; setZoom(z => clamp(z * f, 0.15, 3)) }}
-            onActualSize={() => { moved.current = true; setZoom(1); setPan({ x: 0, y: 0 }) }}
+          <TreeTools zoom={zoom} onZoom={zoomStep}
+            onActualSize={() => { moved.current = true; centre(selectedId ?? effectiveProbandId, 1) }}
             onFit={() => { moved.current = false; resetView() }} onExport={can.transfer ? () => setExportOpen(true) : undefined} pinned={probandIsPinned} onPin={can.project ? toggleProbandPin : undefined}
             ancestors={ancestorDepth} onAncestors={d => setAncestorDepth(n => clamp(n + d, 1, 6))}
-            descendants={descendantDepth} onDescendants={d => setDescendantDepth(n => clamp(n + d, 1, 6))} />
+            descendants={descendantDepth} onDescendants={d => setDescendantDepth(n => clamp(n + d, 1, 6))}
+            sides={lateralDepth} onSides={d => setLateralDepth(n => clamp(n + d, 0, 6))} whole={whole} onWhole={toggleWhole} />
          </div>
         </div>
 
@@ -784,11 +862,11 @@ export default function TreeView({
               }
             }}>
               {place ? (
-                <StationPerson person={node.person} selected={node.id === selectedId} isProband={node.id === effectiveProbandId} zoom={zoom} label={place.label} geometry={geometry} />
+                <StationPerson person={node.person} selected={node.id === selectedId} isProband={node.id === effectiveProbandId} zoom={cardZoom} label={place.label} geometry={geometry} />
               ) : oval ? (
-                <OvalPortrait person={node.person} selected={node.id === selectedId} isProband={node.id === effectiveProbandId} zoom={zoom} face={face} oval={oval} />
+                <OvalPortrait person={node.person} selected={node.id === selectedId} isProband={node.id === effectiveProbandId} zoom={cardZoom} face={face} oval={oval} />
               ) : (
-                <PortraitCard person={node.person} selected={node.id === selectedId} isProband={node.id === effectiveProbandId} zoom={zoom} face={face} width={NW} />
+                <PortraitCard person={node.person} selected={node.id === selectedId} isProband={node.id === effectiveProbandId} zoom={cardZoom} face={face} width={NW} />
               )}
 
               {/* Collapse button: visible below nodes that have visible children, but not on direct ancestors */}
@@ -817,11 +895,17 @@ export default function TreeView({
                 >+{hiddenCount}</button>
               )}
 
+              {zoom < FAR && node.id === effectiveProbandId && (
+                <span data-pin aria-hidden="true" className="absolute p-1.5 rounded-full bg-action text-on-action shadow-xl pointer-events-none"
+                  style={{ left: faceX, bottom: NH, zIndex: 25, transform: `translateX(-50%) scale(${1 / zoom})`, transformOrigin: 'bottom' }}><Icon name="star" /></span>
+              )}
+
               {/* Spouse cycling badge — shown when this person has 2+ explicit spouses */}
               {(() => {
                 const allSpouses = fullSpousesOf.get(node.id) ?? []
-                if (allSpouses.length <= 1) return null
-                const activeId = people?.shownWith.get(node.id)
+                // In the whole tree everybody they were married to is there.
+                if (allSpouses.length <= 1 || !people?.shownWith.has(node.id)) return null
+                const activeId = people.shownWith.get(node.id)
                 const activePerson = persons.find(p => p.id === activeId)
                 const idx = activeId != null ? allSpouses.indexOf(activeId) : 0
                 const firstName = activePerson

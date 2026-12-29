@@ -223,7 +223,24 @@ function buildSvg(
   return out.join('\n')
 }
 
-async function svgToPng(svgStr: string, w: number, h: number, scale: number): Promise<Blob> {
+/** Whether the last pixel of a canvas was drawn. One larger than the browser allows stays empty, without an error. */
+const reached = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
+  try { return ctx.getImageData(w - 1, h - 1, 1, 1).data[3] === 255 } catch { return false }
+}
+
+/** Asks the browser itself: the limits differ, and none of them says its own. */
+function canDraw(w: number, h: number): boolean {
+  const canvas = document.createElement('canvas')
+  canvas.width = w; canvas.height = h
+  const ctx = canvas.getContext('2d')
+  ctx?.fillRect(w - 1, h - 1, 1, 1)
+  const ok = !!ctx && reached(ctx, w, h)
+  canvas.width = canvas.height = 0      // gives the memory back at once
+  return ok
+}
+
+/** Nothing when the browser cannot make a picture of this size. */
+async function svgToPng(svgStr: string, w: number, h: number, scale: number): Promise<Blob | null> {
   const blob = new Blob([svgStr], { type: 'image/svg+xml' })
   const url = URL.createObjectURL(blob)
   return new Promise((resolve, reject) => {
@@ -235,9 +252,11 @@ async function svgToPng(svgStr: string, w: number, h: number, scale: number): Pr
       const ctx = canvas.getContext('2d')!
       ctx.scale(scale, scale)
       ctx.drawImage(img, 0, 0)
+      // The background of the picture covers every corner.
+      if (!reached(ctx, canvas.width, canvas.height)) { URL.revokeObjectURL(url); resolve(null); return }
       canvas.toBlob(b => {
         URL.revokeObjectURL(url)
-        b ? resolve(b) : reject(new Error('toBlob returned null'))
+        resolve(b)
       }, 'image/png')
     }
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('SVG render failed')) }
@@ -276,7 +295,9 @@ export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, can
 
   const run = useCallback(async () => {
     setBusy(true); setErr(null)
+    const tooLarge = () => setErr(t(scale === 2 && canDraw(Math.round(canvasW), Math.round(canvasH)) ? 'treeExport.tooLargeAt2x' : 'treeExport.tooLarge'))
     try {
+      if (!canDraw(outW, outH)) return tooLarge()
       const [fontStyle, uris] = await Promise.all([
         // The names of the ovals are in the serif of the look.
         Promise.all((geometry.oval ? ['--font-sans', '--font-display'] as const : ['--font-sans'] as const).map(loadFontsForExport)).then(css => css.join('\n')),
@@ -295,6 +316,7 @@ export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, can
       const svg = buildSvg(nodes, edges, minX, minY, canvasW, canvasH, probandId, theme, uris, nameOrder, fontStyle, geometry,
         places && streams && { places, streams, of: lines?.of ?? new Map() })
       const png = await svgToPng(svg, canvasW, canvasH, scale)
+      if (!png) return tooLarge()
       const url = URL.createObjectURL(png)
       const a = document.createElement('a')
       a.href = url; a.download = `family-tree-${theme}.png`; a.click()
@@ -304,7 +326,7 @@ export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, can
     } finally {
       setBusy(false)
     }
-  }, [nodes, edges, minX, minY, canvasW, canvasH, probandId, theme, scale, photos, nameOrder, geometry, places, streams, lines])
+  }, [nodes, edges, minX, minY, canvasW, canvasH, probandId, theme, scale, photos, nameOrder, geometry, places, streams, lines, outW, outH, t])
 
   return (
     <div
@@ -335,7 +357,7 @@ export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, can
             <p className="text-xs text-zinc-500 uppercase tracking-wider font-semibold mb-2.5">{t('treeExport.resolution')}</p>
             <div className="flex gap-2">
               {([1, 2] as Scale[]).map(s => (
-                <button key={s} onClick={() => setScale(s)}
+                <button key={s} onClick={() => { setScale(s); setErr(null) }}
                   className={[
                     'flex-1 py-2 rounded-lg border text-xs font-medium transition-colors',
                     scale === s

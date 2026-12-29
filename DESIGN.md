@@ -326,6 +326,7 @@ Short, and only where something moves for a reason: colours on hover 120 to 150 
 | The app with mouse and keys | `scripts/browser/flows.mjs --look … --mode …` |
 | The mock-up with fingers, mouse and keys | `scripts/browser/mockup.mjs --look … --mode …` |
 | Who stands where in the tree, also with several marriages | `scripts/browser/layouts.mjs` |
+| The tools of the tree in the app and on the hub: side branches, whole tree, zoom, the bar at 1024 and 1440 px, a family of a thousand | `scripts/browser/tree_controls.mjs --out <folder>` |
 | What stands at the first paint, the rail included | `scripts/browser/first_paint.mjs` |
 | The hub itself, each role, drawn contrast included | `scripts/browser/hub.mjs` |
 | The hub's tree and a person with fingers, and how smoothly the tree moves | `scripts/browser/hub_phone.mjs` |
