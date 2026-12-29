@@ -663,7 +663,7 @@ class LargerHere(UploadCase):
 
 class TwoApps(UploadCase):
     """Point 2 with real programs: A's app has filled the hub, B's sends its own tree. The clicks of B
-    are in scripts/hub_upload.mjs."""
+    are in scripts/browser/hub_upload.mjs."""
 
     def test_point_2(self):
         with Server(self.theirs) as local:

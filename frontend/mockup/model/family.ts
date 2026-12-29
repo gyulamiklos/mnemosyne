@@ -1,6 +1,6 @@
 /**
  * The invented family as scripts/sample_archive.py --web writes it, and questions about it.
- * Free of React, so that scripts/mockup.mjs can run it in Node.
+ * Free of React, so that scripts/browser/mockup.mjs can run it in Node.
  */
 import { birthOf, group, kinOf, kinship, type Kin } from '../../src/hub/tree/kin.ts'
 export { birthOf, kinOf, type Kin }

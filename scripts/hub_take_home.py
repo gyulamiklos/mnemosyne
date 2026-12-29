@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A hub and the desktop backend that filled it, for scripts/hub_take_home.mjs.
+"""A hub and the desktop backend that filled it, for scripts/browser/hub_take_home.mjs.
 
     MNEMOSYNE_APP_DIR=<scratch> scripts/hub_take_home.py <empty folder>
 

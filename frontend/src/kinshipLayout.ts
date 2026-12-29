@@ -1,7 +1,7 @@
 /**
  * The path between two people as a small family tree: the row is the generation. Pure, for the
  * window and for the exported picture (RelationPathModal.tsx), and tested in Node
- * (scripts/layouts.mjs).
+ * (scripts/browser/layouts.mjs).
  *
  * A parent stands over the child; spouses, and brothers and sisters joined directly, stand side by
  * side. The path only ever moves on to the right: one column for each step to the side, and one

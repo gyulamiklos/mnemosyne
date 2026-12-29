@@ -1,6 +1,6 @@
 /**
  * Who stands in the tree around one person, and in which row. Pure: relations go in, people come
- * out, so it can be run in Node (scripts/layouts.mjs). Where they stand is branchLayout.ts.
+ * out, so it can be run in Node (scripts/browser/layouts.mjs). Where they stand is branchLayout.ts.
  */
 import type { RelationMaps } from './branchLayout'
 import type { Relation } from './types'

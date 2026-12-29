@@ -1,6 +1,6 @@
 # Decisions
 
-One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `README.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
+One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `docs/development.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
 ## 2026-12-29 · One shared link that lets in editors (the wish: the user's; how: awaiting the user's approval)
 - **Decision:** a family code can be for editors. Whoever opens it chooses a name and a password and is an editor at once, without a personal invitation.
@@ -137,7 +137,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 - **To undo:** `may_act` in `backend/own_page.py`.
 
 ## 2026-12-26 · Several occupations and schools (unattended decision, awaiting the user's approval)
-- **Decision:** one table, `person_positions`, for both: what, where, from, to. The first entry is the main one, and `persons.occupation` and `persons.education` follow it. See *Several occupations and schools* in `README.md`.
+- **Decision:** one table, `person_positions`, for both: what, where, from, to. The first entry is the main one, and `persons.occupation` and `persons.education` follow it. See *Several occupations and schools* in `docs/development.md`.
 - **Mine:**
   1. **The list of a person is one value, its entries have no ids of their own.** So one plain occupation compares as it did before. The price: if two people changed different entries of the same list, it is a conflict about the whole list.
   2. **An existing text becomes one entry as it is**, also when it names two trades with a comma: splitting it would be a guess.
@@ -148,7 +148,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 - **Undo:** the columns still hold the first entry, so without the table the app is as it was, with the other entries lost.
 
 ## 2026-12-26 · One panel for editing a person (unattended decision, awaiting the user's approval)
-- **Decision:** *Edit* in the header of a person opens every detail in one wide panel at the side, with one *Save*. See *Person profile* in `README.md`.
+- **Decision:** *Edit* in the header of a person opens every detail in one wide panel at the side, with one *Save*. See *Person profile* in `docs/development.md`.
 - **Mine:**
   1. **The page beside the panel is covered while editing.** The tree stays visible but cannot be used; a click on it is *Cancel*, which asks if something changed. Otherwise choosing somebody else would lose the draft.
   2. **Sources wait for *Save* too.** They used to be written at once, so *Cancel* could not take them back. Where a person is only read they are still written at once.
@@ -166,7 +166,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 - **Affects:** `EventEditor.tsx`, `ui/Editing.tsx`, which the person editor uses as well.
 
 ## 2026-12-26 · A date given by hand to a photo (unattended decision, awaiting the user's approval)
-- **Decision:** a column of its own, `images.given_date`, holds a day, a month, a year or a decade as text and wins over the date of the file. A decade is included, because it is one more form of the same text and sorts by itself. See *The date of a photo* in `README.md`.
+- **Decision:** a column of its own, `images.given_date`, holds a day, a month, a year or a decade as text and wins over the date of the file. A decade is included, because it is one more form of the same text and sorts by itself. See *The date of a photo* in `docs/development.md`.
 - **Mine:**
   1. **A year stands before the days in it, a decade after its first year.** The order of the gallery follows from the text.
   2. **For a share profile that keeps a period at home, a decade counts as all its years:** such a photo stays if one of them is in the period.
@@ -318,13 +318,13 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 - **Decision:** the hub on a phone has four sizes (27, 20, 17 and 15 px) and two weights (400 and 600). Home begins with the mark, the name of the family tree and the greeting, and its one violet button opens the tree. The mark says "Mnemosyne Hub", as everywhere on the hub. On a computer home has the name of the tree as its title, and the greeting beside it. The name under an icon at the foot is bold only where one is.
 - **Why:** seven sizes in three weights made every line look like another typeface, and nothing said whose tree it is. The name comes with `GET /api/home` to whoever may see the tree; at the door and on the guests' page there is only the mark, since nobody there may know the family's name.
 - **Undo:** the tokens in `frontend/src/hub/hub.css`; the head of `Home.tsx`; `Mark.tsx`.
-- **Affects:** `frontend/src/hub/`, `hub/home.py`, `hub/static/hub.css`, `scripts/text_scale.mjs`, `DESIGN.md`.
+- **Affects:** `frontend/src/hub/`, `hub/home.py`, `hub/static/hub.css`, `scripts/browser/text_scale.mjs`, `DESIGN.md`.
 
 ## 2026-12-25 · Rows of buttons on a phone (unattended decision, awaiting the user's approval)
 - **Decision:** buttons beside each other on the hub share the line; one that has no room goes to the next line, and only a button wider than a whole line breaks its words. The two buttons under a person ("I know something", "Photos of them") have no icon any more.
 - **Why:** the shared buttons never break their words, so a longer text pushed the last button off the screen. Without the icons the two stand beside each other in both languages at 390 px and in Hungarian at 360 px; in English at 360 px they take two lines.
 - **Undo:** `.buttons` in `frontend/src/hub/pieces.css`, and the foot of `Person.tsx`.
-- **Affects:** `frontend/src/hub/`, `scripts/hub_fits.mjs`.
+- **Affects:** `frontend/src/hub/`, `scripts/browser/hub_fits.mjs`.
 
 ## 2026-12-25 · What the final review settled (unattended decision, awaiting the user's approval)
 - **Decision:**
@@ -579,7 +579,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 - **Why:** 1. the user's remark; 5. older relatives, by daylight.
 - **Open for the user:** the hub opens dark, as the app does. I would open the hub in light.
 - **Undo:** 1 to 3 are `Around` in `looks/branches/lines.tsx`; 4 is `ModeChoice` and `useOtherMode` in `screens/bits.tsx`; 5 is `.print` in `looks/base/base.css` and `PHONE` in `looks/base/Tree.tsx`, all under `frontend/mockup/`.
-- **Affects:** `frontend/mockup/`, `DESIGN.md`, `scripts/mockup.mjs`; in the app two new icons.
+- **Affects:** `frontend/mockup/`, `DESIGN.md`, `scripts/browser/mockup.mjs`; in the app two new icons.
 
 ## 2026-12-24 · Lines from the chosen person, and two dark versions (unattended decision, awaiting the user's approval)
 - **Decision:** the user asked that the lines follow the chosen person; these details are mine:
@@ -606,13 +606,13 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
 - **Decision:** the id of a project is the name of its folder, whatever `project.json` says; and the address of every file carries that id, so the server refuses it while another project is open.
 - **Why:** ids start from 1 in every project, so the browser showed files of the last one after a switch. Opening a project already went by the folder; a folder copied by hand would otherwise have had two ids.
 - **Undo:** the last line of `_read_project_json` in `project_manager.py`; the rest is one commit.
-- **Affects:** README → *Switching projects*.
+- **Affects:** `docs/development.md` → *Switching projects*.
 
 ## 2026-12-24 · Names and the chosen person in the trees of the new looks (unattended decision, awaiting the user's approval)
 - **Decision:** 1. a name in the tree is as large as its place allows, so a short name is larger than a long one beside it; before, all were 8 to 11 px on the screen in `darkroom` and `branches`; 2. choosing a person keeps the zoom (at least 44%) and moves the tree only as far as it reaches, so the generations above stay in sight; before, the person always came to the middle; 3. in the mock-up of `darkroom` every couple stands over its child, as in the other two; 4. `scripts/try-looks.sh` makes the data of the mock-up when it is missing.
 - **Why:** one must see at once who belongs to whom (the user's first remark), also with a person open beside the tree.
 - **Undo:** 1 is `nameSize` and 2 the effect on `selectedId` in `TreeView.tsx`; 3 is `families` in the mock-up's `looks/base/Tree.tsx`.
-- **Affects:** those files and `scripts/mockup.mjs`. `today` is unchanged.
+- **Affects:** those files and `scripts/browser/mockup.mjs`. `today` is unchanged.
 
 ## 2026-12-24 · The hub mock-up in Branches (unattended decision, awaiting the user's approval)
 - **Decision:** points the brief left open:
@@ -624,7 +624,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   6. **Letters in the text are a darker blue and rust** than the lines, because at that size the colour of the lines is too pale to read on a tinted row.
 - **Why:** the lines are what this look has and the others do not, so they are also the way through the pages.
 - **Undo:** 1, 2 and 5 are `lines.tsx`, 3 is `tree/streams.ts` and `Tree.tsx`, 4 is `Timeline` in `Events.tsx`, 6 is `.line-letters` in `branches.css`, all under `frontend/mockup/`.
-- **Affects:** `frontend/mockup/` and `scripts/mockup.mjs`; in the app only exports and a class name in `lineMarks.tsx` and `lineStrands.ts`.
+- **Affects:** `frontend/mockup/` and `scripts/browser/mockup.mjs`; in the app only exports and a class name in `lineMarks.tsx` and `lineStrands.ts`.
 
 ## 2026-12-24 · What is different in the Branches look (unattended decision, awaiting the user's approval)
 - **Decision:** points the brief left open, only in `branches`:
@@ -649,7 +649,7 @@ One entry per lasting decision, newest first. A changed decision is edited in pl
   6. On a phone the faces of a photo have numbers and the full names stand below, as in Darkroom.
 - **Why:** the album is leafed through and not operated; most years have a single photo, so a heading for each year would tear the page apart.
 - **Undo:** 1 to 4 and 6 are the files in `frontend/mockup/looks/album/`; 5 is `families` in its `Tree.tsx`, read by `tree/layout.ts`.
-- **Affects:** `frontend/mockup/` and `scripts/mockup.mjs` only; nothing of it ships.
+- **Affects:** `frontend/mockup/` and `scripts/browser/mockup.mjs` only; nothing of it ships.
 
 ## 2026-12-24 · The tree follows the branches, the kinship window is a small tree (unattended decision, awaiting the user's approval)
 - **Decision:** asked for by the user after trying Darkroom; these details are mine: 1. in `darkroom` and `album` the father's side is always on the left, by sex and not by who was entered first; 2. parents stand over the middle of all their children; an only spouse is on the right, a half-brother or half-sister on the side of the parent they share; 3. an ancestor and their spouse stand far apart when both have known parents, because each stands under their own; 4. in the kinship window the lines up and down have no arrow and no word any more, in every look; 5. the page title of the mock-up is "Mnemosyne Hub" too, without "Makett".

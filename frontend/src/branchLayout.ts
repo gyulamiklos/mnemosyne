@@ -1,7 +1,7 @@
 /**
  * Where everybody stands from left to right in a tree that follows the branches (all three
  * looks). Pure: who is related to whom goes in, coordinates come out, so it can be measured in
- * Node (scripts/layouts.mjs).
+ * Node (scripts/browser/layouts.mjs).
  *
  * Every family is laid out on its own and then moved beside the next one as a whole, until nobody
  * is closer than the gap of that row allows. So a couple stands over its child, the parents of two

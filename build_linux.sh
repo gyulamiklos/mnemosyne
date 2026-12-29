@@ -9,7 +9,7 @@ echo " ======================================"
 echo ""
 
 PY=.venv/bin/python
-[ -x "$PY" ] || { echo " HIBA: nincs .venv (lásd README → Running from source)"; exit 1; }
+[ -x "$PY" ] || { echo " HIBA: nincs .venv (lásd docs/development.md → Running from source)"; exit 1; }
 
 # 0. Version
 GIT_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "dev")

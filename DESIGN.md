@@ -178,7 +178,7 @@ Components name a colour by its meaning, never by a value. `index.css` has the n
 | `text-base` | 1 rem, 17 px | what is read, what is typed; in 600 the name of a person, an event, a piece of news |
 | `text-sm` | 0.9 rem, 15 px | what is said about them: years, places, relatives, hints; the words on buttons and under icons |
 
-  `text-xs` and `font-medium` of the shared pieces become `text-sm` and 600 there. A line that is more important gets the 600, not another size. Outside the scale are only the mark, the initials in a large portrait and the tree, which is a drawing. `scripts/hub_fits.mjs` fails on anything else.
+  `text-xs` and `font-medium` of the shared pieces become `text-sm` and 600 there. A line that is more important gets the 600, not another size. Outside the scale are only the mark, the initials in a large portrait and the tree, which is a drawing. `scripts/browser/hub_fits.mjs` fails on anything else.
 - **A field** is never under 16 px, or an iPhone enlarges the page.
 - **In the phone's tree** a name is 16 px and the years 14 px at full size; from afar the name grows to 21 px and the years go.
 - Names wrap; they are cut only in the tree and in a line of relatives.
@@ -320,20 +320,20 @@ Short, and only where something moves for a reason: colours on hover 120 to 150 
 | What | With |
 |---|---|
 | The values, and telling the lines apart when colour-blind | `scripts/contrast.py` |
-| The app as drawn | `scripts/shots.mjs --audit --look <style> --mode <dark or light>` |
-| The event editor in its three places, with pictures in every style | `scripts/event_editor.mjs --url … --out <folder>` |
-| The mock-up as drawn | `scripts/mockup_shots.mjs --audit --look … --mode … --size 390` |
-| The app with mouse and keys | `scripts/flows.mjs --look … --mode …` |
-| The mock-up with fingers, mouse and keys | `scripts/mockup.mjs --look … --mode …` |
-| Who stands where in the tree, also with several marriages | `scripts/layouts.mjs` |
-| What stands at the first paint, the rail included | `scripts/first_paint.mjs` |
-| The hub itself, each role, drawn contrast included | `scripts/hub.mjs` |
-| The hub's tree and a person with fingers, and how smoothly the tree moves | `scripts/hub_phone.mjs` |
-| That every page and sheet of the hub fits a phone, in both languages, with no size or weight outside the scale | `scripts/hub_fits.mjs` |
-| Pictures of home and of what stands before it, in every style | `scripts/hub_home.mjs --out <folder>` |
-| The hub's photos, events and sending with fingers, a cut connection, 2000 photos | `scripts/hub_photos.mjs` |
-| Photos and documents that cannot be read after they were chosen | `scripts/hub_unreadable.mjs` |
-| The hub's tree and people on a computer, and that no call leaves the list | `scripts/hub_desk.mjs --look … --mode …` |
-| Its photos, events, documents and connections, and that HTML and SVG are only offered for download | `scripts/hub_desk_rest.mjs --look … --mode …` |
-| That every page of the hub that is a column (review, history, members, draft, sync, sending, a guest's page, no tree yet) stands in the middle at 1440 and 1920 px, and fits at 390 px | `scripts/hub_middle.mjs --look … --mode …` |
-| The hub's review, history and draft, with fingers and with the keyboard alone | `scripts/hub_review.mjs --look … --mode …` |
+| The app as drawn | `scripts/browser/shots.mjs --audit --look <style> --mode <dark or light>` |
+| The event editor in its three places, with pictures in every style | `scripts/browser/event_editor.mjs --url … --out <folder>` |
+| The mock-up as drawn | `scripts/browser/mockup_shots.mjs --audit --look … --mode … --size 390` |
+| The app with mouse and keys | `scripts/browser/flows.mjs --look … --mode …` |
+| The mock-up with fingers, mouse and keys | `scripts/browser/mockup.mjs --look … --mode …` |
+| Who stands where in the tree, also with several marriages | `scripts/browser/layouts.mjs` |
+| What stands at the first paint, the rail included | `scripts/browser/first_paint.mjs` |
+| The hub itself, each role, drawn contrast included | `scripts/browser/hub.mjs` |
+| The hub's tree and a person with fingers, and how smoothly the tree moves | `scripts/browser/hub_phone.mjs` |
+| That every page and sheet of the hub fits a phone, in both languages, with no size or weight outside the scale | `scripts/browser/hub_fits.mjs` |
+| Pictures of home and of what stands before it, in every style | `scripts/browser/hub_home.mjs --out <folder>` |
+| The hub's photos, events and sending with fingers, a cut connection, 2000 photos | `scripts/browser/hub_photos.mjs` |
+| Photos and documents that cannot be read after they were chosen | `scripts/browser/hub_unreadable.mjs` |
+| The hub's tree and people on a computer, and that no call leaves the list | `scripts/browser/hub_desk.mjs --look … --mode …` |
+| Its photos, events, documents and connections, and that HTML and SVG are only offered for download | `scripts/browser/hub_desk_rest.mjs --look … --mode …` |
+| That every page of the hub that is a column (review, history, members, draft, sync, sending, a guest's page, no tree yet) stands in the middle at 1440 and 1920 px, and fits at 390 px | `scripts/browser/hub_middle.mjs --look … --mode …` |
+| The hub's review, history and draft, with fingers and with the keyboard alone | `scripts/browser/hub_review.mjs --look … --mode …` |

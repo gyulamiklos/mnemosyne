@@ -4,7 +4,7 @@
 colour or a text with its name, under the same id in both: photo 1 with face 1, document 1 with
 one extra file, and text document 2.
 
-    python tests/two_projects.py <empty folder>     for scripts/project_files.mjs
+    python tests/two_projects.py <empty folder>     for scripts/browser/project_files.mjs
 """
 
 import json

@@ -317,7 +317,7 @@ def export_gedcom(
 #
 # A named, reusable answer to "what does this relative get?". See
 # `backend/share_filter.py` for why the selection is described by rules rather
-# than ticked person by person, and README → *Collaboration and share profiles*.
+# than ticked person by person, and docs/development.md → *Collaboration and share profiles*.
 
 def _share_profile_dict(db: Session, p: "DBShareProfile") -> dict:
     return {
@@ -4956,7 +4956,7 @@ def list_field_values(db: Session = Depends(get_db)):
 # ── Family hub ────────────────────────────────────────────────────────────────
 #
 # Publishing to the hub, its links, and the inbox. The hub itself is `hub/`, a separate
-# program: see README → *Family hub*. What takes time is in `hub_sync.py`.
+# program: see docs/development.md → *Family hub*. What takes time is in `hub_sync.py`.
 
 @app.exception_handler(hub_client.HubError)
 def hub_error(_, error: hub_client.HubError):

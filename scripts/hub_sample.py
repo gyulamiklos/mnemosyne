@@ -5,7 +5,7 @@
 
 Prints one line of JSON (address, names, links) when it is ready and runs until it is stopped.
 It is only for trying things out: no HTTPS, on a free port of this computer, and the passwords are
-written below. `scripts/hub.mjs`, `scripts/hub_phone.mjs` and `scripts/hub_photos.mjs` start it.
+written below. `scripts/browser/hub.mjs`, `scripts/browser/hub_phone.mjs` and `scripts/browser/hub_photos.mjs` start it.
 """
 
 import argparse

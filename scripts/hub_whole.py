@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Points 1 to 8 of the end-to-end check, and then the hub they leave behind, for scripts/hub_whole.mjs.
+"""Points 1 to 8 of the end-to-end check, and then the hub they leave behind, for scripts/browser/hub_whole.mjs.
 
     MNEMOSYNE_APP_DIR=<scratch> scripts/hub_whole.py <empty folder>
 

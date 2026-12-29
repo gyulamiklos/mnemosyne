@@ -13,7 +13,7 @@
     <link rel="stylesheet" disabled data-font-for="branches" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" />
     <script>
       // Before the first paint: the look and the mode chosen last time, as storedLook, storedMode and
-      // applyLook in src/look.ts have them. scripts/first_paint.mjs checks that the two agree.
+      // applyLook in src/look.ts have them. scripts/browser/first_paint.mjs checks that the two agree.
       (function () {
         var root = document.documentElement, look = localStorage.getItem('mnemosyne_look')
         if (look !== 'album' && look !== 'branches') look = 'base'

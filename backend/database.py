@@ -483,7 +483,7 @@ class EventDescriptionCitation(Base):
     Like every other citation table the FKs declare no ON DELETE action, so the
     raw-SQL paths that delete an event (`delete_person`, `build_export_db`,
     `execute_rollback`) have to clear these rows first — see the event-child
-    checklist in the README. The ORM path is covered by the cascade on
+    checklist in docs/development.md. The ORM path is covered by the cascade on
     `Event.description_citations`.
     """
     __tablename__ = "event_description_citations"

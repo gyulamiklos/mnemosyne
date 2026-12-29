@@ -1,6 +1,6 @@
 """Taking changes home: a desktop app with things to hide, a hub where others go on working, and the
 comparison in both directions. Point 6 of the spec's end-to-end check, over HTTP; the clicks are in
-scripts/hub_take_home.mjs. Every byte the app sends goes through `Between`, which keeps it to be searched."""
+scripts/browser/hub_take_home.mjs. Every byte the app sends goes through `Between`, which keeps it to be searched."""
 
 import contextlib
 import http.server

@@ -1,6 +1,6 @@
 /**
  * Where everybody stands in the tree of one person. Pure: people and what is open go in,
- * coordinates come out (scripts/mockup.mjs measures it in Node).
+ * coordinates come out (scripts/browser/mockup.mjs measures it in Node).
  *
  * The layout of TreeView.tsx could not be taken over: its cards have one fixed size, it shows one
  * of several marriages, and it hides only whole branches downwards. A phone needs a tree that
