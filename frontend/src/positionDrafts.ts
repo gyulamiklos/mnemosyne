@@ -18,11 +18,26 @@ export const namelessPosition = (p: PositionDraft) => !p.what.trim() && !p.place
 export interface PositionWork { base: PositionDraft[]; draft: PositionDraft[] }
 export const beginPositions = (said: Position[]): PositionWork => { const base = draftPositions(said); return { base, draft: base } }
 /** The list is sent as a whole, so what somebody else has changed in it meanwhile must be in it:
- *  their entries come in, those they took off go, and what was touched here stays as it was typed. */
+ *  their entries come in, those they took off go, and what was touched here stays as it was typed.
+ *  The order is theirs, because the first entry is the one the lists of people show. */
 export function rebasePositions({ base, draft }: PositionWork, said: Position[]): PositionWork {
   const id = (p: PositionDraft) => JSON.stringify(saidPositions([p]))
-  const now = draftPositions(said).map(n => base.find(b => id(b) === id(n)) ?? n), there = new Set(now.map(id))
-  const mine = draft.filter(p => { const was = base.find(b => b.key === p.key); return !was || id(was) !== id(p) || there.has(id(p)) })
-  const known = new Set([...base, ...mine].map(id)), all = [...mine, ...now.filter(n => !known.has(id(n)))]
+  const gone = [...base], now = draftPositions(said).map(n => {
+    const at = gone.findIndex(b => id(b) === id(n))
+    return at < 0 ? n : gone.splice(at, 1)[0]
+  })
+  const old = new Set(base.map(b => b.key)), mine = new Map(draft.map(p => [p.key, p])), all: PositionDraft[] = []
+  for (const n of now) {
+    // One of the old entries that is not in the draft was taken off here.
+    const entry = mine.get(n.key) ?? (old.has(n.key) ? null : [...mine.values()].find(p => id(p) === id(n)) ?? n)
+    if (entry) { all.push(entry); mine.delete(entry.key) }
+  }
+  // Written here over an entry that has changed or gone there: back to its place. What is new here comes last.
+  base.forEach((b, at) => {
+    const p = mine.get(b.key)
+    if (p && id(p) !== id(b)) all.splice(at, 0, p)
+    mine.delete(b.key)
+  })
+  all.push(...mine.values())
   return { base: now, draft: all.length ? all : [blankPosition()] }
 }
