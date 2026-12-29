@@ -64,7 +64,8 @@ async function journey(sample, size) {
   await bea.sees({ text: ASKED }); await bea.tap({ text: 'Majd később' }); await bea.sees({ text: 'Szia, Bea!' })
   // Nobody is invited as an administrator, they are made one.
   if (!phone) { const { id } = (await ask(a, '/admin/members')).said.accounts.find(m => m.name === 'Bea'); check((await ask(a, `/admin/members/${id}/role`, 'PUT', { role: 'administrator' })).status === 204, 'not made an administrator'); await bea.reload(); await bea.sees({ text: 'Szia, Bea!' }) }
-  await bea.sees({ in: 'main', text: ASKED }); await bea.see('later')
+  await bea.sees({ in: 'main', text: ASKED })
+  await bea.run(`[...document.querySelectorAll('main button')].find(e => e.textContent.includes(${JSON.stringify(ASKED)})).scrollIntoView({ block: 'center' })`); await bea.see('later')
   step('the tree of nobody'); await bea.go('#/tree'); let first; for (let i = 0; i < 100 && !first; i++) { first = await middle(bea).catch(() => null); if (!first) await bea.page.idle(100) }
   check(first, 'the tree does not open'); { const title = await bea.run(`document.querySelector('h1').textContent.trim()`); check(title === 'Családfa', `above the tree of nobody stands “${title}”`) } await bea.see('tree-of-nobody')
   check(!(await text(bea)).includes('Vissza hozzám'), 'the tree speaks of the reader')
