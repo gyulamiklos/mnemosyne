@@ -18,7 +18,7 @@ Mnemosyne is one FastAPI process serving a React single-page app and one SQLite 
 | Schema | version stamped in the DB, idempotent migrations at startup (currently v28) |
 | Packaging | PyInstaller onedir; `launcher.py` starts uvicorn on a free local port and opens the app window ([The app window](#the-app-window)). It records that port in `.mnemosyne-instance.json` in the app folder, and a second launch that finds it answering (`/api/update/status`) asks it for a window (`POST /api/app/window`), or opens a tab, and exits before importing `backend.main`. On Linux it also restores the system `LD_LIBRARY_PATH` before starting the browser, which otherwise loads the bundle's GLib and dies. The header's power button calls `POST /api/app/quit`, which raises SIGINT so uvicorn shuts down normally and the instance file is removed, with a daemon `os._exit` timer as the backstop |
 | CI | `.github/workflows/build.yml` — every pull request is built for Windows, macOS and Linux, with the bundles kept as artifacts on its run for testing; a push to `main` (a merged PR) builds again and publishes a release ([The release](#the-release)). The steps for one system are in `bundle.yml` |
-| Tests | `tests/`, run by `scripts/check.sh` together with the build and the type check; many start a real hub or a real backend on a scratch folder. What a screen looks like is checked in a browser with `scripts/browser/` |
+| Tests | `tests/`, run by `scripts/run_tests.py`: before a commit those that belong to the changed files, on GitHub all of them ([Which tests run](#which-tests-run)); many start a real hub or a real backend on a scratch folder. What a screen looks like is checked in a browser with `scripts/browser/` |
 | Working rules | [`CLAUDE.md`](../CLAUDE.md) — commits, verification, conventions, data-handling rules |
 
 **Start here for a task**
@@ -1243,7 +1243,22 @@ git config core.hooksPath .githooks   # once per clone
 scripts/check.sh                      # frontend type check + build, Python byte-compile, tests
 ```
 
-The pre-commit hook runs the same check; the commit-msg hook strips AI attribution lines. Working notes: `STATE.md` (where things stand), `docs/decisions.md`, `.claude/rules/` (what has gone wrong before, by area); the UI's design tokens are in `DESIGN.md`.
+The pre-commit hook runs the same check with only the tests that belong to the changed files; the commit-msg hook strips AI attribution lines. Working notes: `STATE.md` (where things stand), `docs/decisions.md`, `.claude/rules/` (what has gone wrong before, by area); the UI's design tokens are in `DESIGN.md`.
+
+### Which tests run
+
+`scripts/run_tests.py` starts every test module, or every class of a slow one (`SPLIT`), in a process and a scratch app folder of its own, five at once, the slowest first.
+
+| Command | Runs |
+|---|---|
+| `python3 scripts/run_tests.py --changed` | What belongs to the files changed since the last commit; `scripts/check.sh --staged`, so the pre-commit hook |
+| `python3 scripts/run_tests.py --all` | Everything; `scripts/check.sh` without `--staged` |
+| `python3 scripts/run_tests.py --all --part 2/4` | One of four even shares; `.github/workflows/tests.yml`, for every pull request and for `main`. The release does not wait for it |
+| … `--list` | Nothing: it says what would run |
+
+Which tests belong to a file is read from the text of the tests and of all they reach: imports, `python -m`, code for `python -c`, scripts, paths. It chooses too much rather than too little, so a change to `backend/` or `hub/` still runs most modules, because nearly every test starts the app or the hub; a change to the pages alone takes seconds. What cannot be seen stands in `TABLE` there. A file that nobody claims, and a helper in `tests/`, means all. A `.ts` file named by a Python test or a shell script is only read, so what it imports is not followed.
+
+The shares and the order come from `scripts/test_times.json`. A unit that is not in it counts as ten seconds. `--all --save-times` measures anew.
 
 ---
 
@@ -1448,6 +1463,7 @@ mnemosyne/
 │   │   ├── chrome.mjs           # Headless Chrome for the scripts above
 │   │   └── readme_shots.mjs     # The pictures of README.md, in English, with the invented family
 │   ├── check.sh             # One command for "green": frontend build, Python byte-compile, tests
+│   ├── run_tests.py         # The tests side by side: all, a share, or what belongs to the changed files; test_times.json is its measure
 │   ├── contrast.py          # Text contrast of the looks, read from their tokens
 │   ├── hub_take_home.py     # Starts the hub and the desktop backend for it, and keeps the requests
 │   ├── hub_two_apps.py      # Starts a hub and two real desktop backends for them
@@ -2347,6 +2363,7 @@ Each entry below is **trigger → the files that must change together**. They ex
 - **New user-visible string** → add the key to **both** dictionaries in `i18n/translations.ts`. The EN and HU key sets must match exactly; a missing HU key silently falls back to English and is easy to miss. Render it through `useT()` — a component that never calls `t()` is the failure mode to look for, since a hardcoded literal is invisible to the key-parity check
 - **Any UI that shows a date or a month name** → take the locale from `useDateLocale()` and format through `formatPartialDate()` / `monthNames()` in `SettingsContext.tsx`. Never pass a literal `'hu-HU'` / `'en-GB'` to `toLocale*`, and never keep a local `MONTHS_EN` array: both pin the output to one language regardless of the user's setting, and Intl is what gets the part *order* right (`1950. március 12.` vs `12 March 1950`). Module-level helpers take `locale` as a parameter rather than reading it themselves
 - **New built-in document type** → add it to the migration seed in `database.py`, to `SEED_LABELS` in `docTypes.ts` (with the exact seeded English label), and add a `docType.<key>` entry to both dictionaries
+- **A test that uses a file in a way its text does not show** (a name put together while it runs, a source that Python follows by itself) → a row in `TABLE` in `scripts/run_tests.py`, and a case in `tests/test_run_tests.py`. **A test module that became slow** → `SPLIT` there, then `--all --save-times`
 - **New background job** → add it to `_busy()` in `launcher.py`, or closing the window cuts it off, and to `test_what_counts_as_running_work`
 - **New file bundled into the build** → add it to `datas` in `mnemosyne.spec` **and** read it via `MNEMOSYNE_BUNDLE_DIR`, not `MNEMOSYNE_APP_DIR` — see *Auto-update* for why the two are not interchangeable
 - **Change to the update scripts in `updater.py`** → the script text is only half of it. Keep the paths as script *arguments* (never interpolated into the file, which is read back in the platform's own encoding), keep the file pure ASCII, keep `robocopy`'s retries bounded and its exit code read, keep `_internal/version.txt` copied last, and make sure whatever new way the update can fail ends up in `result.txt` so `check_install_result()` and `_copy_ok()` can see it. A new failure state that reaches the user needs `install_failed` in `updater.py`, the `UpdateStatus` interface in `types.ts`, the red block in `UpdateBanner.tsx`, and its keys in **both** dictionaries. See *Auto-update → Verifying that the update landed* — an update path that can fail silently is the one bug in this repo that costs the user a 160 MB download every time they retry

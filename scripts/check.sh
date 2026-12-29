@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One command for "is it green": format, lint, tests. Short output, "OK" on success.
 # Usage: scripts/check.sh [--staged] [base]
-#   --staged  check only (no rewrite), on the staged files; the pre-commit hook uses this
+#   --staged  check only (no rewrite), on the staged files, with the tests that belong to the changed files
+#             instead of all of them; the pre-commit hook uses this
 #   base      what counts as changed (default: HEAD)
 # Exit code: 0 if everything passed, 1 otherwise.
 # Works with the bash 3.2 that ships with macOS and with Linux bash.
@@ -22,7 +23,9 @@ for p in "$HOME/.venvs/mnemosyne/bin/python" .venv/bin/python; do [ -x "$p" ] &&
 SCRATCH=$(mktemp -d) || exit 1
 trap 'rm -rf "$SCRATCH"' EXIT
 LINT=${LINT-"(cd frontend && npm run build --silent) && $PY -m compileall -q backend hub launcher.py tests"}
-TEST=${TEST-"MNEMOSYNE_APP_DIR='$SCRATCH' $PY -m unittest discover -s tests"}
+# Before a commit only the tests that belong to the changed files; GitHub runs all of them for every pull request.
+WHICH=--all; [ "${1:-}" = "--staged" ] && WHICH=--changed
+TEST=${TEST-"$PY scripts/run_tests.py $WHICH"}
 TEST_ARGS_NOT_MACOS=${TEST_ARGS_NOT_MACOS-""}   # extra test arguments off macOS, e.g. --exclude-tags golden
 # ---
 
