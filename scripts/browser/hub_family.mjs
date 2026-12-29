@@ -34,7 +34,7 @@ async function journey(sample, size) {
   check(mine && asked, 'the sample has too few living people')
   const toMembers = async () => { await a.go('#/home'); await a.go('#/members'); await a.sees({ in: 'main', text: 'Kód a családnak' }) }
   const SECRET = 'öt kedves lámpás'
-  const settings = h => h.tap(phone ? 'header button[aria-label="Továbbiak"]' : { text: 'Megjelenés és nyelv' })
+  const settings = h => h.tap(phone ? 'header button[aria-label="Továbbiak"]' : { text: 'Beállítások' })
 
   /** The two choices, the link and the sheet of paper. */
   const code = async (entry, name) => {

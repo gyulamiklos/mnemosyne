@@ -21,7 +21,7 @@ try {
   const [a, small, e] = await Promise.all([enter(false, 'administrator', sample.admin), enter(true, 'phone', sample.admin), enter(false, 'editor', sample.editor)])
   for (const page of ['photos', 'events', 'documents', 'connections']) await a.sees(RAIL(page))
 
-  await a.tap({ text: 'Megjelenés és nyelv' }); await a.sees({ in: '[data-pages]', text: 'Oldalak a menüben' })
+  await a.tap({ text: 'Beállítások' }); await a.sees({ in: '[data-pages]', text: 'Oldalak a menüben' })
   await turn(a, 'Kapcsolatok'); await out_of(a, RAIL('connections')); await turn(a, 'Események'); await out_of(a, RAIL('events')); await a.see('switched-off')
   await a.escape(); await a.sees(RAIL('photos')); await a.sees(RAIL('documents'))
   await a.go('#/connections'); await home(a)
@@ -29,7 +29,7 @@ try {
   await a.go(`#/event/${event}`); await a.sees('[data-strip], main'); await a.until('one event does not open', `location.hash === '#/event/${event}' && !document.querySelector('main').textContent.includes('Újdonságok')`)
 
   // The others are told: at once when they open the page.
-  await e.reload(); await e.sees(RAIL('photos')); await out_of(e, RAIL('connections')); await out_of(e, RAIL('events')); await e.tap({ text: 'Megjelenés és nyelv' }); await e.sees('[data-name]'); await e.gone('[data-pages]')
+  await e.reload(); await e.sees(RAIL('photos')); await out_of(e, RAIL('connections')); await out_of(e, RAIL('events')); await e.tap({ text: 'Beállítások' }); await e.sees('[data-name]'); await e.gone('[data-pages]')
   await small.reload(); await small.sees(FOOT('photos')); await out_of(small, FOOT('events')); await small.tap({ text: 'Továbbiak' }); await small.sees('[data-pages]'); await small.run(`document.querySelector('[data-pages]').scrollIntoView()`); await small.see('phone')
 
   await turn(small, 'Események'); await turn(small, 'Kapcsolatok'); await small.sees({ in: '[data-pages]', text: 'Kapcsolatok' })

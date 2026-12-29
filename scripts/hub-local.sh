@@ -160,7 +160,7 @@ start() {
 
   echo
   echo "  Open               $address"
-  echo "  Mnemosyne app      sign in at that address, ask for a connection code under Sync,"
+  echo "  Mnemosyne app      sign in at that address, ask for a connection code under Settings,"
   echo "                     and paste it into the app under Family hub"
   if [ -n "$key" ]; then
     echo "  Publisher key      $key"

@@ -90,8 +90,8 @@ const first = sample => async () => {
 
   // The same person at a computer, with the name and the password from the phone.
   const c = await visit(sample.address, '/', false, 'relative'); await desk(c); await c.signIn(CALLED, SECRET); await c.sees({ text: 'Szia, ' })
-  await shot(c, 'gep-kezdolap', ['a[href="#/tree"]', '.ui-search', 'a[href="#/send"]', { text: 'Megjelenés és nyelv' }])
-  await c.tap({ text: 'Megjelenés és nyelv' }); await c.sees('[role=dialog]'); await sleep(300); await shot(c, 'gep-beallitas', ['[role=dialog] [data-name]']); await c.back()
+  await shot(c, 'gep-kezdolap', ['a[href="#/tree"]', '.ui-search', 'a[href="#/send"]', { text: 'Beállítások' }])
+  await c.tap({ text: 'Beállítások' }); await c.sees('[role=dialog]'); await sleep(300); await shot(c, 'gep-beallitas', ['[role=dialog] [data-name]']); await c.back()
   await c.go('#/tree'); await c.sees('[data-node]'); await c.go(`#/tree/${me.id}`); await c.sees('.person-panel'); await settled(c)
   await c.run(`[...document.querySelectorAll('[data-node]')].find(e => e.textContent.includes('${me.first_name}')).dataset.node = 'me'`)
   await shot(c, 'gep-fa', ['[data-node=me]', '.person-panel h2', { text: 'Visszaállítás' }])

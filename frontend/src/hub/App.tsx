@@ -86,7 +86,7 @@ function Inside() {
   const { own } = useWork(), bar = !!own?.count && own.state !== 'submitted' && screen !== 'draft' && !(wide && onDesk(screen) && me.role === 'editor')
   const mine = home?.me, name = mine ? nameOf(mine) : me.name
   const later = (place: { icon: Parameters<typeof Later>[0]['icon']; label: string }) => <Later icon={place.icon} title={place.label} />
-  const here = screen === 'home' ? null : [places.tree, places.people, places.photos, places.events, places.documents, places.connections, ...work].find(p => p.here)?.label
+  const here = screen === 'home' ? null : [places.tree, places.people, places.photos, places.events, places.documents, places.connections, ...work, places.connect].find(p => p?.here)?.label
   const page = (): ReactNode => {
     if (wide && onDesk(screen)) {
       const title = here ?? BRAND
@@ -104,7 +104,7 @@ function Inside() {
       case 'connections': return later(places.connections)
       // An address somebody has kept shows nothing that their role has no use for.
       case 'draft': case 'review': case 'history': case 'send': case 'settle': case 'members': {
-        if (!work.some(p => p.to === (screen === 'history' ? 'review' : screen))) return <Home />
+        if (screen === 'settle' ? !places.connect : !work.some(p => p.to === (screen === 'history' ? 'review' : screen))) return <Home />
         return screen === 'members' ? <Members /> : screen === 'send' ? <SendPage /> : screen === 'settle' ? <Settle /> : screen === 'draft' ? <DraftPage /> : screen === 'history' ? <History /> : id ? <ReviewOne /> : <ReviewList />
       }
       default: return <Home />

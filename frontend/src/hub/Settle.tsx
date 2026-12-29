@@ -21,13 +21,13 @@ type Given = string | Record<string, string>
 
 export function Settle() {
   const t = useT(), found = useUpload(true), upload = found.data
-  if (!useHasTree()) return <><Head column="reading" title={t('hub.nav.sync')} /><Column className="pb-10"><FirstTree /></Column></>
-  if (upload === undefined) return <><Head column="reading" title={t('hub.nav.sync')} /><Column>{found.error ? <Problem error={found.error} retry={() => found.refetch()} /> : <LoadingRows />}</Column></>
+  if (!useHasTree()) return <><Head column="reading" title={t('hub.connect')} /><Column className="pb-10"><FirstTree /></Column></>
+  if (upload === undefined) return <><Head column="reading" title={t('hub.connect')} /><Column>{found.error ? <Problem error={found.error} retry={() => found.refetch()} /> : <LoadingRows />}</Column></>
   if (upload) return <Questions upload={upload} />
   return (
     <>
-      <Head column="reading" title={t('hub.nav.sync')} />
-      <Column className="pb-10 wide:pt-4"><Connection /></Column>
+      <Head column="reading" title={t('hub.connect')} />
+      <Column className="pb-10 wide:pt-4"><p className="mb-6 text-soft">{t('hub.connect.about')}</p><Connection /></Column>
     </>
   )
 }
@@ -249,7 +249,7 @@ function RightDate({ label, now, wait, answer }: { label: string; now: ReactNode
 export function SettlingSheet({ what, onClose }: { what: string; onClose: () => void }) {
   const t = useOwnT(), { publishes } = useMe(), upload = useUpload().data, { busy, run } = useDoing(), wrongWords = useWrong(), [text, setText] = useKept(['settle'], ''), [wrong, setWrong] = useState<string | null>(null), [pressed, setPressed] = useState('')
   const [opened] = useState(upload), shown = opened ?? upload
-  if (!shown || (!busy && !upload)) return <Sheet title={t('hub.nav.sync')} onClose={onClose}><p className="px-5 pb-8">{t(upload === undefined ? 'hub.loading' : 'hub.appKey.none')}</p></Sheet>
+  if (!shown || (!busy && !upload)) return <Sheet title={t('hub.settle.title')} onClose={onClose}><p className="px-5 pb-8">{t(upload === undefined ? 'hub.loading' : 'hub.appKey.none')}</p></Sheet>
   const { at_once, taken, draft_changes } = shown
   /** `other` is what an answer of the hub makes of it, if that is not what the button said. */
   async function go<T>(which: string, does: () => Promise<T>, done: string, to: Parameters<typeof href>[0] | null, other?: (answer: T) => typeof to) {
@@ -359,7 +359,7 @@ function Connection() {
   )
 }
 
-/** On a hub without a tree, for an administrator: the one way to the first one, on Home and on Sync. The page goes on by
+/** On a hub without a tree, for an administrator: the one way to the first one, on Home and on the page of the connection. The page goes on by
  *  itself when the app has used the code, and gives way to the tree when that has come (`useSession`). */
 export function FirstTree() {
   const t = useT(), own = useOwnKey(), { key, made, there, used, busy, make } = own

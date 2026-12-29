@@ -74,11 +74,11 @@ const TRIES = {
     const h = await visit(hub.address, '/', phone, 'styles'); h.expect(NOT_IN)
     await h.signIn(hub.admin, hub.password); await h.sees({ text: 'Szia, Eszter!' }); await h.sees({ text: 'Újdonságok' })
     // Every style, dark and light: the arrangement stays, the texts can be read.
-    if (phone) await h.tap({ text: 'Továbbiak' }); else await h.tap({ text: 'Megjelenés és nyelv' })
+    if (phone) await h.tap({ text: 'Továbbiak' }); else await h.tap({ text: 'Beállítások' })
     for (const look of ['Album', 'Ágak', 'Alap']) for (const mode of ['Sötét', 'Világos']) {
       await h.tap({ text: look }); await h.tap({ text: mode }); await h.see(`settings-${look}-${mode}`, { shot: look === 'Alap' })
       await h.escape(); await h.gone('[role=dialog]'); await h.see(`home-${look}-${mode}`, { shot: mode === 'Sötét' })
-      if (phone) await h.tap({ text: 'Továbbiak' }); else await h.tap({ text: 'Megjelenés és nyelv' })
+      if (phone) await h.tap({ text: 'Továbbiak' }); else await h.tap({ text: 'Beállítások' })
     }
     await h.tap({ text: 'English' }); await h.sees({ text: 'Style' }); await h.see('english'); await h.escape(); await h.sees({ text: 'Hello Eszter!' })
     if (!phone) {
