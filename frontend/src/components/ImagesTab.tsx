@@ -168,28 +168,18 @@ export default function ImagesTab({
     qc.invalidateQueries({ queryKey: ['library-roots'] })
   }
 
-  // "Recheck": run the background missing-files check now and refresh once
-  // it reports done. Shares the status key with ProjectSwitcher's watcher.
+  // "Recheck": run the missing-files check now, or wait for the one that is running. A whole
+  // folder may turn out to be away, so everything is read again, the banner too.
   const [rechecking, setRechecking] = useState(false)
-  const { data: recheckStatus } = useQuery({
-    queryKey: ['maintenance-status'],
-    queryFn: api.scan.maintenanceStatus,
-    enabled: rechecking,
-    refetchInterval: 800,
-  })
-  useEffect(() => {
-    if (rechecking && recheckStatus && !recheckStatus.running) {
-      setRechecking(false)
-      invalidate()
-    }
-  }, [rechecking, recheckStatus]) // eslint-disable-line
-
   async function recheckMissing() {
     if (rechecking) return
-    const { started } = await api.scan.runMaintenance()
-    if (started) {
-      await qc.invalidateQueries({ queryKey: ['maintenance-status'] })
-      setRechecking(true)
+    setRechecking(true)
+    try {
+      await api.scan.runMaintenance()
+      await api.scan.maintenanceOver()
+    } finally {
+      setRechecking(false)
+      qc.invalidateQueries()
     }
   }
 

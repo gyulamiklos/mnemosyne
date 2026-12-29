@@ -81,6 +81,10 @@ export const api = {
     startPending: () => post(`${BASE}/scan/pending`),
     maintenanceStatus: () => fetchJson<MaintenanceStatus>(`${BASE}/maintenance/status`),
     runMaintenance: () => post<{ started: boolean }>(`${BASE}/maintenance/run`),
+    /** Resolves when no check of the files is running any more. */
+    maintenanceOver: async () => {
+      while ((await api.scan.maintenanceStatus()).running) await new Promise(done => setTimeout(done, 800))
+    },
     /** Those the gallery shows with these filters, whose files are still gone. */
     missingImages: (search: string, includePersonIds: number[], excludePersonIds: number[], includeMode: 'or' | 'and') => {
       const p = new URLSearchParams({ search, include_mode: includeMode })
