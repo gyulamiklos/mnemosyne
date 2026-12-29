@@ -55,7 +55,7 @@ function LocateForm({ root, onDone }: { root: LibraryRoot; onDone: () => void })
         refresh()
         onDone()
       } else {
-        setMessage({ ok: false, text: t('roots.noMatch', { sampled: res.sampled }) })
+        setMessage({ ok: false, text: res.is_folder ? t('roots.noMatch', { sampled: res.sampled }) : t('roots.noFolder', { path: path.trim() }) })
       }
     } catch (e) {
       setMessage({ ok: false, text: String(e instanceof Error ? e.message : e) })

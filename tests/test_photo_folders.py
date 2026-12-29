@@ -352,6 +352,29 @@ class Missing(FolderCase):
         self.call("/api/images/bulk-delete", {"image_ids": [two]})
         self.assertEqual((files(), ids()), (there, photos - {one, two}), "a file that is there stays too")
 
+    def test_locate_says_when_there_is_no_such_folder(self):
+        _, folder = self.here("trip/photo.jpg")
+        for path in (self.outside / "nowhere", self.outside / "trip/photo.jpg"):
+            answer = self.call(f"/api/library-roots/{folder}/locate", {"path": str(path)})
+            self.assertEqual((answer["ok"], answer["is_folder"]), (False, False))
+        empty = self.outside / "empty"
+        empty.mkdir()
+        answer = self.call(f"/api/library-roots/{folder}/locate", {"path": str(empty)})
+        self.assertEqual((answer["ok"], answer["is_folder"], answer["sampled"]), (False, True, 1))
+        self.assertEqual(self.folder()["location"], str(self.outside), "nothing was saved")
+
+    def test_locate_when_the_oldest_photos_are_gone(self):
+        """The folder is the right one, also when what was scanned first is no longer in it."""
+        rows = [(900 + n, f"{'old' if n < 30 else 'new'}/{n}.jpg") for n in range(60)]
+        for _, rel in rows[30:]:
+            self.picture(self.outside / rel, (1, 1, 1))
+        self.bring_in(self.crafted(
+            ("INSERT INTO library_roots (id, stable_id, name, kind, last_known_path) VALUES (?, ?, 'Trip', 'external', ?)",
+             (ROOT_ID, FOLDER_SID, str(self.outside))),
+            *(("INSERT INTO images (id, stable_id, path, mtime, scan_status, root_id, rel_path) VALUES (?, ?, ?, 1.0, 'no_face', ?, ?)",
+               (i, f"many-{i}", f"images/{i}_a.jpg", ROOT_ID, rel)) for i, rel in rows)))
+        self.assertTrue(self.call(f"/api/library-roots/{self.folder()['id']}/locate", {"path": str(self.outside)})["ok"])
+
 
 class Endings(unittest.TestCase):
     def test_every_picture_the_app_scans(self):

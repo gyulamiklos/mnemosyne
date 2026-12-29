@@ -69,7 +69,7 @@ export const api = {
     list: () => fetchJson<LibraryRoot[]>(`${BASE}/library-roots`),
     rename: (id: number, name: string) => patch<{ ok: boolean }>(`${BASE}/library-roots/${id}`, { name }),
     locate: (id: number, path: string) =>
-      post<{ ok: boolean; matched: number; sampled: number }>(`${BASE}/library-roots/${id}/locate`, { path }),
+      post<{ ok: boolean; is_folder: boolean; matched: number; sampled: number }>(`${BASE}/library-roots/${id}/locate`, { path }),
   },
   scan: {
     start: (path: string, skipDuplicates = false) =>

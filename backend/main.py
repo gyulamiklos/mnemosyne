@@ -1394,9 +1394,10 @@ LOCATE_SAMPLE = 20
 @app.post("/api/library-roots/{root_id}/locate")
 def locate_library_root(root_id: int, body: dict, db: Session = Depends(get_db)):
     """Tell the app where a root's folder is on this machine. Checked first: of
-    up to LOCATE_SAMPLE of the root's photos, at least one must exist under the
-    given folder, so a wrong pick is refused instead of saved; of a folder that
-    came with an archive only pictures inside it count. On success the
+    up to LOCATE_SAMPLE of the root's photos, taken evenly from the oldest to the
+    newest, at least one must exist under the given folder, so a wrong pick is
+    refused instead of saved; of a folder that came with an archive only pictures
+    inside it count. On success the
     location goes to config.json, cached paths are refreshed and the missing
     check re-runs."""
     root = db.get(DBLibraryRoot, root_id)
@@ -1406,20 +1407,22 @@ def locate_library_root(root_id: int, body: dict, db: Session = Depends(get_db))
         raise HTTPException(400, "The project folder is always the project's own folder")
     folder = str(body.get("path") or "").strip()
     if not folder or not Path(folder).is_dir():
-        raise HTTPException(400, f"Directory not found: {folder}")
+        return {"ok": False, "is_folder": False, "matched": 0, "sampled": 0}
     rels = [r[0] for r in db.query(DBImage.rel_path)
             .filter(DBImage.root_id == root_id, DBImage.rel_path.isnot(None))
-            .order_by(DBImage.id).limit(LOCATE_SAMPLE).all()]
+            .order_by(DBImage.id).all()]
+    if len(rels) > LOCATE_SAMPLE:
+        rels = [rels[i * len(rels) // LOCATE_SAMPLE] for i in range(LOCATE_SAMPLE)]
     found = library_roots.file_of_archive if root.from_archive else library_roots.resolve
     matched = sum(1 for rel in rels if (path := found(folder, rel)) and Path(path).exists())
     if rels and matched == 0:
-        return {"ok": False, "matched": 0, "sampled": len(rels)}
+        return {"ok": False, "is_folder": True, "matched": 0, "sampled": len(rels)}
     pid, pdir, _ = library_roots.active_context()
     project_manager.set_root_location(pid, root.stable_id, folder)
     library_roots.refresh_paths(db, pdir, library_roots.active_context()[2])
     db.commit()
     maintenance.start(project_manager.session_factory)
-    return {"ok": True, "matched": matched, "sampled": len(rels)}
+    return {"ok": True, "is_folder": True, "matched": matched, "sampled": len(rels)}
 
 
 @app.get("/api/images/missing")
