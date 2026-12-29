@@ -3,9 +3,10 @@ import { useState, type FormEvent } from 'react'
 import { LOOKS, MODES, type Look, type Mode } from '../look'
 import { useSettings, useT, type Lang } from '../SettingsContext'
 import { Button, Field, Icon, Input, Segmented } from '../ui'
-import { ApiError } from './api'
+import { ApiError, PASSWORD_WRONG } from './api'
 import { Track } from './bits'
-import { useHasTree, useHidePages, useMay, useMe, useRename, useSignOut } from './data'
+import { useAppKey, useHasTree, useHidePages, useMay, useMe, useNewOwnPassword, useRename, useSignOut } from './data'
+import { goToWrong, useNewPassword, type PasswordError } from './NewPassword'
 import { usePlaces } from './places'
 import { href, navigate, openOver } from './route'
 import { Sheet } from './Sheet'
@@ -34,7 +35,7 @@ export function useOtherMode() {
 }
 
 export function SettingsSheet({ onClose }: { onClose: () => void }) {
-  return <Sheet title={useT()('hub.set.title')} onClose={onClose}><div className="px-2"><NameRow /></div><Choices /><PagesShown /><div className="px-2 pb-3 empty:hidden"><ConnectRow /></div></Sheet>
+  return <Sheet title={useT()('hub.set.title')} onClose={onClose}><div className="px-2"><NameRow /><PasswordRow /></div><Choices /><PagesShown /><div className="px-2 pb-3 empty:hidden"><ConnectRow /></div></Sheet>
 }
 
 const PAGE_NAME: Record<HidingPage, string> = { photos: 'hub.nav.photos', events: 'hub.events', documents: 'hub.documents', connections: 'tab.connections' }
@@ -66,6 +67,12 @@ const ROW = 'flex min-h-14 w-full items-center gap-3.5 rounded-lg px-3 text-left
 function NameRow() {
   const t = useT(), me = useMe(), { password } = useMay()
   return <button type="button" data-name className={ROW} onClick={() => openOver('name')}><Icon name="faces" className="size-5 text-soft" /><span className="min-w-0 flex-1"><span className="block">{t(password ? 'hub.name.username' : 'hub.name.title')}</span><span className="block text-sm text-soft [overflow-wrap:anywhere]">{me.name}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></button>
+}
+
+/** Whoever came with a personal link has none. */
+function PasswordRow() {
+  const t = useT(), { password } = useMay()
+  return password && <button type="button" data-password className={ROW} onClick={() => openOver('password')}><Icon name="lock" className="size-5 text-soft" /><span className="min-w-0 flex-1">{t('hub.password.title')}</span><Icon name="chevron-right" className="size-4 text-soft" /></button>
 }
 
 /** The way to the page that connects one's own desktop app. */
@@ -112,6 +119,43 @@ export function NameSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
+/** Another password, with the present one. What the hub ends with it is said before and after. */
+export function PasswordSheet({ onClose }: { onClose: () => void }) {
+  const t = useT(), me = useMe(), { edit } = useMay(), trouble = useTrouble(), change = useNewOwnPassword(), chosen = useNewPassword()
+  const app = !!useAppKey(edit).data?.created_at
+  const [current, setCurrent] = useState(''), [busy, setBusy] = useState(false)
+  const [error, setError] = useState<PasswordError & { current?: string; all?: string }>({})
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    const wrong = { current: current ? undefined : t('hub.signin.noPassword'), ...chosen.wrong() }
+    setError(wrong)
+    if (goToWrong(wrong)) return
+    setBusy(true)
+    try {
+      await change(chosen.password, current)
+      onClose()
+      say(t(app ? 'hub.password.savedApp' : 'hub.password.saved'))
+    } catch (problem) {
+      const refused = problem instanceof ApiError && problem.status === 422, known = !refused ? null : problem.detail === PASSWORD_WRONG ? { current: t('hub.password.wrong') } : { password: t('hub.join.common') }
+      setError(known ?? { all: trouble(problem) })
+      setBusy(false)
+      if (known) goToWrong(known)
+    }
+  }
+  return (
+    <Sheet title={t('hub.password.title')} onClose={onClose}>
+      <form onSubmit={submit} noValidate className="space-y-5 px-5 pb-6">
+        <p className="flex gap-3 rounded-lg bg-raised p-3.5"><Icon name="info" className="mt-0.5 size-5 shrink-0 text-link" /><span className="min-w-0">{t(app ? 'hub.password.aboutApp' : 'hub.password.about')}</span></p>
+        <input type="text" name="username" autoComplete="username" value={me.name} readOnly hidden />
+        <Field label={t('hub.name.password')} error={alert(error.current)}>{ids => <Input {...ids} data-autofocus type={chosen.type} name="password" autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} />}</Field>
+        {chosen.fields(error)}
+        {error.all && <p role="alert" className="text-red-300">{error.all}</p>}
+        <Button type="submit" size="md" variant="primary" busy={busy} className="w-full">{t('hub.password.go')}</Button>
+      </form>
+    </Sheet>
+  )
+}
+
 /** On a phone, behind one's own portrait. */
 export function MenuSheet({ onClose }: { onClose: () => void }) {
   const t = useT(), { work } = usePlaces(), hasTree = useHasTree()
@@ -123,7 +167,7 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
       <Choices />
       <PagesShown />
       {/* Without a tree it is the first row already. */}
-      <div className="px-2"><NameRow />{hasTree && <ConnectRow />}<button type="button" className={ROW} onClick={() => openOver('leave')}><Icon name="power" className="size-5 text-soft" /><span className="flex-1">{t('hub.leave.title')}</span></button></div>
+      <div className="px-2"><NameRow /><PasswordRow />{hasTree && <ConnectRow />}<button type="button" className={ROW} onClick={() => openOver('leave')}><Icon name="power" className="size-5 text-soft" /><span className="flex-1">{t('hub.leave.title')}</span></button></div>
     </Sheet>
   )
 }

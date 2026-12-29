@@ -191,7 +191,24 @@ class SigningIn(WithAccounts, HubCase):
         for _ in range(MAX_ACCOUNT_FAILURES):
             self.assertEqual(self.hub("/api/session/password", body, "PUT", cookie=cookie).status, 422)
         body["current"] = "fourteen tin soldiers"
-        self.assertEqual(self.hub("/api/session/password", body, "PUT", cookie=cookie).status, 429)
+        slowed = self.hub("/api/session/password", body, "PUT", cookie=cookie)
+        self.assertEqual(slowed.status, 429)
+        self.assertGreater(int(slowed.headers["Retry-After"]), 0, "the page says how long to wait")
+        self.assertEqual(self.inside(cookie), 200)
+        self.sign_in("Greta Guesses", "fourteen tin soldiers")
+
+    def test_the_page_can_tell_a_wrong_present_password_from_a_poor_new_one(self):
+        _, cookie = self.editor("Tilda Tells", "fourteen tin soldiers")
+
+        def refused(current, new):
+            answer = self.hub("/api/session/password", {"current": current, "new": new}, "PUT", cookie=cookie)
+            self.assertEqual(answer.status, 422, answer.text)
+            return answer.json()["detail"]
+        wrong = refused("guessing again", "fifteen glass marbles")
+        api = (ROOT / "frontend/src/hub/api.ts").read_text(encoding="utf-8")
+        self.assertIn(f"PASSWORD_WRONG = '{wrong}'", api)
+        self.assertEqual(refused("guessing again", "tilda tells"), wrong, "the present one is judged first")
+        self.assertNotEqual(refused("fourteen tin soldiers", "tilda tells"), wrong)
 
     def test_another_name_takes_the_password_and_ends_the_other_sessions(self):
         account_id, _ = self.editor("Nora Before", "twelve wooden spoons")

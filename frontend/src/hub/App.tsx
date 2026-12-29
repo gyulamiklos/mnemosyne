@@ -20,7 +20,7 @@ import { HubFrame } from './HubFrame'
 import { Join } from './Join'
 import { Later } from './Later'
 import { BRAND } from './Mark'
-import { LeaveSheet, MenuSheet, NameSheet, SettingsSheet, useOtherMode } from './Menu'
+import { LeaveSheet, MenuSheet, NameSheet, PasswordSheet, SettingsSheet, useOtherMode } from './Menu'
 import { InviteSheet, Members, MemberSheet } from './Members'
 import { ChooseAnother } from './NewPassword'
 import { Portrait, useNameOf } from './people'
@@ -47,7 +47,7 @@ const DESK: Screen[] = ['tree', 'people', 'person', 'photos', 'events', 'event',
 /** What is on photos; and what takes seeing everything. */
 const PICTURES: Screen[] = ['photos', 'events', 'event', 'connections'], ALL: Screen[] = ['documents']
 /** What a hub without a tree has: the way to the first one, and the menu. */
-const TREELESS: Screen[] = ['home', 'settle'], TREELESS_OVER: Overlay[] = ['menu', 'settings', 'leave', 'name']
+const TREELESS: Screen[] = ['home', 'settle'], TREELESS_OVER: Overlay[] = ['menu', 'settings', 'leave', 'name', 'password']
 
 export function App() {
   // Esc does what the back button does. The pieces that need the key themselves have taken it by then.
@@ -132,6 +132,7 @@ function Inside() {
       case 'member': return me.role === 'administrator' && <MemberSheet key={value} id={value} onClose={close} />
       case 'code': return me.role === 'administrator' && <CodeSheet key={value} value={value} onClose={close} />
       case 'name': return <NameSheet onClose={close} />
+      case 'password': return may.password && <PasswordSheet onClose={close} />
       case 'myself': return me.person_id == null && <MyselfSheet onClose={close} />
       case 'gathering': return me.role === 'administrator' && <GatheringSheet key={value} value={value} onClose={close} />
       default: return null

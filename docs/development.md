@@ -1454,6 +1454,7 @@ mnemosyne/
 │   │   ├── hub_publish.mjs      # An editor who is not reviewed: the switch, publishing, choosing in a conflict, the history
 │   │   ├── hub_gathering.mjs    # A gathering: the link and its paper, guests and a viewer on phones, the review
 │   │   ├── hub_family.mjs       # The code for the family: joining, waiting, approving, withdrawing, inviting from a person, one's own name
+│   │   ├── hub_password.mjs     # Another password from the settings: refused with a wrong present one, the other sessions end, signing in with the new one; none for a personal link
 │   │   ├── hub_who.mjs          # Who one is in the tree, asked of editors and administrators: with a code, with an invitation, *Later*, somebody who is taken
 │   │   ├── hub_whole.mjs        # The whole end-to-end check of the shared hub, points 1 to 9, in one command; `hub_whole.py` starts its hub
 │   │   ├── hub_attack.mjs       # Script in every text of the hub: opens every page as each role and fails when any of it runs
@@ -2023,6 +2024,7 @@ An administrator decides about submitted drafts (`hub/review.py`) and about what
 - **Guessing is slowed down per address and per name** (10 wrong ones in five minutes). A name nobody has costs the same time, the same answer and the same limit. An attempt counts before its outcome is known, or many at the same moment would slip through. A refused attempt does not count, so nobody waits longer than the window.
 - **A browser that has signed in before has a count of its own** (`known_browsers`, a cookie for a year), so somebody who guesses from elsewhere cannot keep the owner out. A new password forgets these browsers.
 - **Sessions** last 30 days. The account is read with every request, so a new role or a removal counts at once. A new password ends the other sessions; one set on the server (`hub.admin password`) ends all.
+- **Changing one's own password** is a row under the name in the settings (`PasswordRow` and `PasswordSheet` in `Menu.tsx`), for whoever has one. The fields and rules are those of `NewPassword.tsx`. A wrong present password and a poor new one are both 422; the page tells them apart by the sentence (`PASSWORD_WRONG` in `api.ts`, compared by a test). It says before and after that the other devices have to sign in again, and of an account with a connected desktop app that this needs a new code.
 - **A removed account keeps its row** with the name and without the password, because what the person contributed stays. The name is free again.
 - **Another name is another way in for an account**, so it takes the password and ends the other sessions, as a new password does; the key of the desktop app and the known browsers stay. The person in the tree keeps their name. `former_names` holds what somebody was called: the history keeps the name of that day and still finds the face, and nobody else can take that name while its owner is a member. A name that is taken counts as a wrong attempt, or an open browser could try out who is here.
 - **The last administrator** can be neither removed nor demoted. The check is inside the transaction, or two administrators could demote each other.
