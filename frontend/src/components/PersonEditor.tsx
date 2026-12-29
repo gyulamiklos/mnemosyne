@@ -16,7 +16,8 @@ import { DatePartPicker } from './DatePartPicker'
 import NameEditor from './NameEditor'
 import { refreshNames } from './PersonSelect'
 import PlaceInput from './PlaceInput'
-import { PositionsEditor, draftPositions, saidPositions, wrongPosition } from './PositionsEditor'
+import { draftPositions, saidPositions } from '../positionDrafts'
+import { PositionsEditor, wrongPosition } from './PositionsEditor'
 import VocabInput from './VocabInput'
 
 const TEXTS = ['title', 'last_name', 'first_name', 'middle_name', 'nickname', 'sex', 'birth_place', 'christening_place', 'death_place', 'burial_place',

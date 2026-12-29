@@ -347,6 +347,16 @@ class Comparison(DraftCase):
         self.assertEqual((relation["after"]["person_a"], relation["after"]["person_b"]), (LEO, nora))
         self.assertEqual((person["undone_with"], relation["undone_with"]), ([relation["id"]], []))
 
+    def test_a_list_of_occupations_is_one_change(self):
+        jobs = [{"what": "miller", "place": "Exampleville", "date_from": "1920", "date_to": "1935"}, {"what": "baker", "date_from": "1936"},
+                {"what": "sexton", "place": "Old Church"}]
+        edited = [{**jobs[1], "place": "New Street"}, jobs[2], {"what": "beekeeper", "date_to": "1960-05"}]
+        for said in (jobs, edited):
+            self.ok(f"/api/persons/{CLARA}", "PATCH", {"occupations": said})
+            self.assertEqual(self.person(CLARA)["occupations"], said)
+        self.assertEqual([(c["number"], c["field"], c["before"], c["after"]) for c in self.changes()], [(CLARA, "occupation", None, edited)])
+        self.assertEqual(self.person(CLARA, self.ada)["occupations"], [])
+
 
 class Ending(DraftCase):
     def test_a_submitted_draft_takes_no_write(self):

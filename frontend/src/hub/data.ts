@@ -4,7 +4,7 @@ import { QueryCache, QueryClient, useInfiniteQuery, useQuery, useQueryClient } f
 import { api, ApiError } from './api'
 import { useT } from '../SettingsContext'
 import { group, kinship, type TreePeople } from './tree/kin'
-import { SIGHTS, type Choice, type Contribution, type DatedPhoto, type Me, type PersonField, type Role, type SentVerdict, type Sight, type TreeMember, type Upload, type Waiting, type WholeTree, type HidingPage } from './types'
+import { SIGHTS, type Choice, type Contribution, type DatedPhoto, type Me, type PersonFields, type Role, type SentVerdict, type Sight, type TreeMember, type Upload, type Waiting, type WholeTree, type HidingPage } from './types'
 
 export const SESSION = ['session']
 const KEPT = ['kept'], MINUTE = 60_000
@@ -206,7 +206,7 @@ export function useChangePerson() {
   const again = () => newAnswers(client)
   return {
     again,
-    change: async (tree: string, id: number, fields: Partial<Record<PersonField, string | null>>) => {
+    change: async (tree: string, id: number, fields: PersonFields) => {
       try { await api.changePerson(tree, id, fields) } catch (error) { refused(client, error); throw error }
       await again()
     },

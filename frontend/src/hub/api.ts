@@ -1,5 +1,5 @@
 /** The only place in the hub's page that knows URLs. */
-import type { Alike, AppKey, AllEvents, AllPhotos, Change, Choice, Contribution, Decided, Draft, CodeEntry, FamilyCode, Found, Gatherings, HistoryPage, Home, Invited, KnownPlace, KnownValue, Me, Members, OneEvent, OnePerson, OnePhoto, OneProposal, PersonField, Role, Said, Scanned, Sent, SentVerdict, Sight, Told, Upload, WaitingPage, WholeTree, HidingPage } from './types'
+import type { Alike, AppKey, AllEvents, AllPhotos, Change, Choice, Contribution, Decided, Draft, CodeEntry, FamilyCode, Found, Gatherings, HistoryPage, Home, Invited, KnownPlace, KnownValue, Me, Members, OneEvent, OnePerson, OnePhoto, OneProposal, PersonFields, Role, Said, Scanned, Sent, SentVerdict, Sight, Told, Upload, WaitingPage, WholeTree, HidingPage } from './types'
 
 /** `status` 0 means that no answer came at all. `wait` is in how many seconds it may be tried again. */
 export class ApiError extends Error {
@@ -92,7 +92,7 @@ export const api = {
   places: (project: string) => ask<KnownPlace[]>(`/places?${inTree(project)}`),
   fieldValues: (project: string) => ask<Record<string, KnownValue[]>>(`/field-values?${inTree(project)}`),
   /** Into the draft of an editor, into the tree of an administrator. */
-  changePerson: (project: string, id: number, fields: Partial<Record<PersonField, string | null>>) => ask<unknown>(`/persons/${id}?${inTree(project)}`, 'PATCH', fields),
+  changePerson: (project: string, id: number, fields: PersonFields) => ask<unknown>(`/persons/${id}?${inTree(project)}`, 'PATCH', fields),
   /** `box` in pixels of the photo: somebody whose face nobody has found. */
   addFace: (project: string, photo: number, box: number[], person_id: number) => ask<unknown>(`/images/${photo}/faces?${inTree(project)}`, 'POST', { box, person_id }),
   nameFace: (project: string, face: number, person_id: number) => ask<unknown>(`/faces/${face}/person?${inTree(project)}`, 'PUT', { person_id }),
