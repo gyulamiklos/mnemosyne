@@ -51,7 +51,7 @@ from .schemas import (
     ScanStartRequest, ScanStatusResponse,
     ClusterRunRequest, ClusterResult,
     ClusterNameRequest,
-    FaceAssignRequest, BatchFaceAssignRequest, CreateClusterRequest,
+    FaceAssignRequest, FacePersonRequest, BatchFaceAssignRequest, CreateClusterRequest,
     SourceCreate, SourceUpdate, CitationCreate, PromoteToSourceRequest,
     NoteCreate, NoteUpdate, NoteCitationCreate,
     EventCreate, EventUpdate, EventImageAdd, EventPersonAdd,
@@ -1876,6 +1876,22 @@ def image_persons(image_id: int, db: Session = Depends(get_db)):
     return result
 
 
+@app.get("/api/images/{image_id}/faces")
+def image_faces(image_id: int, db: Session = Depends(get_db)):
+    """Every face on a photo, those with a name first. Unlike `image_persons` it has a row for each
+    face, or one that got the wrong name could not be found and put right."""
+    rows = (db.query(DBFace, DBPerson)
+            .outerjoin(DBCluster, DBFace.cluster_id == DBCluster.id)
+            .outerjoin(DBPerson, DBCluster.person_id == DBPerson.id)
+            .filter(DBFace.image_id == image_id).order_by(DBFace.id).all())
+    return sorted(({
+        "face_id": face.id,
+        "cluster_id": face.cluster_id,
+        "person_id": person and person.id,
+        "person_name": person and person.name,
+    } for face, person in rows if person or not face.dismissed), key=lambda f: f["person_id"] is None)
+
+
 @app.get("/api/images/{image_id}/view")
 def view_image(image_id: int, max_size: int = 1200, db: Session = Depends(get_db)):
     """Return the image as JPEG, resized to max_size on the longest edge. Handles HEIC."""
@@ -2230,6 +2246,21 @@ def assign_face(face_id: int, req: FaceAssignRequest, db: Session = Depends(get_
         raise HTTPException(404, "Target cluster not found")
     face.cluster_id = req.cluster_id
     face.manually_assigned = True
+    db.commit()
+    _purge_empty_named_clusters(db)
+    return {"ok": True}
+
+
+@app.put("/api/faces/{face_id}/person")
+def name_face(face_id: int, req: FacePersonRequest, db: Session = Depends(get_db)):
+    """Say who one face is. Without a person it is unclassified again."""
+    if not db.get(DBFace, face_id):
+        raise HTTPException(404, "Face not found")
+    if req.person_id is None:
+        return batch_unclassify_faces({"face_ids": [face_id]}, db)
+    if not db.get(DBPerson, req.person_id):
+        raise HTTPException(404, "Person not found")
+    _name_face(db, face_id, req.person_id)
     db.commit()
     _purge_empty_named_clusters(db)
     return {"ok": True}

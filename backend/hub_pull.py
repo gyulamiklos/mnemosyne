@@ -337,7 +337,7 @@ def _decisions(here: Pull, chosen: dict, local_ids: dict[str, dict[str, int]]) -
             brought_back.add(p["id"])
         decisions.append(out)
 
-    plan: dict[str, dict] = {"known": {}, "create": {}, "fields": {}}
+    plan: dict[str, dict] = {"known": {}, "create": {}, "fields": {}, "were_on": {}}
     for kind in KINDS:
         if kind == "persons":
             continue
@@ -350,6 +350,13 @@ def _decisions(here: Pull, chosen: dict, local_ids: dict[str, dict[str, int]]) -
         if overruled:
             plan["create"][kind] |= {ids[s] for s in here.alike[kind]}
         plan["fields"][kind] = {ids[s]: f for s in here.rows[kind] if s in ids and (f := fields(kind, s))}
+    # Who was on a photo last time, and who is on it by now: see `_Choices.corrects`.
+    numbers = local_ids["persons"]
+    for sid, number in here.ids("images").items():
+        for c in here.rows["images"].get(sid, {}).get("changes", ()):
+            if c["field"] == pull_compare.SET_FIELD and c["base"]:
+                before = {numbers.get(p) for p in c["base"]}
+                plan["were_on"][number] = (before, before | {numbers.get(p) for p in c["mine"] or ()})
     plan["photos_are_asked"] = here.side is not None
     # Somebody taken after all comes with their place in the family.
     plan["create"]["relations"] |= {

@@ -83,6 +83,14 @@ export interface ImagePerson {
   cluster_id: number
 }
 
+/** One face on a photo; without a person nobody has named it. */
+export interface FaceOnPhoto {
+  face_id: number
+  cluster_id: number | null
+  person_id: number | null
+  person_name: string | null
+}
+
 export interface GraphNode {
   id: number
   name: string

@@ -305,6 +305,32 @@ class Taking(HomeCase):
         self.undo()
         self.assertEqual(self.here("SELECT exif_date, given_date FROM images WHERE id = ?", LARGE), before)
 
+    def test_a_name_put_right_on_a_face(self):
+        """The face has a name here, but the one it had when both sides were the same."""
+        self.start_from_what_was_sent()
+        def on(face):
+            return self.here("SELECT c.person_id FROM faces f JOIN clusters c ON c.id = f.cluster_id WHERE f.id = ?", face)[0][0]
+        named = self.here("SELECT f.id, c.person_id FROM faces f JOIN clusters c ON c.id = f.cluster_id "
+                          "WHERE f.image_id = ? AND c.person_id IS NOT NULL ORDER BY f.id", LARGE)
+        face, (right, other) = named[0][0], [p for p in (EMIL, JONAS, FRIDA, CLARA) if p not in {n[1] for n in named}][:2]
+        count = self.here("SELECT COUNT(*) FROM faces WHERE image_id = ?", LARGE)
+        self.live(f"/api/faces/{face}/person", "PUT", {"person_id": right})
+        before = self.state()
+        seen = self.look()
+        [photo] = self.find(seen, "images", "changed")
+        self.settle(seen, fields={"images": {photo["id"]: ["people"]}})
+        self.assertEqual(on(face), right)
+        self.assertEqual(self.here("SELECT COUNT(*) FROM faces WHERE image_id = ?", LARGE), count, "no second face in its place")
+        self.undo()
+        self.assertEqual(self.state()[0]["faces"], before[0]["faces"])
+
+        with self.subTest("a name given here meanwhile stays"):
+            self.app_call(f"/api/faces/{face}/person", {"person_id": other}, "PUT")
+            seen = self.look()
+            [photo] = self.find(seen, "images", "changed")
+            self.settle(seen, fields={"images": {photo["id"]: ["people"]}})
+            self.assertEqual(on(face), other)
+
     def test_a_decade_comes_home_and_a_month_is_offered_there(self):
         self.start_from_what_was_sent()
         self.live("/api/images/given-date", "POST", {"image_ids": [LARGE], "date": "1930s"})

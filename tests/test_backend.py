@@ -170,6 +170,22 @@ class Endpoints(unittest.TestCase):
     def test_the_sources_that_go_along_are_listed(self):
         self.assertEqual([(s["id"], s["title"]) for s in self.contents()["sources"]], [(1, "Parish register")])
 
+    def test_every_face_of_a_photo_can_be_put_right(self):
+        """Two faces with one person are two rows: one of them has the wrong name."""
+        def faces():
+            return {f["face_id"]: f["person_id"] for f in self.call(f"/api/images/{sample.GROUP}/faces")}
+        def name(face, person):
+            self.call(f"/api/faces/{face}/person", {"person_id": person}, "PUT")
+        before = faces()
+        first, second = list(before)[:2]
+        self.addCleanup(name, second, before[second])
+        name(second, before[first])
+        self.assertEqual(faces(), before | {second: before[first]})
+        self.assertEqual(len(self.call(f"/api/images/{sample.GROUP}/persons")), len(before) - 1)
+        name(second, None)
+        self.assertEqual(faces(), before | {second: None})
+        self.assertEqual(list(faces())[-1], second, "those without a name come last")
+
     def test_whoever_was_left_out_stays_out_after_a_merge(self):
         una, vera = (self.call("/api/persons", {"first_name": n, "last_name": "Example"})["id"] for n in ("Una", "Vera"))
         self.addCleanup(self.call, f"/api/persons/{vera}", None, "DELETE")

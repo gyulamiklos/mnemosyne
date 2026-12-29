@@ -5,7 +5,7 @@ import { api } from '../api'
 import { useAbilities, useArrangement } from '../abilities'
 import { useBackdropClose } from '../modalBackdrop'
 import { usePositionText } from '../positions'
-import type { LinkedCluster, PersonFull, Position, Relation, ImageItem, ImagePerson, PersonDocument, DocumentType } from '../types'
+import type { LinkedCluster, PersonFull, Position, Relation, ImageItem, PersonDocument, DocumentType } from '../types'
 import NameEditor, { NameParts, deriveDisplayName } from './NameEditor'
 import PlaceInput from './PlaceInput'
 import { BookIcon, CitationsInline, storeCitation } from './Citations'
@@ -129,16 +129,10 @@ function Lightbox({ images: listed, idx, onClose, onChange, onNavigateTo }: {
   }, [idx, images.length, onClose, onChange])
 
   const img = images[idx]
-  const { data: persons = [] } = useQuery<ImagePerson[]>({
-    queryKey: ['image-persons', img.id],
-    queryFn: () => api.images.persons(img.id),
-    staleTime: 120_000,
-    enabled: img.face_count > 0,
-  })
   const exifMeta = parseMeta(img.meta_json), t = useT(), { files } = useAbilities()
   return (
     <PhotoViewer imageId={img.id} label={files ? img.filename : t('ui.photo')} index={idx} count={images.length} onStep={step => onChange(idx + step)} onClose={onClose}>
-      <PhotoFacts img={img} persons={persons}
+      <PhotoFacts img={img}
         camera={[exifMeta.make, exifMeta.model].filter(Boolean).join(' ')}
         size={exifMeta.width && exifMeta.height ? `${exifMeta.width} × ${exifMeta.height}` : undefined}
         onPerson={p => () => { onNavigateTo(p.person_id); onClose() }} />

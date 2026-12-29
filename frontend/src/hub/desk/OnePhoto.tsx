@@ -3,14 +3,14 @@
  * face, also those whose name nobody knows, and what is written about it. An editor changes all of
  * it here; a viewer sends what they know. See `photo` in abilities.tsx.
  */
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useAbilities } from '../../abilities'
 import { api as desktop } from '../../api'
 import DocumentViewer from '../../components/DocumentViewer'
 import { PersonPicker } from '../../components/PersonPanel'
-import { OnPhotoContext } from '../../components/PhotoViewer'
+import { OnPhotoContext, OverPhoto as Over } from '../../components/PhotoViewer'
 import TextDocumentEditor from '../../components/TextDocumentEditor'
 import { useT } from '../../SettingsContext'
 import type { ImageItem } from '../../types'
@@ -134,16 +134,4 @@ export function Known({ img }: { img: ImageItem }) {
       </Over>}
     </>
   )
-}
-
-/** Something of the desktop app over the viewer. Esc is its own: without `onEscape` it closes itself. */
-function Over({ onEscape, children }: { onEscape?: () => void; children: ReactNode }) {
-  const close = useRef(onEscape)
-  useEffect(() => { close.current = onEscape })
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close.current?.() } }
-    addEventListener('keydown', onKey)
-    return () => removeEventListener('keydown', onKey)
-  }, [])
-  return createPortal(<div className="over-photo relative z-[400]" onClick={e => e.stopPropagation()}>{children}</div>, document.body)
 }

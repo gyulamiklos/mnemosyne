@@ -131,6 +131,12 @@ class _Choices:
     def fields(self, table: str, incoming_id: int) -> list[str]:
         return self._pull.get('fields', {}).get(table, {}).get(incoming_id, [])
 
+    def corrects(self, image_id: int, here: int, there: int) -> bool:
+        """Whether the other side put a face right: `there` is new on that photo, and `here`, the
+        name the face has in this project, was on it last time. A name given here since then stays."""
+        before, by_now = self._pull.get('were_on', {}).get(image_id, ((), ()))
+        return here in before and there not in by_now
+
     def made(self, table: str, local_id: int) -> None:
         self.created.add((table, local_id))
 
@@ -1752,7 +1758,8 @@ def _merge_package_photos(
     A photo whose original is on this machine is referenced, never copied: in this
     project already, or in another one. Only otherwise is the web image saved. The
     boxes are in the coordinates of the web image, so they are scaled to the file that
-    is used. A face somebody here has named or dismissed stays as it is.
+    is used. A face somebody here has named or dismissed stays as it is, unless the name
+    was put right over there since the last pull (`_Choices.corrects`).
     """
     images = {i['id']: i for i in incoming['images']}
     faces_on: dict[int, list[dict]] = {}
@@ -1812,27 +1819,28 @@ def _merge_package_photos(
             named = [(f, person_of[f['cluster_id']]) for f in faces_on.get(img['id'], ())
                      if person_of.get(f['cluster_id']) is not None]
             if named and name_them:
-                _name_faces(conn, img, known, named, cluster_for, cl_id_remap, rollback)
+                _name_faces(conn, img, known, named, cluster_for, cl_id_remap, rollback, choices)
             conn.commit()
 
 
 def _name_faces(
     conn: sqlite3.Connection, img: dict, image_id: int, named: list[tuple[dict, int]], cluster_for,
-    cl_id_remap: dict, rollback: dict,
+    cl_id_remap: dict, rollback: dict, choices: _Choices,
 ) -> None:
     pixels = load_image_bgr(Path(conn.execute("SELECT path FROM images WHERE id = ?", (image_id,)).fetchone()[0]))
     if pixels is None or not img.get('width') or not img.get('height'):
         return      # not there now: without its size the boxes cannot be placed
     across, down = pixels.shape[1] / img['width'], pixels.shape[0] / img['height']
     here = [dict(r) for r in conn.execute(
-        "SELECT f.id, f.bbox_json, f.dismissed, f.cluster_id, f.manually_assigned, c.person_id FROM faces f "
+        "SELECT f.id, f.bbox_json, f.dismissed, f.cluster_id, f.manually_assigned, c.person_id, c.is_private FROM faces f "
         "LEFT JOIN clusters c ON c.id = f.cluster_id WHERE f.image_id = ?", (image_id,))]
     for face, person_id in named:
         x1, y1, x2, y2 = json.loads(face['bbox_json'])
         box = [round(x1 * across, 1), round(y1 * down, 1), round(x2 * across, 1), round(y2 * down, 1)]
         found = max(here, key=lambda f: _overlap(json.loads(f['bbox_json']), box), default=None)
         if found is not None and _overlap(json.loads(found['bbox_json']), box) >= 0.5:
-            if found['person_id'] is not None or found['dismissed']:
+            if found['dismissed'] or found['person_id'] is not None and (
+                    found['is_private'] or not choices.corrects(img['id'], found['person_id'], person_id)):
                 continue
             cluster = cluster_for(person_id)
             rollback['updated_rows'].append({'table': 'faces', 'id': found['id'], 'before': {

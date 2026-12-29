@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import type { ImageItem, ImagePerson, PersonEvent } from '../types'
+import type { ImageItem, PersonEvent } from '../types'
 import { api } from '../api'
 import { useAbilities } from '../abilities'
 import { useT } from '../SettingsContext'
@@ -69,13 +69,6 @@ export function ImagePreviewModal({
     staleTime: 60_000,
   })
 
-  const { data: persons = [] } = useQuery<ImagePerson[]>({
-    queryKey: ['image-persons', imageId],
-    queryFn: () => api.images.persons(imageId),
-    staleTime: 120_000,
-    enabled: !!imageId,
-  })
-
   const { data: linkedEvents = [] } = useQuery<PersonEvent[]>({
     queryKey: ['image-events', imageId],
     queryFn: () => api.events.listForImage(imageId),
@@ -90,7 +83,7 @@ export function ImagePreviewModal({
   const viewer = {
     imageId, label: can.files && img ? img.filename : t('ui.photo'), index: idx, count: imageIds.length, onStep: step,
     children: img && (
-      <PhotoFacts img={img} persons={persons} events={linkedEvents}
+      <PhotoFacts img={img} events={linkedEvents}
         camera={[exifMeta.make, exifMeta.model].filter(Boolean).join(' ')}
         size={exifMeta.width && exifMeta.height ? `${exifMeta.width} × ${exifMeta.height}` : undefined}
         onPerson={p => onNavToCluster && p.cluster_id != null ? () => { onNavToCluster(p.cluster_id!); onClose() } : undefined}
