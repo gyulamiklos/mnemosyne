@@ -1359,7 +1359,6 @@ mnemosyne/
 │           ├── DocumentViewer.tsx     # Document preview modal (renders Markdown bodies)
 │           ├── TextDocumentEditor.tsx # In-app Markdown documents + citations + photos
 │           ├── PersonSelect.tsx       # Shared person pickers (multi-select, filter combobox)
-│           ├── PhotoPicker.tsx        # Tick single photos by thumbnail (no screen uses it any more)
 │           ├── ShareModal.tsx         # Sharing as a ZIP: profiles, one of them open, the review
 │           ├── ShareProfiles.tsx      # The list of profiles, in the app and on the hub's screen
 │           ├── ShareProfile.tsx       # One profile: saving, its five parts, what goes
