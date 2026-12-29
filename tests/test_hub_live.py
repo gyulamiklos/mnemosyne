@@ -29,7 +29,7 @@ from sample_family import MARKER
 from test_hub import OPENER, ROOT, all_routes
 from test_hub_package import LARGE, PackageCase
 from backend import hub_package
-from hub import allowlist, backup, desktop, live, package_format as fmt
+from hub import allowlist, backup, desktop, live, package_format as fmt, roles
 from hub.package_format import PackageError
 from hub.tree import SHOWN_TYPES
 
@@ -232,14 +232,16 @@ class Large(PackageCase):
 
 class Boundaries(LiveCase):
     def test_nothing_else_of_the_desktop_app_exists(self):
-        """Its complete list of routes, read from the program."""
+        """Its complete list of routes, read from the program. Where the hub has a route of its own with the
+        same address, that one answers; who may call it is tested in test_hub_every_route.py."""
         listed = {(e.method, e.path.replace(":int", "")) for e in allowlist.ENTRIES}
         main = desktop.load(self.data)
         routes = {(m, path) for path, methods in all_routes(main.app.routes) for m in methods - {"HEAD"}}
         self.assertLessEqual(listed, routes)
         self.assertGreater(len(routes), 180)
+        own = {(m, path.replace(":int", "")) for m, path in roles.OWN}
         nothing = self.ask("/api/no-such-thing")
-        for method, path in sorted(routes - listed):
+        for method, path in sorted(routes - listed - own):
             for value in ("1", "nothing"):
                 asked = re.sub(r"{[^}]+}", value, path)
                 for who in ({}, {"cookie": None}, {"cookie": None, "Authorization": f"Bearer {self.key}"}):

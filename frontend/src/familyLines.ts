@@ -1,7 +1,7 @@
 /**
  * Which of the four grandparent lines somebody belongs to, seen from one starting person. The look
  * `branches` colours the tree, the lists and the photographs with it. Pure, so that it can be
- * measured in Node (scripts/lines.mjs).
+ * measured in Node (scripts/browser/lines.mjs).
  *
  * A line is a grandparent with all their ancestors, and everybody who descends from any of these.
  * So the father has two lines, the starting person and their children all of them, a cousin the two

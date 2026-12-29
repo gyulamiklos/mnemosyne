@@ -25,7 +25,7 @@ body { color: var(--color-ink); overflow-wrap: break-word; }
   --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
 /* The words of the hub. `text-title` is the name of a page, `text-heading` that of a part of it, `text-base` what is read
    and the names of people, `text-sm` what is said about them, labels and buttons. A phone has these four sizes and
-   two weights and nothing else (DESIGN.md, Typography): scripts/hub_fits.mjs finds another one. */
+   two weights and nothing else (DESIGN.md, Typography): scripts/browser/hub_fits.mjs finds another one. */
 @theme {
   --text-title: 1.4rem; --text-title--line-height: 1.25;
   --text-heading: 1.15rem; --text-heading--line-height: 1.35;

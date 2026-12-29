@@ -1,6 +1,6 @@
 """Assistant settings and the model manifest.
 
-Two directories, do not confuse them (see README → Auto-update):
+Two directories, do not confuse them (see docs/development.md → Auto-update):
 
 * `models.json` is **bundled** — it ships with the build, so it is read from
   `MNEMOSYNE_BUNDLE_DIR`. Reading it from the app dir yields nothing in a

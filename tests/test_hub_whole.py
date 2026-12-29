@@ -1,6 +1,6 @@
 """The end-to-end check of docs/specs/2026-12-24-shared-hub.md, points 1 to 8, as one story: a real hub
 and two real desktop apps, and at the end everything the hub answers, stores and logs is searched for
-what had to stay at home. Point 9, the phone, is `scripts/hub_whole.mjs`: it plays this first and then
+what had to stay at home. Point 9, the phone, is `scripts/browser/hub_whole.mjs`: it plays this first and then
 opens the hub it leaves behind (`HUB_WHOLE_KEEP`).
 
 A is the administrator with an app, B an editor with an app, C an editor with a browser only."""

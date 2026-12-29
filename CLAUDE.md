@@ -12,10 +12,10 @@ Two facts shape everything below: **there is no automated test suite**, so "done
 
 0. **`git fetch` and compare `main` with `origin/main` first.** This repo is worked on from more than one machine and session; work started on a stale `main` has already ended in a merge of two parallel implementations of the same feature. If `origin/main` is ahead, pull before anything else.
 
-1. **Open `README.md` → *Orientation*.** Its routing table maps a task to the sections that describe it and the files that implement it. Two minutes there saves re-deriving behaviour that is already written down.
-2. **Read the named section before the code.** The README documents *why* things are the way they are — most of it exists because the obvious implementation failed once.
+1. **Open `docs/development.md` → *Orientation*.** Its routing table maps a task to the sections that describe it and the files that implement it. Two minutes there saves re-deriving behaviour that is already written down.
+2. **Read the named section before the code.** That document explains *why* things are the way they are — most of it exists because the obvious implementation failed once.
 3. **Find the code by grepping, not by reading whole files.** `main.py` is 3.6k lines, `ClustersTab.tsx` 2.9k, `PersonPanel.tsx` 2.4k, `translations.ts` 2.5k. See *Finding things fast*.
-4. **Before finishing, walk README → *Keeping this document up to date*.** It lists the files that silently drift apart when only one of them is edited. This is the single highest-value check in the repo.
+4. **Before finishing, walk `docs/development.md` → *Keeping this document up to date*.** It lists the files that silently drift apart when only one of them is edited. This is the single highest-value check in the repo.
 
 ---
 
@@ -48,7 +48,7 @@ Two facts shape everything below: **there is no automated test suite**, so "done
 | A string you saw in the UI | Grep the literal in `i18n/translations.ts`, take its dot key, grep the key |
 | A column | Grep it in `database.py` (model **and** migration block), then in `types.ts` |
 | A tab's behaviour | The component named after the tab; modals live in their own file next to it |
-| Prior art for a pattern | The README section for that area names the files it spans |
+| Prior art for a pattern | The section of `docs/development.md` for that area names the files it spans |
 
 ---
 
@@ -142,11 +142,11 @@ Commit only when asked. Never push, force-push, amend, or skip hooks unless aske
 
 ## Where things are documented
 
-`README.md` is the reference — read the relevant section before changing that area rather than re-deriving it. Its *Orientation* section maps tasks to sections and files; the table below is the short form.
+`docs/development.md` is the reference (`README.md` is the short page for visitors, `docs/user-guide.md` is for users) — read the relevant section before changing that area rather than re-deriving it. Its *Orientation* section maps tasks to sections and files; the table below is the short form.
 
 | Looking for | Section |
 |---|---|
-| What a feature does for the user | *For users → What you can do* |
+| What a feature does for the user | `docs/user-guide.md` → *What you can do* |
 | Face scan, clustering, sub-cluster centroids | *Features → Scan / Clusters* |
 | Tree layout, person profile, notes, sources | *Features → Genealogy* |
 | Documents, text documents, ownership columns | *Features → Documents and text documents* |
@@ -187,8 +187,8 @@ Commit only when asked. Never push, force-push, amend, or skip hooks unless aske
 - [ ] `cd frontend && npm run build` passes (frontend work)
 - [ ] The endpoint or screen was actually exercised, and you say how
 - [ ] New user strings exist in **both** dictionaries and render through `useT()`
-- [ ] README → *Keeping this document up to date* walked; every file it names for this kind of change was edited
-- [ ] README section for the area updated if behaviour changed; a new pattern added its own checklist entry
+- [ ] `docs/development.md` → *Keeping this document up to date* walked; every file it names for this kind of change was edited
+- [ ] `docs/development.md` section for the area updated if behaviour changed; a new pattern added its own checklist entry
 - [ ] A new table that is working state (not project content) is deleted in `build_export_db` by default; any way to keep it is an explicit flag defaulting to off (`include_scans` is the one)
 - [ ] Nothing derived from real project data appears in any file or message
 - [ ] No commit unless it was asked for
@@ -203,19 +203,19 @@ Both documents are load-bearing for the next task, so treat them as part of the 
 
 | Kind of knowledge | Goes in |
 |---|---|
-| How a subsystem works and *why* it is built that way | `README.md`, in the section for that area |
-| Which files must change together for a kind of change | `README.md` → *Keeping this document up to date* |
-| What a feature does for the user | `README.md` → *For users* |
+| How a subsystem works and *why* it is built that way | `docs/development.md`, in the section for that area |
+| Which files must change together for a kind of change | `docs/development.md` → *Keeping this document up to date* |
+| What a feature does for the user | `docs/user-guide.md`; `README.md` only for the first impression |
 | How to work here — workflow, verification, conventions, traps that apply everywhere | `CLAUDE.md` (this file) |
 | Advice or a trap that belongs to one area | `.claude/rules/<area>.md` — check its `paths:` still covers the files |
 | Rules that override default assistant behaviour | `CLAUDE.md` → *Non-negotiables* |
 
 **Rules**
 
-- **New subsystem or feature area** → write its README section *and* add a row to README → *Orientation* → *Start here for a task*, naming both the section and the files. An area reachable only by grep is an area the next task will re-derive.
+- **New subsystem or feature area** → write its section in `docs/development.md` *and* add a row to its *Orientation* → *Start here for a task*, naming both the section and the files. An area reachable only by grep is an area the next task will re-derive.
 - **New cross-cutting pattern** (a shared helper, a rule about where something must live) → add one entry to *Keeping this document up to date* in the trigger → files form, and a line under the matching *Practical advice* heading here if it changes how you work.
-- **Renamed heading** → README headings are anchors and are referenced from this file's tables and from *Orientation*. Renaming one means updating both; keep dev-side headings unique so anchors and greps stay unambiguous.
+- **Renamed heading** → its headings are anchors and are referenced from this file's tables and from *Orientation*. Renaming one means updating both; keep dev-side headings unique so anchors and greps stay unambiguous.
 - **Deleted feature** → delete its section, its routing row and its checklist entry in the same change. A stale entry is worse than a missing one, because it is read as current.
-- **Corrected behaviour** → fix the README sentence rather than appending a newer one. Neither document is a changelog; git history is.
+- **Corrected behaviour** → fix the sentence rather than appending a newer one. Neither document is a changelog; git history is.
 - **Facts that go stale quietly** and are worth a glance whenever you are nearby: the schema-version table, the project-structure tree, the endpoint and port claims, and the file lists in the checklist.
 - **Keep both documents to the mechanism**, with invented examples only — the data rules in *Non-negotiables* apply to documentation exactly as they apply to code.

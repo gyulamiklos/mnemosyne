@@ -7,7 +7,7 @@ stays home until somebody adds it there.
 
 Pictures are encoded again from their pixels. That is what takes the location, the camera
 and everything else out of them. Text documents are cleaned of mentions of absent people
-like the texts in the database. Other files travel byte for byte, see README, *Family hub*.
+like the texts in the database. Other files travel byte for byte, see docs/development.md, *Family hub*.
 """
 
 import hashlib

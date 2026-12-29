@@ -5,10 +5,10 @@ A clickable page with an invented family, to choose a look with (`docs/specs/202
 - **Data first:** `python3 scripts/sample_archive.py <folder> --web frontend/mockup/data` (30 MB, not in git). `scripts/try-looks.sh` makes it when it is missing.
 - **Open it:** `npx vite`, then `/mockup.html`; or `npm run build:mockup` and any web server on `mockup-dist/`. A file opened from disk does not work, because browsers load no modules that way.
 - **Links:** `?look=album&mode=light&role=editor&size=phone`, and the place after `#`, for instance `#/tree?sheet=11`.
-- **Check it:** `node scripts/mockup.mjs --look album --mode light [--out <folder>] [--only tree,photos]`; pictures and contrast with `node scripts/mockup_shots.mjs`.
+- **Check it:** `node scripts/browser/mockup.mjs --look album --mode light [--out <folder>] [--only tree,photos]`; pictures and contrast with `node scripts/browser/mockup_shots.mjs`.
 - **Dark and light** are those of the app (`src/look.ts`), in the bar and where a reader changes them: `ModeChoice` in the menu of a phone, `ModeButton` or `useOtherMode()` in a shell.
 
-**Pieces that became real live in `src/hub/`** (`frame.tsx`, `Sheet.tsx`, `Scroller.tsx`, `bits.tsx`, `PhotoRows.tsx`, `Shell.tsx`, `Door.tsx`, `route.ts`). The mock-up imports them, so a change there changes the hub; run `scripts/hub.mjs` too. `data-arrangement` on the frame says whose arrangement is drawn: here that of each look, in the hub always `base`.
+**Pieces that became real live in `src/hub/`** (`frame.tsx`, `Sheet.tsx`, `Scroller.tsx`, `bits.tsx`, `PhotoRows.tsx`, `Shell.tsx`, `Door.tsx`, `route.ts`). The mock-up imports them, so a change there changes the hub; run `scripts/browser/hub.mjs` too. `data-arrangement` on the frame says whose arrangement is drawn: here that of each look, in the hub always `base`.
 
 ## Making a look
 
@@ -40,4 +40,4 @@ Rules that are easy to miss:
 - The tree itself (`camera.ts`, `layout.ts`, `TreeStage.tsx`) and the photo viewer live in `src/hub/`, where the real hub uses them; here are only the wrappers that put the invented family in.
 - The coloured lines of a tree are `tree/streams.ts`, pure and measured by the script. They need `face` in the card size, so that handles stay at the portrait.
 - Hooks for that CSS: `.person-face` (the portrait in a list), `.toasts`, and `data-far` on the tree while it is too small to read more than a name.
-- Keep the `data-…` marks listed in `scripts/mockup.mjs`, and the Hungarian names of the buttons, or change the script with them.
+- Keep the `data-…` marks listed in `scripts/browser/mockup.mjs`, and the Hungarian names of the buttons, or change the script with them.

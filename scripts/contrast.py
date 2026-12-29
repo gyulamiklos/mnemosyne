@@ -11,7 +11,7 @@ colour, and checks
   - the colours of the four lines of a look that has them: as letters, as a ground for a letter, and
     whether they can be told apart with normal and with red-green colour blindness.
 Without arguments it checks every style in both modes. A background chosen in another string than its text is not seen here;
-`scripts/shots.mjs --audit` measures the drawn page. It also names fills and borders
+`scripts/browser/shots.mjs --audit` measures the drawn page. It also names fills and borders
 outside sRGB. Exit code 1 if it finds anything.
 """
 import argparse

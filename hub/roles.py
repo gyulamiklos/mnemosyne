@@ -60,7 +60,7 @@ OWN: dict[tuple[str, str], frozenset[str]] = {
     ("DELETE", "/api/admin/codes/{code_id}"): _only(ADMIN),
     ("DELETE", "/api/admin/codes/{code_id}/members"): _only(ADMIN),
 
-    # The published branches belong to the links that were made for them, see README.
+    # The published branches belong to the links that were made for them, see docs/development.md.
     ("GET", "/api/member/branches"): _only(VIEWER),
     ("GET", "/api/member/branches/{branch_id}"): _only(VIEWER),
     ("GET", "/api/member/branches/{branch_id}/people"): _only(VIEWER),

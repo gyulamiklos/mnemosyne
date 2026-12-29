@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A hub and two real desktop backends, for scripts/hub_upload.mjs and scripts/hub_empty.mjs.
+"""A hub and two real desktop backends, for scripts/browser/hub_upload.mjs and scripts/browser/hub_empty.mjs.
 
     MNEMOSYNE_APP_DIR=<scratch> scripts/hub_two_apps.py <empty folder> [--empty | --empty-branch]
 

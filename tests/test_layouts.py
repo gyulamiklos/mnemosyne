@@ -26,7 +26,7 @@ class Layouts(unittest.TestCase):
         self.passes("lines.mjs")
 
     def passes(self, script: str):
-        done = subprocess.run(["node", str(ROOT / "scripts" / script)], capture_output=True, text=True, encoding="utf-8")
+        done = subprocess.run(["node", str(ROOT / "scripts" / "browser" / script)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-3000:])
 
 

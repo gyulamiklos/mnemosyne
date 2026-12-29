@@ -1,7 +1,7 @@
 /**
  * The four lines as streams through the tree of the mock-up (look `branches`). A father's lines and a
  * mother's leave their portraits towards each other, meet between them and run on side by side to the
- * children. Pure, so that scripts/mockup.mjs can measure it.
+ * children. Pure, so that scripts/browser/mockup.mjs can measure it.
  *
  * lineStrands.ts of the desktop app draws the same strands, but its fathers always stand on the left.
  * Here somebody married twice stands on the outside, so the order of the strands is inherited from
