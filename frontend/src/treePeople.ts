@@ -71,90 +71,72 @@ export function buildRelationMaps(relations: TreeRelation[], visibleIds: Set<num
 }
 
 // ── The relatives of the person in the middle ─────────────────────────────────────────────────
-// lateralDepth: how many generations DOWN to follow from each ancestor
-// (0 = off, 1 = aunts/uncles, 2 = aunts/uncles + cousins, ...)
+/** How far the tree reaches from the person in the middle. */
+export interface TreeDepth {
+  ancestors: number
+  descendants: number
+  /**
+   * Side branches. At level n these are the brothers and sisters of the person and of the ancestors up
+   * to n - 1 generations above, each with n - 1 generations below them:
+   *   1  brothers and sisters
+   *   2  also nephews and nieces, aunts and uncles, first cousins
+   *   3  also their children, great-aunts and great-uncles with children and grandchildren (second cousins)
+   */
+  lateral: number
+  /** Everybody a relative was married to, instead of one at a time. */
+  everyMarriage?: boolean
+}
+/** Every blood relative and whom they married; not the parents of those who married in. */
+export const WHOLE_TREE: TreeDepth = { ancestors: Infinity, descendants: Infinity, lateral: Infinity, everyMarriage: true }
+
 function bloodRelatives(
   probandId: number,
   allIds: Set<number>,
   allRelations: TreeRelation[],
-  ancestorDepth: number,
-  descendantDepth: number,
-  lateralDepth: number,
+  { ancestors, descendants, lateral }: TreeDepth,
 ): { blood: Set<number>; ancestors: Set<number>; maps: RelationMaps } {
   const maps = buildRelationMaps(allRelations, allIds)
   const visible = new Set<number>([probandId])
 
-  // BFS up: collect direct ancestors, track by level for cousin-depth expansion
-  const ancestorIds = new Set<number>()
-  const ancestorsByLevel = new Map<number, Set<number>>()
-  const ancQueue: Array<[number, number]> = [[probandId, 0]]
-  while (ancQueue.length) {
-    const [id, depth] = ancQueue.shift()!
-    if (depth >= ancestorDepth) continue
-    for (const pid of maps.parentsOf.get(id) ?? []) {
-      if (!visible.has(pid)) {
-        visible.add(pid)
-        ancestorIds.add(pid)
-        const lvl = depth + 1
-        if (!ancestorsByLevel.has(lvl)) ancestorsByLevel.set(lvl, new Set())
-        ancestorsByLevel.get(lvl)!.add(pid)
-        ancQueue.push([pid, depth + 1])
-      }
-    }
+  // Up: the ancestors, each at the nearest generation.
+  const levelOf = new Map<number, number>([[probandId, 0]])
+  for (const [id, level] of levelOf) {      // a Map also gives what is added on the way
+    if (level >= ancestors) continue
+    for (const p of maps.parentsOf.get(id) ?? []) if (!levelOf.has(p)) { levelOf.set(p, level + 1); visible.add(p) }
+  }
+  const ancestorIds = new Set(levelOf.keys())
+  ancestorIds.delete(probandId)
+
+  // Down: the person's own descendants.
+  const below = new Map<number, number>([[probandId, 0]])
+  for (const [id, level] of below) {
+    if (level >= descendants) continue
+    for (const c of maps.childrenOf.get(id) ?? []) if (!below.has(c)) { below.set(c, level + 1); visible.add(c) }
   }
 
-  // BFS down: direct descendants
-  const descQueue: Array<[number, number]> = [[probandId, 0]]
-  while (descQueue.length) {
-    const [id, depth] = descQueue.shift()!
-    if (depth >= descendantDepth) continue
-    for (const cid of maps.childrenOf.get(id) ?? []) {
-      if (!visible.has(cid)) { visible.add(cid); descQueue.push([cid, depth + 1]) }
-    }
+  // Aside: whoever is reached in two ways goes down as far as the longer one allows.
+  const reach = new Map<number, number>()
+  const follow = (id: number, generations: number) => {
+    if (levelOf.has(id) || (reach.get(id) ?? -1) >= generations) return
+    reach.set(id, generations); visible.add(id)
+    if (generations > 0) for (const c of maps.childrenOf.get(id) ?? []) follow(c, generations - 1)
+  }
+  for (const [id, level] of levelOf) {
+    if (level > 0 && level <= lateral) for (const c of maps.childrenOf.get(id) ?? []) follow(c, lateral - 1)
   }
 
-  // Cousin-depth expansion (proband-centric semantics):
-  //   j=1: proband's siblings (parents' other children)
-  //   j=2: aunts/uncles (gen-1) + first cousins (gen-0)
-  //   j=3: great-aunts/uncles (gen-2) + second cousins chain
-  for (let j = 1; j <= Math.min(lateralDepth, ancestorDepth); j++) {
-    for (const ancId of ancestorsByLevel.get(j) ?? []) {
-      for (const child of maps.childrenOf.get(ancId) ?? []) {
-        if (ancestorIds.has(child) || child === probandId) continue
-        if (!allIds.has(child)) continue
-        const q: [number, number][] = [[child, 0]]
-        const seen = new Set<number>([child])
-        while (q.length) {
-          const [lid, d] = q.shift()!
-          if (!visible.has(lid)) visible.add(lid)
-          if (d < j - 1) {
-            for (const cid of maps.childrenOf.get(lid) ?? []) {
-              if (!seen.has(cid) && allIds.has(cid)) { seen.add(cid); q.push([cid, d + 1]) }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  // Include persons connected via direct sibling relations (fixpoint).
-  // Only for siblings whose parents are NOT tracked in this dataset — persons
-  // with known ancestors are reached via the cousin-depth loop above, which
-  // correctly respects lateralDepth.
-  let sibChanged = true
-  while (sibChanged) {
-    sibChanged = false
+  // Brothers and sisters of whom no parents are known are linked directly, at any level. Those with
+  // a known ancestor as a parent come at their own level, above.
+  const besides = (id: number) => reach.get(id) ?? ((levelOf.get(id) ?? 0) < lateral ? lateral - 1 : 0)
+  for (let found = true; found;) {
+    found = false
     for (const r of allRelations) {
       if (r.type !== 'sibling') continue
-      const tryAdd = (newId: number) => {
-        if (!allIds.has(newId) || visible.has(newId)) return
-        // Skip if any of the person's parents is a known ancestor — they will be
-        // added (at the right lateralDepth) by the cousin-depth loop instead.
-        if ((maps.parentsOf.get(newId) ?? []).some(pid => ancestorIds.has(pid))) return
-        visible.add(newId); sibChanged = true
+      for (const [has, other] of [[r.person_a_id, r.person_b_id], [r.person_b_id, r.person_a_id]]) {
+        if (!visible.has(has) || visible.has(other) || !allIds.has(other)) continue
+        if ((maps.parentsOf.get(other) ?? []).some(p => ancestorIds.has(p))) continue
+        follow(other, besides(has)); found = true
       }
-      if (visible.has(r.person_a_id)) tryAdd(r.person_b_id)
-      if (visible.has(r.person_b_id)) tryAdd(r.person_a_id)
     }
   }
 
@@ -173,15 +155,17 @@ export interface TreePeople {
  * the person change it (`picked`). Relatives come first and marriages go outwards from them, so nobody
  * is shown without the one through whom they belong to the tree: a chosen first wife, or the mother of
  * the chosen person, stands beside her husband though he had more children with another.
+ * With `everyMarriage` nobody has to be chosen, and `shownWith` is empty.
  */
 export function treePeople(
   probandId: number,
   allIds: Set<number>,
   relations: TreeRelation[],
-  depth: { ancestors: number; descendants: number; lateral: number },
+  depth: TreeDepth,
   picked: ReadonlyMap<number, number>,
 ): TreePeople {
-  const { blood, ancestors, maps } = bloodRelatives(probandId, allIds, relations, depth.ancestors, depth.descendants, depth.lateral)
+  const { blood, ancestors, maps } = bloodRelatives(probandId, allIds, relations, depth)
+  if (depth.everyMarriage) return { ids: new Set([...blood, ...[...blood].flatMap(id => maps.spousesOf.get(id) ?? [])]), shownWith: new Map() }
   const married = new Map<number, number[]>()
   const add = (a: number, b: number) => { const has = married.get(a) ?? []; if (allIds.has(b) && !has.includes(b)) married.set(a, [...has, b]) }
   for (const r of relations) if (r.type === 'spouse') { add(r.person_a_id, r.person_b_id); add(r.person_b_id, r.person_a_id) }
@@ -265,5 +249,24 @@ export function assignGenerations(
     }
   }
 
+  return settled(genMap, visibleIds, maps)
+}
+
+/**
+ * Relatives of different generations who married pull each other up and down above. Going only down
+ * always ends: the two of a couple share the lower row, and children stand below both. It does not end
+ * where the relations contradict themselves (somebody is their own ancestor); then the rows stay as they are.
+ */
+function settled(genMap: Map<number, number>, visibleIds: Set<number>, maps: RelationMaps): Map<number, number> {
+  const rows = new Map(genMap)
+  for (let round = 0; round <= visibleIds.size; round++) {
+    let changed = false
+    const down = (id: number, to: number) => { if (rows.has(id) && rows.get(id)! < to) { rows.set(id, to); changed = true } }
+    for (const id of visibleIds) {
+      for (const s of maps.spousesOf.get(id) ?? []) down(s, rows.get(id)!)
+      for (const c of maps.childrenOf.get(id) ?? []) down(c, rows.get(id)! + 1)
+    }
+    if (!changed) return rows
+  }
   return genMap
 }
