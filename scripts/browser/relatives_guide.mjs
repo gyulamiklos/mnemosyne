@@ -33,13 +33,13 @@ const enter = async (sample, who, phone = PHONE) => { const h = await visit(samp
 const top = h => h.run(`document.activeElement?.blur()`)
 
 /** Everybody in the family is an editor: a link of their own, once, and then name and password. */
-const invite = async (sample, name, person) => {
+const invite = async (sample, name, person, linked = person) => {
   const admin = await visit(sample.address, '/', false, 'admin'); await admin.signIn(sample.admin, sample.password); await admin.sees({ text: 'Szia, ' })
   return admin.run(`(async () => { const { people, relations } = await fetch('/api/tree').then(r => r.json()), kin = (p, side) => relations.some(r => r.type.includes('parent') && r[side] === p.id)
     const taken = new Set((await fetch('/api/admin/members').then(r => r.json())).accounts.map(m => m.person_id))
     const me = people.find(p => !p.is_placeholder && p.birth_year > 1950 && !p.death_year && !p.death_date && !taken.has(p.id) && ${person ? 'kin(p, "a") && kin(p, "b")' : 'true'})
     if (!me) throw new Error('nobody in the sample has both parents and a child')
-    const r = await fetch('/api/admin/invitations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: ${JSON.stringify(name)}, role: 'editor', person_id: ${person ? 'me.id' : 'null'} }) })
+    const r = await fetch('/api/admin/invitations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: ${JSON.stringify(name)}, role: 'editor', person_id: ${linked ? 'me.id' : 'null'} }) })
     if (r.status !== 201) throw new Error('invitation ' + r.status); return { me, link: (await r.json()).path } })()`)
 }
 const accept = async (h, name) => {
@@ -48,10 +48,13 @@ const accept = async (h, name) => {
 }
 
 const first = sample => async () => {
-  const { me, link } = await invite(sample, 'Zoltán', true), h = await visit(sample.address, link, PHONE, 'relative')
+  const { me, link } = await invite(sample, 'Zoltán', true, false), h = await visit(sample.address, link, PHONE, 'relative')
   await accept(h, CALLED); await shot(h, 'belepes', ['[name=username]', '[name=new-password]', { text: 'Elfogadom a meghívót' }])
-  await h.tap({ text: 'Elfogadom a meghívót' }); await h.sees('a[href="#/tree"]'); await sleep(500)
-  await shot(h, 'kezdolap', [{ text: 'Megnyitom a családfát' }, '.ui-search', 'header button[aria-label="Továbbiak"]', 'nav a[href="#/photos"]'])
+  // Who comes in without being linked to a person, as with the family's code, says who they are.
+  await h.tap({ text: 'Elfogadom a meghívót' }); await h.sees({ text: 'Ki vagy a családfában?' }); await h.type(SEARCH, me.first_name); await h.sees(`[data-person="${me.id}"]`); await top(h)
+  await shot(h, 'ki-vagy', [SEARCH, `[data-person="${me.id}"]`]); await h.tap(`[data-person="${me.id}"]`); await h.tap({ text: 'Ez én vagyok' }); await h.sees('.print[data-root]')
+  await h.go('#/home'); await h.sees({ text: 'Megnyitom a családfát' }); await sleep(500)
+  await shot(h, 'kezdolap', [{ text: 'Megnyitom a családfát' }, 'main a[href="#/send"]', '.ui-search', 'header button[aria-label="Továbbiak"]', 'nav a[href="#/photos"]'])
 
   await h.tap({ text: 'Megnyitom a családfát' }); await h.sees('.print[data-root]'); await sleep(500)
   await shot(h, 'csaladfa', ['.print[data-root]', '.tree-handle[aria-expanded=false]', { in: '.tree-tools', text: 'Vissza hozzám' }])
@@ -72,9 +75,7 @@ const first = sample => async () => {
   await shot(h, 'kozzetetel', ['[role=dialog] footer button:last-child']); await h.tap('[role=dialog] footer button:last-child'); await h.gone('[data-draft-bar]')
 
   await sleep(6000)       // what it said about the last step has gone
-  await h.tap('header button[aria-label="Továbbiak"]'); await h.sees('[role=dialog]')
-  await shot(h, 'tovabbiak', ['[role=dialog] a[href="#/send"]'])
-  await h.tap('[role=dialog] a[href="#/send"]'); await h.sees({ text: 'Fényképek kiválasztása' })
+  await shot(h, 'foto-1', ['main a[href="#/send"]']); await h.tap('main a[href="#/send"]'); await h.sees({ text: 'Fényképek kiválasztása' })
   // Two pictures of the sample, mirrored, so that they are photos the hub does not have.
   const paths = []
   for (const i of [3, 9]) {
@@ -121,7 +122,9 @@ const asker = sample => async () => {
   const event = await gathering(h)
   await h.go('#/events'); await h.sees({ text: event.title }); await settled(h); await shot(h, 'gep-esemenyek', ['a[href="#/events"]'])
   await h.go(`#/event/${event.id}`); await h.sees({ text: 'Rejtekhelyi Zsófia' }); await settled(h); await shot(h, 'gep-esemeny')
-  await h.go('#/tree'); await h.sees('[data-node]'); await settled(h); await shot(h, 'gep-egesz-fa', [{ text: 'Mind' }, { text: 'Személyek listája' }])
+  await h.go('#/tree'); await h.sees('[data-node]'); await settled(h)
+  await h.tap({ text: 'Oldalágak: távolabbi rokonok is' }); await settled(h); await shot(h, 'gep-oldalagak', [{ text: 'Oldalágak: távolabbi rokonok is' }, { text: 'Az egész fa' }])
+  await h.tap({ text: 'Az egész fa' }); await h.sees({ text: 'Csak a közeliek' }); await settled(h); await shot(h, 'gep-egesz-fa', [{ text: 'Csak a közeliek' }, { text: 'Mind' }, { text: 'Személyek listája' }])
   const { people } = await get('/tree'), about = people.find(p => p.first_name?.startsWith('Mária') && p.birth_date) ?? people.find(p => p.birth_date)
   await h.go(`#/person/${about.id}`); await h.tap({ in: '.person-panel', text: 'Megjegyzések' }); await settled(h); await shot(h, 'gep-megjegyzes', [{ in: '.person-panel', text: 'Megjegyzések' }, { in: '.person-panel', text: '+ Hozzáad' }])
 }
