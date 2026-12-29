@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { displayInitials, useSettings, useT } from '../SettingsContext'
 import { EmptyState, Icon, Skeleton, type IconName } from '../ui'
 import { ApiError, photoUrl } from './api'
-import { Column, Head, Part, PRIMARY } from './bits'
+import { Column, Head, Part, PRIMARY, SECONDARY } from './bits'
 import { useHasTree, useHome, useMay, useMe, useOwnT, useWork } from './data'
 import { useWide } from './frame'
 import { Mark } from './Mark'
@@ -19,7 +19,7 @@ export function Home() {
   const t = useT(), wide = useWide(), me = useMe()
   const home = useHome(), menu = useOverlay('menu'), search = useOverlay('search')
   const mine = home.data?.me ?? null, hello = t('hub.start.hello', { name: mine ? shortName(mine) : me.name })
-  const { seesPhotos } = useMay(), empty = !useHasTree()
+  const { seesPhotos, send: sends } = useMay(), empty = !useHasTree()
   // There is a tree, but not for this link: it is of another branch.
   const missing = home.error instanceof ApiError && home.error.status === 404
   const trouble: ReactNode = home.data ? null
@@ -29,9 +29,10 @@ export function Home() {
   const loading = !empty && home.isPending && !home.error
 
   const opening = home.data ? <Lead home={home.data} /> : loading && <Opening />
+  const send = (look: string) => sends && !trouble && <a href={href('send')} className={look}><Icon name="photo" className="size-5" />{t('hub.nav.send')}</a>
   if (wide) return (
     <>
-      <Head column={trouble ? 'reading' : undefined} title={home.data?.title ?? (loading ? '\u00a0' : hello)} about={home.data && hello} />
+      <Head column={trouble ? 'reading' : undefined} title={home.data?.title ?? (loading ? '\u00a0' : hello)} about={home.data && hello}>{send(PRIMARY)}</Head>
       {trouble ? <>{trouble}<Column className="pb-10"><Waiting home={home.data} /></Column></> : (
         <div className="grid flex-1 grid-cols-[minmax(0,1fr)_minmax(20rem,25rem)] pb-12 [--edge:1.5rem]" aria-busy={loading || undefined}>
           <div className="min-w-0">{opening}{home.data && <News home={home.data} />}</div>
@@ -56,6 +57,7 @@ export function Home() {
       {opening}
       <div className={`px-4 ${opening ? 'pt-5' : ''}`}>
         {!trouble && <a href={href('tree')} className={`${PRIMARY} mb-3 w-full`}><Icon name="tree" className="size-5" />{t('hub.start.tree')}</a>}
+        {send(`${SECONDARY} mb-3 w-full`)}
         {!trouble && <button type="button" onClick={() => search.open()} className="ui-search mb-3 flex h-12 w-full items-center gap-2.5 rounded-lg border border-edge bg-raised px-3 text-left text-soft"><Icon name="search" className="size-5" /><span className="sr-only">{t('hub.find')}: </span>{t(seesPhotos ? 'hub.find.hint' : 'hub.member.find')}</button>}
         <Waiting home={home.data} />
         {loading && <Lines />}
