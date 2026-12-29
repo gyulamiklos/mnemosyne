@@ -165,6 +165,7 @@ export default function ImagesTab({
     qc.invalidateQueries({ queryKey: ['images'] })
     qc.invalidateQueries({ queryKey: ['clusters'] })
     qc.invalidateQueries({ queryKey: ['connections'] })
+    qc.invalidateQueries({ queryKey: ['library-roots'] })
   }
 
   // "Recheck": run the background missing-files check now and refresh once
@@ -226,14 +227,17 @@ export default function ImagesTab({
   const [removingMissing, setRemovingMissing] = useState(false)
   async function removeAllMissing() {
     if (removingMissing) return
-    const rows = await api.scan.missingImages()
-    if (!rows.length) return
+    const rows = await api.scan.missingImages(search, incArr, excArr, includeMode)
+    // Some files are back since the last check, or their folder is away.
+    const outdated = rows.length !== data?.missing_count
+    if (!rows.length) return recheckMissing()
     if (!confirm(t('images.removeMissingConfirm', { n: rows.length }))) return
     setRemovingMissing(true)
     try {
       await api.images.bulkDelete(rows.map(r => r.id))
       setSelected(new Set())
       invalidate()
+      if (outdated) recheckMissing()
     } catch (e) {
       can.report(t('images.deleteFailed', { e: String(e) }))
     } finally {

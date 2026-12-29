@@ -1423,11 +1423,21 @@ def locate_library_root(root_id: int, body: dict, db: Session = Depends(get_db))
 
 
 @app.get("/api/images/missing")
-def list_missing_images(db: Session = Depends(get_db)):
-    """Every image currently marked missing — ids for "Remove all missing"."""
-    rows = db.query(DBImage).filter(DBImage.missing_since.isnot(None)).order_by(DBImage.id).all()
-    return [{"id": r.id, "path": r.path,
-             "missing_since": r.missing_since.isoformat()} for r in rows]
+def list_missing_images(
+    search: str = Query(default=""),
+    include_person_ids: str = Query(default=""),
+    include_mode: str = Query(default="or"),
+    exclude_person_ids: str = Query(default=""),
+    db: Session = Depends(get_db),
+):
+    """The missing images the gallery shows with these filters: ids for "Remove all
+    missing". A mark is as old as the last check, and removing takes the faces along,
+    so a file that is back and a folder that is away now are left out."""
+    away = _unavailable_root_ids(db)
+    rows = _images_query(db, search, include_person_ids, include_mode, exclude_person_ids).filter(
+        DBImage.missing_since.isnot(None)).order_by(DBImage.id).all()
+    return [{"id": r.id, "path": r.path, "missing_since": r.missing_since.isoformat()}
+            for r in rows if r.root_id not in away and not Path(r.path).exists()]
 
 
 @app.get("/api/scan/pending")
@@ -1563,20 +1573,8 @@ def _persons_on_images(db: Session, image_ids: list[int]) -> dict[int, list[int]
     return found
 
 
-@app.get("/api/images")
-def list_images(
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=50, ge=1, le=200),
-    filter: str = Query(default="all"),  # all / done / no_face / error / pending / private / missing
-    search: str = Query(default=""),
-    sort: str = Query(default="id_desc"),  # id_desc / exif_date_desc / exif_date_asc (by the date that counts, photo_date.py) / filename_asc
-    include_person_ids: str = Query(default=""),  # comma-separated — show only images with these persons
-    include_mode: str = Query(default="or"),  # or = any person present, and = all persons must be present
-    exclude_person_ids: str = Query(default=""),  # comma-separated — hide images with these persons
-    db: Session = Depends(get_db),
-):
-    # Base query: search + person filters only (no status filter).
-    # Used for status_counts so each tab shows how many results it would return.
+def _images_query(db: Session, search: str, include_person_ids: str, include_mode: str, exclude_person_ids: str):
+    """The photos a search and the person filters of the gallery leave."""
     q_base = db.query(DBImage)
     if search.strip():
         q_base = q_base.filter(DBImage.path.ilike(f"%{search.strip()}%"))
@@ -1617,6 +1615,24 @@ def list_images(
                 .scalar_subquery()
             )
             q_base = q_base.filter(DBImage.id.notin_(excl_subq))
+    return q_base
+
+
+@app.get("/api/images")
+def list_images(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    filter: str = Query(default="all"),  # all / done / no_face / error / pending / private / missing
+    search: str = Query(default=""),
+    sort: str = Query(default="id_desc"),  # id_desc / exif_date_desc / exif_date_asc (by the date that counts, photo_date.py) / filename_asc
+    include_person_ids: str = Query(default=""),  # comma-separated — show only images with these persons
+    include_mode: str = Query(default="or"),  # or = any person present, and = all persons must be present
+    exclude_person_ids: str = Query(default=""),  # comma-separated — hide images with these persons
+    db: Session = Depends(get_db),
+):
+    # Base query: search + person filters only (no status filter).
+    # Used for status_counts so each tab shows how many results it would return.
+    q_base = _images_query(db, search, include_person_ids, include_mode, exclude_person_ids)
 
     # Status counts reflect search + person filters so tab badges stay accurate.
     status_counts = dict(

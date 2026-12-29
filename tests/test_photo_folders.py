@@ -289,6 +289,70 @@ class OwnProject(FolderCase):
             db.execute("DELETE FROM library_roots WHERE id = ?", (ROOT_ID,))
 
 
+class Missing(FolderCase):
+    """What *Remove all missing* takes, and what *Locate* says to a folder."""
+
+    def here(self, *rels) -> tuple[list[int], int]:
+        """A project whose first photos lie in the folder; their ids, and that of the folder."""
+        for number, rel in enumerate(rels):
+            self.picture(self.outside / rel, (9, number, 90))
+        ids, data = self.names(self.outside, *rels)
+        self.bring_in(data)
+        folder = self.folder()["id"]
+        self.assertTrue(self.call(f"/api/library-roots/{folder}/locate", {"path": str(self.outside)})["ok"])
+        self.settled()
+        return ids, folder
+
+    def recheck(self) -> None:
+        self.assertTrue(self.call("/api/maintenance/run", {})["started"])
+        self.settled()
+
+    def missing(self, query="") -> list[int]:
+        return [i["id"] for i in self.call(f"/api/images/missing{query}")]
+
+    def test_the_missing_ones_of_a_search(self):
+        (one, two), _ = self.here("trip/photo.jpg", "lake/photo.jpg")
+        for rel in ("trip/photo.jpg", "lake/photo.jpg"):
+            (self.outside / rel).unlink()
+        self.recheck()
+        self.assertEqual(self.missing(), sorted([one, two]))
+        self.assertEqual(self.missing("?search=lake"), [two])
+        self.assertEqual(self.missing("?search=nowhere"), [])
+        people = {i: {p["person_id"] for p in self.call(f"/api/images/{i}/persons")} for i in (one, two)}
+        for person in people[one] | people[two]:
+            having = [i for i in sorted([one, two]) if person in people[i]]
+            self.assertEqual(self.missing(f"?include_person_ids={person}"), having)
+            self.assertEqual(self.missing(f"?exclude_person_ids={person}"), [i for i in sorted([one, two]) if i not in having])
+        for query in ("", "?search=lake"):
+            shown = self.call(f"/api/images?filter=missing{query.replace('?', '&')}")
+            self.assertEqual(sorted(i["id"] for i in shown["items"]), self.missing(query), "what the page shows")
+
+    def test_a_file_that_is_back_or_a_folder_that_is_away_is_not_missing(self):
+        (one, two), _ = self.here("trip/photo.jpg", "lake/photo.jpg")
+        for rel in ("trip/photo.jpg", "lake/photo.jpg"):
+            (self.outside / rel).unlink()
+        self.recheck()
+        self.picture(self.outside / "trip/photo.jpg", (9, 0, 90))
+        self.assertEqual(self.missing(), [two], "also before the next check")
+        away = self.outside.with_name("away")
+        self.outside.rename(away)
+        self.addCleanup(away.rename, self.outside)
+        self.assertEqual(self.missing(), [])
+
+    def test_removing_touches_no_file_and_no_other_photo(self):
+        (one, two), _ = self.here("trip/photo.jpg", "lake/photo.jpg")
+        (self.outside / "trip/photo.jpg").unlink()
+        self.recheck()
+        folder = self.app / "projects" / self.call("/api/projects/active")["id"]
+        files = lambda: sorted(p for f in (self.outside, folder / "images", folder / "documents") for p in f.rglob("*"))
+        ids = lambda: {i["id"] for i in self.call("/api/images?page_size=200")["items"]}
+        there, photos = files(), ids()
+        self.call("/api/images/bulk-delete", {"image_ids": self.missing()})
+        self.assertEqual((files(), ids()), (there, photos - {one}))
+        self.call("/api/images/bulk-delete", {"image_ids": [two]})
+        self.assertEqual((files(), ids()), (there, photos - {one, two}), "a file that is there stays too")
+
+
 class Endings(unittest.TestCase):
     def test_every_picture_the_app_scans(self):
         from backend import library_roots
