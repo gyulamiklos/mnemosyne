@@ -50,8 +50,13 @@ export function buildRelationMaps(relations: TreeRelation[], visibleIds: Set<num
       }
     }
   }
-  // Derive implicit spouses: co-parents (persons sharing a common child) are implicitly spouses
-  for (const [, parents] of parentsOf) {
+  // Derive implicit spouses: co-parents (persons sharing a common child) are implicitly spouses,
+  // also where the child itself is not in the tree: it is too far down, or its branch is closed.
+  const together = new Map<number, number[]>()
+  for (const r of relations) {
+    if (r.type === 'parent' && visibleIds.has(r.person_a_id)) together.set(r.person_b_id, [...(together.get(r.person_b_id) ?? []), r.person_a_id])
+  }
+  for (const [, parents] of together) {
     for (let i = 0; i < parents.length; i++) {
       for (let j = i + 1; j < parents.length; j++) {
         const a = parents[i], b = parents[j]

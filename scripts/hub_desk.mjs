@@ -46,6 +46,11 @@ async function editor(sample) {
   steps.editor = 'the tree without a draft'
   await h.tap('#rail a[href="#/tree"]'); await strip(h, 'A vázlatodba kerül'); await h.sees('[data-node]')
   await h.go(`#/tree/${gabor}`); await h.sees(PANEL); await h.see('tree', { shot: false })
+  // `tap` presses with the mouse, so a button something else lies over, or that takes no clicks, does nothing.
+  const generations = () => h.run(`[...document.querySelectorAll('.tree-bar [role=group] .tabular-nums')].map(e => +e.textContent)`), [up, down] = await generations()
+  await h.tap('[aria-label="Ősök: egy nemzedékkel kevesebb"]'); await h.tap('[aria-label="Leszármazottak: egy nemzedékkel több"]')
+  check(`${await generations()}` === `${[up - 1, down + 1]}`, 'the buttons for the generations do nothing')
+  await h.tap('[aria-label="Ősök: egy nemzedékkel több"]'); await h.tap('[aria-label="Leszármazottak: egy nemzedékkel kevesebb"]')
 
   steps.editor = 'somebody is changed'
   await work(h, 'méhész'); await strip(h, 'A vázlatodban egy változás van')

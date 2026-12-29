@@ -601,9 +601,9 @@
 [data-look="branches"] .rel-row img { border-radius: 50%; }
 /* Beside the person panel a narrow window leaves the tools of the tree one tight row. */
 @media (max-width: 1439px) {
-  [data-look="branches"] .tree-tools { column-gap: 0; }
-  [data-look="branches"] .tree-tools button { padding-inline: 0.125rem; min-width: 1.75rem; }
-  [data-look="branches"] .tree-tools [role="group"] > :first-child { padding-left: 0.25rem; }
+  [data-look="branches"] .tree-bar { column-gap: 0; }
+  [data-look="branches"] .tree-bar button { padding-inline: 0.125rem; min-width: 1.75rem; }
+  [data-look="branches"] .tree-bar [role="group"] > :first-child { padding-left: 0.25rem; }
 }
 @media (max-width: 1100px) {
   [data-look="branches"] .person-panel { position: absolute; inset: 0 0 0 auto; z-index: 40; width: min(26rem, 100%) !important; }
