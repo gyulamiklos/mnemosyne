@@ -110,7 +110,12 @@ export function useHidePages() {
 }
 export function useSayWho() {
   const client = useQueryClient()
-  return async (person: number) => { await api.sayWhoIAm(person); await client.invalidateQueries({ queryKey: SESSION }) }
+  return async (tree: string, person: number) => {
+    await api.sayWhoIAm(tree, person)
+    // It says with whom it begins. `startOf` would take the one of before.
+    client.removeQueries({ queryKey: TREE, type: 'inactive' })
+    await client.invalidateQueries({ queryKey: SESSION })
+  }
 }
 
 export function useSignIn() {

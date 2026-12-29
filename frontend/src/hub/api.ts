@@ -12,6 +12,7 @@ export class ApiError extends Error {
 
 /** The sentences of hub/drafts.py that the page has something better to say about. */
 export const DRAFT_FROZEN = 'The draft is submitted and cannot be changed', OTHER_TREE = 'The tree is another one now, load it again'
+export const PERSON_SET = 'You are somebody in the tree already. Only an administrator can change it'
 
 async function ask<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let response: Response
@@ -71,7 +72,8 @@ export const api = {
   joinFamily: (token: string, name: string, password: string) => ask<Me>('/family/join', 'POST', { token, name, password }),
   /** Only for whoever came in with the link for a new one: all others are asked for the present one. */
   choosePassword: (password: string) => ask<void>('/session/password', 'PUT', { current: '', new: password }),
-  sayWhoIAm: (person_id: number | null) => ask<void>('/session/person', 'PUT', { person_id }),
+  /** `project` is the tree the number was read from: that of an editor can be their draft. */
+  sayWhoIAm: (project: string, person_id: number) => ask<void>(`/session/person?${inTree(project)}`, 'PUT', { person_id }),
   rename: (name: string, password: string) => ask<void>('/session/name', 'PUT', { name, ...password ? { password } : {} }),
 
   home: (today: string) => ask<Home>(`/home?${new URLSearchParams({ today })}`),

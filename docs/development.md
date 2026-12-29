@@ -1453,6 +1453,7 @@ mnemosyne/
 │   │   ├── hub_publish.mjs      # An editor who is not reviewed: the switch, publishing, choosing in a conflict, the history
 │   │   ├── hub_gathering.mjs    # A gathering: the link and its paper, guests and a viewer on phones, the review
 │   │   ├── hub_family.mjs       # The code for the family: joining, waiting, approving, withdrawing, inviting from a person, one's own name
+│   │   ├── hub_who.mjs          # Who one is in the tree, asked of editors and administrators: with a code, with an invitation, *Later*, somebody who is taken
 │   │   ├── hub_whole.mjs        # The whole end-to-end check of the shared hub, points 1 to 9, in one command; `hub_whole.py` starts its hub
 │   │   ├── hub_attack.mjs       # Script in every text of the hub: opens every page as each role and fails when any of it runs
 │   │   ├── hub_hands.mjs        # The hub, and the hands and keys on its page, for the ones above
@@ -2060,7 +2061,9 @@ The administrator prints one QR code; whoever scans it chooses a name and a pass
 - **Whoever waits asks again every five seconds** (`useSession`), so the page opens by itself. When a role or a sight changes, what the page had is thrown away (`useOtherMe`).
 - **Their password is in `members`, not in `accounts`** (`Member` in `accounts.py`): approval, sight and contributions stay those of a viewer, and `POST /api/session` looks in both tables. So a name is given out once for both, and `_insert` and `take_name` check it inside the transaction. An answer about a taken name counts as an attempt, because the names are those of the family.
 - **`password_hash` has three meanings**: NULL is a viewer with only a personal link, `''` somebody who has to choose a new one, anything else a password. A forgotten one is made `''` with a new personal link; the session it opens says `password: "choose"`, the page offers nothing else (`ChooseAnother` in `NewPassword.tsx`), and choosing ends the link. The personal link that every other row has as well is told to nobody.
-- **Who one is in the tree** is asked right after joining and can be left for later; home keeps asking.
+- **Who one is in the tree** is asked right after joining, with a code or an invitation, and can be left for later; home keeps asking everybody who is nobody yet (`isAsked`, `WhoAmI` and `MyselfSheet` in `Family.tsx`, `Waiting` in `Home.tsx`). Whom the invitation has linked is not asked. The page reads from `mayOf().edit` whether the choice counts at once: then the words are others, and the tree opens on them.
+- **The tree loaded before the choice is thrown away with it** (`useSayWho`). A computer takes the person to begin with from what is loaded (`startOf`), so it would open on the one of before.
+- **While the reader is nobody, the title over the tree on a phone names nobody** (`Tree.tsx`): with a name there, the person it begins with looks like the reader. Somebody they went to is named.
 
 ### Contributions
 

@@ -89,7 +89,7 @@ function Lead({ home: { lead, tree } }: { home: Shown }) {
 /** What waits for whoever is signed in. It must not ask for the first page itself: on a hub without a tree that has no answer,
  *  and asking anew each time this is drawn draws it again, without end. */
 function Waiting({ home }: { home?: Shown }) {
-  const t = useOwnT(), me = useMe(), { draft, toReview, newcomers, upload } = useWork(), { items, phase, sent } = useSending()
+  const t = useOwnT(), me = useMe(), may = useMay(), hasTree = useHasTree(), { draft, toReview, newcomers, upload } = useWork(), { items, phase, sent } = useSending()
   const line = (icon: IconName, title: string, hint: string | null, to: string) => (
     <a key={title} href={to} className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3 transition-colors hover:bg-raised">
       <Icon name={icon} className="size-5 text-link" />
@@ -100,7 +100,7 @@ function Waiting({ home }: { home?: Shown }) {
   return (
     <div className="flex flex-col gap-0.5 overflow-hidden rounded-xl empty:hidden">
       {me.role === 'newcomer' && <div data-newcomer className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3"><Icon name="info" className="size-5 text-link" /><p className="min-w-0 flex-1"><span className="block font-medium">{t('hub.start.newcomer')}</span><span className="block text-sm text-soft">{t('hub.start.newcomerHint')}</span></p></div>}
-      {me.sight && me.person_id == null && <button type="button" onClick={() => openOver('myself')} className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3 text-left transition-colors hover:bg-raised"><Icon name="faces" className="size-5 text-link" /><span className="min-w-0 flex-1"><span className="block font-medium">{t(me.claims_id == null ? 'hub.myself.title' : 'hub.myself.said')}</span><span className="block text-sm text-soft">{t(me.claims_id == null ? 'hub.myself.hint' : 'hub.myself.saidHint')}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></button>}
+      {(me.sight || may.edit) && hasTree && me.person_id == null && <button type="button" onClick={() => openOver('myself')} className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3 text-left transition-colors hover:bg-raised"><Icon name="faces" className="size-5 text-link" /><span className="min-w-0 flex-1"><span className="block font-medium">{t(me.claims_id == null ? 'hub.myself.title' : 'hub.myself.said')}</span><span className="block text-sm text-soft">{t(me.claims_id == null ? 'hub.myself.hint' : 'hub.myself.saidHint')}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></button>}
       {home?.restart_due && <div className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3"><Icon name="refresh" className="size-5 text-link" /><p className="min-w-0 flex-1"><span className="block font-medium">{t('hub.start.restart')}</span><span className="block text-sm text-soft">{t('hub.start.restartHint')}</span></p></div>}
       {home?.packages_old && <div className="flex min-h-16 items-center gap-3.5 bg-sheet px-4 py-3"><Icon name="warning" className="size-5 text-link" /><p className="min-w-0 flex-1"><span className="block font-medium">{t('hub.start.packages')}</span><span className="block text-sm text-soft">{t('hub.start.packagesHint')}</span></p></div>}
       {newcomers > 0 && line('faces', t(newcomers === 1 ? 'hub.start.newcomersOne' : 'hub.start.newcomers', { n: newcomers }), t('hub.start.newcomersHint'), href('members'))}

@@ -152,7 +152,7 @@ const TRIES = {
     await passwords('három kis malac', 'három kis farkas'); await editor.sees({ text: 'A két jelszó nem egyezik.' }); await editor.see('differs')
     await passwords('jelszojelszo', 'jelszojelszo'); await editor.sees({ text: 'Ezt túl könnyű kitalálni' })
     await editor.type('input[name=username]', hub.admin); await passwords('három kis malac', 'három kis malac'); await editor.sees({ text: 'Ez a név nem használható' })
-    await editor.type('input[name=username]', bela); await editor.tap({ text: 'Elfogadom a meghívót' }); await editor.sees({ text: `Szia, ${bela}!` }); await editor.sees({ text: 'Újdonságok' })
+    await editor.type('input[name=username]', bela); await editor.tap({ text: 'Elfogadom a meghívót' }); await editor.tap({ text: 'Majd később' }); await editor.sees({ text: `Szia, ${bela}!` }); await editor.sees({ text: 'Újdonságok' })
     if (await editor.run('location.pathname + location.hash') !== '/') fail(editor.where, 'the invitation stays in the address')
     const used = await visit(hub.address, join, phone, 'used invitation'); used.expect('/api/invitations/look'); await used.sees({ text: 'Ez a meghívó már nem érvényes' })
     // A role counts at once; signing out everywhere too.

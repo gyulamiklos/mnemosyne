@@ -132,7 +132,7 @@ function Inside() {
       case 'member': return me.role === 'administrator' && <MemberSheet key={value} id={value} onClose={close} />
       case 'code': return me.role === 'administrator' && <CodeSheet key={value} value={value} onClose={close} />
       case 'name': return <NameSheet onClose={close} />
-      case 'myself': return !may.edit && me.person_id == null && <MyselfSheet onClose={close} />
+      case 'myself': return me.person_id == null && <MyselfSheet onClose={close} />
       case 'gathering': return me.role === 'administrator' && <GatheringSheet key={value} value={value} onClose={close} />
       default: return null
     }

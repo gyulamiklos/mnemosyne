@@ -105,7 +105,7 @@ const first = sample => async () => {
 /** A face without a name, an event, the whole tree, a note: what the questions of the guide are about. */
 const asker = sample => async () => {
   const { link } = await invite(sample, 'Eszter', false), h = await visit(sample.address, link, false, 'asker'); await desk(h)
-  await accept(h, 'mintaeszter'); await h.tap({ text: 'Elfogadom a meghívót' }); await h.sees('a[href="#/tree"]')
+  await accept(h, 'mintaeszter'); await h.tap({ text: 'Elfogadom a meghívót' }); await h.tap({ text: 'Majd később' }); await h.sees('a[href="#/tree"]')
   const get = path => h.run(`fetch('/api${path}').then(r => r.json())`), { photos } = await get('/photos')
   let photo, face
   for (const p of photos) { const one = await get(`/photos/${p.id}`); face = one.faces.find(f => !f.person); if (face && one.faces.length > 2 && one.faces.length < 9) { photo = p; break } }

@@ -5,14 +5,17 @@ import { Button, Field, Input } from '../ui'
 import { api, ApiError } from './api'
 import { Door, DOOR_TITLE } from './Door'
 import { SECONDARY } from './bits'
+import { isAsked, WhoAmI } from './Family'
 import { goToWrong, useNewPassword, type PasswordError } from './NewPassword'
 import { alert, useTrouble } from './SignIn'
+import type { Me } from './types'
 
 type Invitation = { name: string; invited_by: string }
 
 export function Join() {
   const t = useT(), trouble = useTrouble()
   const [token] = useState(() => location.hash.slice(1))
+  const [joined, setJoined] = useState<Me | null>(null)
   const [invitation, setInvitation] = useState<Invitation | null>(null), [problem, setProblem] = useState<unknown>(null)
   const look = () => {
     setProblem(null)
@@ -20,7 +23,8 @@ export function Join() {
     else setProblem(new ApiError(404))
   }
   useEffect(look, [token])
-  if (invitation) return <Accept token={token} invitation={invitation} onDead={setProblem} dead={problem != null} />
+  if (joined) return <WhoAmI me={joined} />
+  if (invitation) return <Accept token={token} invitation={invitation} onJoined={setJoined} onDead={setProblem} dead={problem != null} />
   if (!problem) return <Door><p role="status" className="text-soft">{t('hub.loading')}</p></Door>
   if (problem instanceof ApiError && problem.status === 404) return <DeadLink />
   return (
@@ -43,7 +47,7 @@ function DeadLink() {
   )
 }
 
-function Accept({ token, invitation, dead, onDead }: { token: string; invitation: Invitation; dead: boolean; onDead: (error: unknown) => void }) {
+function Accept({ token, invitation, dead, onJoined, onDead }: { token: string; invitation: Invitation; dead: boolean; onJoined: (me: Me) => void; onDead: (error: unknown) => void }) {
   const t = useT(), trouble = useTrouble()
   const [name, setName] = useState(invitation.name), chosen = useNewPassword()
   const [busy, setBusy] = useState(false)
@@ -55,8 +59,9 @@ function Accept({ token, invitation, dead, onDead }: { token: string; invitation
     if (goToWrong(found)) return
     setBusy(true)
     try {
-      await api.accept(token, name, chosen.password)
-      location.replace('/')       // and the used invitation is not in the history
+      const me = await api.accept(token, name, chosen.password)
+      if (isAsked(me)) onJoined(me)
+      else location.replace('/')       // and the used invitation is not in the history
     } catch (problem) {
       setBusy(false)
       const status = problem instanceof ApiError ? problem.status : -1
