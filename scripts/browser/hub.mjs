@@ -170,10 +170,11 @@ const TRIES = {
 
   async empty(_, phone) {
     const hub = await emptyHub
-    const h = await visit(hub.address, '/', phone, 'empty'); h.expect(NOT_IN, '/api/home', '/api/review')
-    await h.signIn(hub.admin, hub.password); await h.sees({ text: 'Itt még nincs semmi' }); await h.see('home')
-    await h.go('#/members'); await h.sees({ text: 'Rajtad kívül még senki' }); await h.see('members')
-    await h.tap({ text: 'Meghívok valakit' }); await h.type('input[name=invited]', 'Valaki'); h.expect('/api/admin/invitations'); await h.tap({ text: 'Elkészítem a linket' }); await h.sees({ text: 'A hubon még nincs családfa' })
+    const h = await visit(hub.address, '/', phone, 'empty'); h.expect(NOT_IN)
+    // Every address leads to the three steps until there is a tree; hub_empty.mjs goes through them.
+    const steps = async () => { await h.sees('[data-step="1"][aria-current=step]'); await h.sees({ text: 'Kérj egy kapcsolati kódot' }) }
+    await h.signIn(hub.admin, hub.password); await h.sees(HOME); await steps(); await h.see('home')
+    await h.go('#/members'); await h.reload(); await steps(); await h.see('members')
   },
 }
 
