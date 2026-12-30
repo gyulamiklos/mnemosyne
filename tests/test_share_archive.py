@@ -5,7 +5,6 @@ import io
 import json
 import shutil
 import sqlite3
-import subprocess
 import sys
 import tempfile
 import time
@@ -14,7 +13,6 @@ import urllib.error
 import zipfile
 from contextlib import closing
 from pathlib import Path
-from unittest import mock
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -570,7 +568,7 @@ class TheList(unittest.TestCase):
 
 # ── projects and profiles from before ─────────────────────────────────────────
 
-BEFORE = "e083da7"      # the last code that knew no decisions
+# The rules of the four profiles in tests/archives, made by the last code that knew no decisions.
 OLD_RULES = [
     {**EVERYONE, "exclude": [{"rule": "events", "ids": [EVENT, 999]}, {"rule": "persons", "ids": [6], "content": ["persons"]}]},
     {"include": [{"rule": "only_person", "person_id": 1}, {"rule": "images", "ids": [LANDSCAPE, CLARA]}, {"rule": "documents", "ids": [5]}],
@@ -586,31 +584,12 @@ class FromBefore(ArchiveCase):
         """A project the earlier code has opened, with profiles it made and what it exported of them."""
         cls.app = Path(tempfile.mkdtemp())
         cls.addClassCleanup(shutil.rmtree, cls.app, True)
-        cls.code = cls.app / "code"
-        cls.code.mkdir()
-        made = subprocess.run(["git", "archive", BEFORE, "backend", "hub"], cwd=ROOT, capture_output=True)
-        if made.returncode:
-            raise unittest.SkipTest(f"The history does not reach back to {BEFORE}")
-        subprocess.run(["tar", "-x", "-C", str(cls.code)], input=made.stdout, check=True)
-        cls.project = sample.build(cls.app)
-        extend(cls.project)
-        cls.db = cls.project / "photo_organizer.db"
-        with closing(sqlite3.connect(cls.db)) as db, db:
-            db.execute("DROP TABLE share_decisions")
-            db.execute("DROP TABLE person_positions")
-            db.execute("UPDATE schema_version SET version = 24")
-        server = Server(cls.app)
-        with mock.patch("test_backend.ROOT", cls.code):
-            call = server.__enter__()
-        try:
-            cls.ids, cls.was = [], []
-            for number, rules in enumerate(OLD_RULES):
-                profile = call("/api/share-profiles", {"name": f"Old {number}", "rules": rules, "options": OPEN})
-                cls.ids.append(profile["id"])
-                with zipfile.ZipFile(io.BytesIO(call(f"/api/share-profiles/{profile['id']}/export", raw=True))) as zf:
-                    cls.was.append((zf.read("project.db"), set(zf.namelist())))
-        finally:
-            server.__exit__()
+        with zipfile.ZipFile(ROOT / "tests" / "archives" / "schema-24-profiles.zip") as kept:
+            kept.extractall(cls.app)
+        cls.db = cls.app / "projects" / sample.PROJECT_ID / "photo_organizer.db"
+        exports = json.loads((cls.app / "exports.json").read_text(encoding="utf-8"))
+        cls.ids = exports["ids"]
+        cls.was = [((cls.app / f"{number}.db").read_bytes(), set(files)) for number, files in enumerate(exports["files"])]
         with Server(cls.app):
             pass
         cls.first = dump(cls.db)

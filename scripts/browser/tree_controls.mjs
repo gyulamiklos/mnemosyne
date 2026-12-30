@@ -2,9 +2,9 @@
 // side branches bring a cousin, the whole tree is in the window and the way back is as it was, somebody
 // who is not in the picture is found by name, the bar covers nobody at 1024 and 1440 px in every style
 // and both languages. In a family of a thousand the person in the middle can be found, names can be
-// read after zooming in, and a picture that is too large is refused.
+// read after zooming in, and a picture that is too large is refused. Nobody private is on a saved picture.
 //
-//   cd frontend && npm run build:hub && cd .. && node scripts/browser/tree_controls.mjs [--out <folder> for pictures] [--only app,hub,bar,large]
+//   cd frontend && npm run build:hub && cd .. && node scripts/browser/tree_controls.mjs [--out <folder> for pictures] [--only app,hub,bar,large,private]
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -118,6 +118,33 @@ async function exported(h, name) {
   await h.escape()
 }
 
+/** Somebody private at the end of a branch is not on the picture, somebody between two others is a question mark. */
+async function secrets(address) {
+  const h = await visit(address, '/', null, 'private')
+  const [people, relations] = await h.run(`Promise.all(['persons', 'relations'].map(w => fetch('/api/' + w).then(r => r.json())))`)
+  const parents = id => relations.filter(r => r.type === 'parent' && r.person_b_id === id).map(r => r.person_a_id), children = id => relations.filter(r => r.type === 'parent' && r.person_a_id === id).map(r => r.person_b_id)
+  // The parent through whom the person in the middle has grandparents, the other one has none.
+  const middle = people.find(p => !p.is_private && parents(p.id).filter(q => parents(q).length).length === 1), between = middle && people.find(p => parents(middle.id).includes(p.id) && parents(p.id).length)
+  const end = people.find(p => p.is_private && !children(p.id).length && parents(p.id).length)
+  if (!between || !end) throw new Error('the invented family has nobody for this')
+  const ok = await h.run(`fetch('/api/persons/${between.id}', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"is_private":true}' }).then(r => String(r.status))`)
+  check(ok === '200', `nobody can be made private: ${ok}`)
+  // The tree opens on them, so no list lies over the tools.
+  await h.run(`fetch('/api/projects').then(r => r.json()).then(all => fetch('/api/projects/' + encodeURIComponent(all.find(p => p.is_active).id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"default_proband_id":${middle.id}}' })).then(r => r.status)`)
+  for (const look of ['base', 'album', 'branches']) {
+    await h.run(`localStorage.setItem('mnemosyne_look', '${look}')`); await h.reload(); await h.tap('[data-tab=genealogy]'); await h.sees('[data-node]')
+    await press(h, W.whole); await still(h)
+    check(await has(h, between), `${look}: somebody private is missing on the screen`)
+    await h.run(`window.drawn = null; { const make = URL.createObjectURL; URL.createObjectURL = b => { if (b.type === 'image/svg+xml') window.drawn = b; return make.call(URL, b) } }`)
+    await exported(h, `private-${look}`)
+    const texts = await h.run(`window.drawn.text().then(t => [...new DOMParser().parseFromString(t, 'image/svg+xml').querySelectorAll('text')].map(e => e.textContent.trim()))`)
+    check(texts.includes('?'), `${look}: no question mark between two others`)
+    check(!texts.some(t => t.includes(end.first_name)), `${look}: ${end.first_name} is on the picture`)
+    if (people.filter(p => p.first_name === between.first_name).length === 1) check(!texts.some(t => t.includes(between.first_name)), `${look}: ${between.first_name} is on the picture`)
+  }
+  errors(h, 'private')
+}
+
 const sized = (h, width, height) => h.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
 /** Every style, dark and light, in both languages, at both widths. */
 async function bars(h, where) {
@@ -197,13 +224,15 @@ try {
   await ready
   await Promise.all([
     (async () => {
-      if (!['app', 'bar', 'large'].some(wanted)) return
+      if (!['app', 'bar', 'large', 'private'].some(wanted)) return
       const address = await desktop()
       await Promise.all([
         wanted('app') && part('app', async () => { const h = await inApp(address); await tools(h, 'app'); await press(h, W.whole); await still(h); await exported(h, 'app-png'); errors(h, 'app') }),
         wanted('large') && part('large', () => large(address)),
         wanted('bar') && part('app, bar', async () => bars(await inApp(address), 'app')),
       ])
+      // After the others: it changes the family they look at.
+      if (wanted('private')) await part('private', () => secrets(address))
     })().catch(e => fail('app', e.message)),
     (async () => {
       if (!['hub', 'bar'].some(wanted)) return

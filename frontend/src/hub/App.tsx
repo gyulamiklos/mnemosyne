@@ -133,7 +133,7 @@ function Inside() {
       case 'code': return me.role === 'administrator' && <CodeSheet key={value} value={value} onClose={close} />
       case 'name': return <NameSheet onClose={close} />
       case 'password': return may.password && <PasswordSheet onClose={close} />
-      case 'myself': return me.person_id == null && <MyselfSheet onClose={close} />
+      case 'myself': return <MyselfSheet onClose={close} />
       case 'gathering': return me.role === 'administrator' && <GatheringSheet key={value} value={value} onClose={close} />
       default: return null
     }

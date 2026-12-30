@@ -24,8 +24,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0      # test_round_trips makes archives with the code of an old commit
 
       # The layout tests read the TypeScript files themselves, which needs 22.18 or newer. No npm ci: they use no package.
       - uses: actions/setup-node@v4

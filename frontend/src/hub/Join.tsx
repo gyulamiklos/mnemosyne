@@ -60,7 +60,7 @@ function Accept({ token, invitation, dead, onJoined, onDead }: { token: string; 
     setBusy(true)
     try {
       const me = await api.accept(token, name, chosen.password)
-      if (isAsked(me)) onJoined(me)
+      if (isAsked(me)) { history.replaceState(null, '', '/'); onJoined(me) }      // reloading the question leads in, not to a used invitation
       else location.replace('/')       // and the used invitation is not in the history
     } catch (problem) {
       setBusy(false)

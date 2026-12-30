@@ -225,6 +225,19 @@ def is_reachable(loc: str | None) -> bool:
     return bool(loc) and Path(loc).is_dir()
 
 
+def is_there(kind: str, loc: str | None) -> bool:
+    """Whether the photos of a root can be looked for. An external folder with nothing in it is away
+    as well: it is what a drive that is not mounted leaves behind."""
+    if not is_reachable(loc):
+        return False
+    if kind == PROJECT_KIND:
+        return True
+    try:
+        return next(Path(loc).iterdir(), None) is not None
+    except OSError:
+        return False
+
+
 def resolve(loc: str, rel_path: str) -> str:
     return str(Path(loc).joinpath(*[p for p in rel_path.split("/") if p]))
 
@@ -322,7 +335,7 @@ def roots_with_locations(conn, project_dir: Path, roots_cfg: dict) -> list[dict]
     for rid, sid, name, kind, lkp, foreign in rows:
         loc = location(kind, sid, lkp, project_dir, roots_cfg, foreign)
         out.append({"id": rid, "stable_id": sid, "name": name, "kind": kind,
-                    "last_known_path": lkp, "location": loc, "reachable": is_reachable(loc),
+                    "last_known_path": lkp, "location": loc, "reachable": is_there(kind, loc),
                     "from_archive": bool(foreign)})
     return out
 

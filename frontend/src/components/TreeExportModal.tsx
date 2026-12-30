@@ -274,10 +274,12 @@ interface Props {
   /** Only where the tree is drawn with the four lines. */
   places?: Map<number, Station>
   streams?: Strand[]
+  /** Private people of the tree are not in `nodes`, or are a question mark there. */
+  leftOut: boolean
   onClose: () => void
 }
 
-export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, canvasH, probandId, places, streams, onClose }: Props) {
+export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, canvasH, probandId, places, streams, leftOut, onClose }: Props) {
   const lines = useLines()
   const { nameOrder, look } = useSettings()
   const geometry = treeGeometry(look)
@@ -403,13 +405,15 @@ export default function TreeExportModal({ nodes, edges, minX, minY, canvasW, can
             </button>
           </div>
 
+          {leftOut && <p className="text-xs text-zinc-400">{t('treeExport.privateLeftOut')}</p>}
+
           {err && (
             <p className="text-xs text-red-400 bg-red-950/50 border border-red-900/50 rounded-lg px-3 py-2">{err}</p>
           )}
         </div>
 
         <div className="px-5 pb-5">
-          <button onClick={run} disabled={busy}
+          <button onClick={run} disabled={busy || !nodes.length}
             className="w-full h-10 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2">
             {busy ? (
               <>

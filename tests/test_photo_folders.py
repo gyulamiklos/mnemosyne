@@ -4,14 +4,17 @@ given it counts: its own files, a photo known by its content, a folder chosen wi
 import hashlib
 import io
 import json
+import shutil
 import sqlite3
 import sys
+import threading
 import time
 import unittest
 import uuid
 import zipfile
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -339,6 +342,15 @@ class Missing(FolderCase):
         self.addCleanup(away.rename, self.outside)
         self.assertEqual(self.missing(), [])
 
+    def test_an_empty_folder_is_a_drive_that_is_not_there(self):
+        _, folder = self.here("trip/photo.jpg", "lake/photo.jpg")
+        for rel in ("trip", "lake"):
+            shutil.move(self.outside / rel, self.app / f"unplugged-{rel}")
+        self.keys.unlink()
+        self.assertEqual(list(self.outside.iterdir()), [])
+        self.recheck()
+        self.assertEqual((self.missing(), self.folder()["reachable"], self.folder()["missing_count"]), ([], False, 0))
+
     def test_removing_touches_no_file_and_no_other_photo(self):
         (one, two), _ = self.here("trip/photo.jpg", "lake/photo.jpg")
         (self.outside / "trip/photo.jpg").unlink()
@@ -374,6 +386,29 @@ class Missing(FolderCase):
             *(("INSERT INTO images (id, stable_id, path, mtime, scan_status, root_id, rel_path) VALUES (?, ?, ?, 1.0, 'no_face', ?, ?)",
                (i, f"many-{i}", f"images/{i}_a.jpg", ROOT_ID, rel)) for i, rel in rows)))
         self.assertTrue(self.call(f"/api/library-roots/{self.folder()['id']}/locate", {"path": str(self.outside)})["ok"])
+
+
+class Again(unittest.TestCase):
+    def test_a_check_asked_for_during_another_follows_it(self):
+        from backend import maintenance
+        began, go_on, checked = threading.Event(), threading.Event(), []
+
+        def check(factory):
+            checked.append(factory)
+            if len(checked) == 1:
+                began.set()
+                go_on.wait(10)
+        with mock.patch.object(maintenance, "_check", check):
+            self.assertTrue(maintenance.start("old"))
+            self.assertTrue(began.wait(10))
+            self.assertFalse(maintenance.start("ignored"))
+            self.assertTrue(maintenance.start("new", again=True))
+            go_on.set()
+            for _ in range(200):
+                if not maintenance.get_status()["running"]:
+                    break
+                time.sleep(0.05)
+        self.assertEqual((checked, maintenance.get_status()["running"]), (["old", "new"], False))
 
 
 class Endings(unittest.TestCase):

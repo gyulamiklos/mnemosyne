@@ -10,10 +10,11 @@ import { useSettings, displayPersonName, displayInitials, useT } from '../Settin
 // ── Constants ─────────────────────────────────────────────────────────────────
 import { onlyChildPath, spouseAnchor, treeGeometry, type TreeGeometry } from '../treeGeometry'
 import { layoutBranches } from '../branchLayout'
-import { assignGenerations, buildRelationMaps, treePeople, WHOLE_TREE } from '../treePeople'
+import { assignGenerations, buildRelationMaps, treePeople, unfolded, WHOLE_TREE } from '../treePeople'
 import { CASING, ribbons, STRAND, stations, strands, type Station } from '../lineStrands'
 import { LineLetters, lineColour, RingAvatar, useLines } from '../lineMarks'
 import type { FamilyLines } from '../familyLines'
+import { withoutPrivate } from '../treePicture'
 
 const NO_LINES: FamilyLines['of'] = new Map()
 
@@ -35,22 +36,6 @@ const FAR = 0.2
 function clamp(v: number, lo: number, hi: number) { return Math.max(lo, Math.min(hi, v)) }
 
 // ── Collapse helpers ───────────────────────────────────────────────────────────
-function applyCollapse(
-  visibleIds: Set<number>,
-  collapsedIds: Set<number>,
-  childrenOf: Map<number, number[]>,
-): Set<number> {
-  const hidden = new Set<number>()
-  const queue = [...collapsedIds].filter(id => visibleIds.has(id))
-  while (queue.length) {
-    const id = queue.shift()!
-    for (const cid of childrenOf.get(id) ?? []) {
-      if (!hidden.has(cid)) { hidden.add(cid); queue.push(cid) }
-    }
-  }
-  return new Set([...visibleIds].filter(id => !hidden.has(id)))
-}
-
 function countSubtreeDescendants(rootId: number, childrenOf: Map<number, number[]>): number {
   let count = 0
   const queue = [...(childrenOf.get(rootId) ?? [])]
@@ -75,7 +60,7 @@ function buildProbandLayout(
 ): LayoutNode[] {
   const { NH, VG } = g
   const rawMaps    = buildRelationMaps(allRelations, rawVisible)
-  const visibleIds = applyCollapse(rawVisible, collapsedIds, rawMaps.childrenOf)
+  const visibleIds = unfolded(probandId, rawVisible, collapsedIds, rawMaps)
   const maps       = buildRelationMaps(allRelations, visibleIds)
   const genMap     = assignGenerations(probandId, visibleIds, maps)
   const byId = new Map(allPersons.map(p => [p.id, p]))
@@ -85,6 +70,30 @@ function buildProbandLayout(
   })
   return toNodes(layoutBranches({ probandId, visibleIds, maps, genMap, sexOf: id => byId.get(id)?.sex, geometry: g }))
 }
+
+function boundsOf(nodes: LayoutNode[], { NW, NH, PAD }: TreeGeometry) {
+  if (!nodes.length) return { minX: 0, minY: 0, canvasW: 800, canvasH: 500 }
+  const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y)
+  const minX = Math.min(...xs) - NW / 2 - PAD
+  const minY = Math.min(...ys) - NH / 2 - PAD
+  return {
+    minX, minY,
+    canvasW: Math.max(...xs) + NW / 2 + PAD - minX,
+    canvasH: Math.max(...ys) + NH / 2 + PAD - minY,
+  }
+}
+
+const placesOf = (nodes: LayoutNode[], edges: EdgeSpec[], { minX, minY }: { minX: number; minY: number }, geometry: TreeGeometry) =>
+  stations(nodes.map(n => ({ id: n.id, x: n.x - minX, y: n.y - minY })), edges.flatMap(e => e.couple ? [e.couple] : []), geometry)
+
+function streamsOf(places: Map<number, Station>, relations: Relation[], of: FamilyLines['of'], geometry: TreeGeometry) {
+  const parentsOf = new Map<number, number[]>()
+  for (const r of relations) if (r.type === 'parent') parentsOf.set(r.person_b_id, [...(parentsOf.get(r.person_b_id) ?? []), r.person_a_id])
+  return strands(places, parentsOf, of, geometry)
+}
+
+/** Somebody private who holds the picture together: a question mark, and nothing that is known of them. */
+const withheld = ({ id }: PersonFull) => ({ id, name: '?', is_placeholder: true } as PersonFull)
 
 // ── Edge drawing ───────────────────────────────────────────────────────────────
 function buildEdges(nodes: LayoutNode[], relations: Relation[], groupRelations: Relation[], minX: number, minY: number, geometry: TreeGeometry): EdgeSpec[] {
@@ -468,7 +477,7 @@ export default function TreeView({
   const can = useAbilities()
   const t = useT()
   const geometry = treeGeometry(useArrangement())
-  const { NW, NH, PAD, face, oval, station } = geometry
+  const { NW, NH, face, oval, station } = geometry
   const lines = useLines()
   const containerRef = useRef<HTMLDivElement>(null)
   const toolsRef = useRef<HTMLDivElement>(null)
@@ -614,17 +623,7 @@ export default function TreeView({
     return relations.filter(r => vis.has(r.person_a_id) && vis.has(r.person_b_id))
   }, [nodes, relations])
 
-  const bounds = useMemo(() => {
-    if (!nodes.length) return { minX: 0, minY: 0, canvasW: 800, canvasH: 500 }
-    const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y)
-    const minX = Math.min(...xs) - NW / 2 - PAD
-    const minY = Math.min(...ys) - NH / 2 - PAD
-    return {
-      minX, minY,
-      canvasW: Math.max(...xs) + NW / 2 + PAD - minX,
-      canvasH: Math.max(...ys) + NH / 2 + PAD - minY,
-    }
-  }, [nodes, NW, NH, PAD])
+  const bounds = useMemo(() => boundsOf(nodes, geometry), [nodes, geometry])
 
   const edges = useMemo(
     () => buildEdges(nodes, layoutRelations, relations, bounds.minX, bounds.minY, geometry),
@@ -632,15 +631,20 @@ export default function TreeView({
   )
 
   // The look with the four lines: where each portrait stands, and the streams between them.
-  const places = useMemo(() => station
-    ? stations(nodes.map(n => ({ id: n.id, x: n.x - bounds.minX, y: n.y - bounds.minY })), edges.flatMap(e => e.couple ? [e.couple] : []), geometry)
-    : undefined, [station, nodes, bounds, edges, geometry])
-  const streams = useMemo(() => {
-    if (!places) return undefined
-    const parentsOf = new Map<number, number[]>()
-    for (const r of layoutRelations) if (r.type === 'parent') parentsOf.set(r.person_b_id, [...(parentsOf.get(r.person_b_id) ?? []), r.person_a_id])
-    return strands(places, parentsOf, lines?.of ?? NO_LINES, geometry)
-  }, [places, layoutRelations, lines, geometry])
+  const places = useMemo(() => station ? placesOf(nodes, edges, bounds, geometry) : undefined, [station, nodes, bounds, edges, geometry])
+  const streams = useMemo(() => places && streamsOf(places, layoutRelations, lines?.of ?? NO_LINES, geometry), [places, layoutRelations, lines, geometry])
+
+  /** What the picture shows: the tree of the screen without private people, everybody else where they stand. */
+  const picture = useMemo(() => {
+    if (!exportOpen) return null
+    const { gone, unknown } = withoutPrivate(nodes.map(n => n.id), new Set(nodes.filter(n => n.person.is_private).map(n => n.id)), relations)
+    if (!gone.size && !unknown.size) return { nodes, edges, bounds, places, streams, leftOut: false }
+    const shown = nodes.filter(n => !gone.has(n.id)).map(n => unknown.has(n.id) ? { ...n, person: withheld(n.person) } : n)
+    const theirs = layoutRelations.filter(r => !gone.has(r.person_a_id) && !gone.has(r.person_b_id)), around = boundsOf(shown, geometry)
+    const drawn = buildEdges(shown, theirs, relations, around.minX, around.minY, geometry)
+    const at = station ? placesOf(shown, drawn, around, geometry) : undefined
+    return { nodes: shown, edges: drawn, bounds: around, places: at, streams: at && streamsOf(at, theirs, lines?.of ?? NO_LINES, geometry), leftOut: true }
+  }, [exportOpen, nodes, edges, bounds, places, streams, relations, layoutRelations, station, lines, geometry])
 
   /** The window without the tools at its foot, which take more than one row where it is narrow. */
   function room() {
@@ -940,17 +944,15 @@ export default function TreeView({
       </div>
 
       {/* The tree must not take what is done in the window for a click or a drag on itself. */}
-      {exportOpen && (
+      {picture && (
         <div className="contents" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}><TreeExportModal
-          nodes={nodes}
-          edges={edges}
-          minX={bounds.minX}
-          minY={bounds.minY}
-          canvasW={bounds.canvasW}
-          canvasH={bounds.canvasH}
+          nodes={picture.nodes}
+          edges={picture.edges}
+          {...picture.bounds}
           probandId={effectiveProbandId}
-          places={places}
-          streams={streams}
+          places={picture.places}
+          streams={picture.streams}
+          leftOut={picture.leftOut}
           onClose={() => setExportOpen(false)}
         /></div>
       )}

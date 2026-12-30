@@ -1,6 +1,6 @@
 """Every export and import path together, with everything added in this run:
 a photo dated by hand, several occupations and schools, and an event left out of a share profile.
-Also real archives produced by commit `e083da7` from a git worktree."""
+Also real archives of an earlier version (tests/archives)."""
 
 import io
 import json
@@ -8,7 +8,6 @@ import os
 import shutil
 import socketserver
 import sqlite3
-import subprocess
 import sys
 import tempfile
 import threading
@@ -19,7 +18,6 @@ import uuid
 import zipfile
 from contextlib import closing
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -27,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import sample_family as sample
 from sample_family import CLARA, GROUP, LANDSCAPE, MARKER, OTTO
-from test_backend import ROOT as BACKEND_ROOT, Server, dump
+from test_backend import Server, dump
 from test_hub import HubCase
 from test_hub_accounts import WithAccounts
 from test_hub_take_home import Between, opened
@@ -35,7 +33,6 @@ from test_share_archive import COPY, EVENT, KEPT, PAPER, PAPER_PHOTO, PHOTO, SCE
 from backend import positions
 from hub.package_format import connection_code
 
-BEFORE = "e083da7"
 FILE_DATE = "2019-07-08 10:20:30.000000"
 GIVEN_DATES = {OTTO: "1931", GROUP: "1950s", CLARA: "1950-03"}
 JOBS = [
@@ -508,81 +505,18 @@ class HubRoundTrip(WithAccounts, HubCase):
             self.assertNotIn(KEPT.encode(), blob)
 
 
-class ArchiveFromE083da7Worktree(unittest.TestCase):
-    """Build real archives using commit `e083da7` checked out in a git worktree, then open and import them on HEAD."""
+class ArchiveFromBefore(unittest.TestCase):
+    """Real archives and a project made by the code with schema 24 (tests/archives), opened and imported by that of today."""
 
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp())
         cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
-        cls.worktree = cls.tmp / "old-code"
-
-        has_commit = subprocess.run(["git", "cat-file", "-e", f"{BEFORE}^{{commit}}"], cwd=ROOT, capture_output=True)
-        if has_commit.returncode != 0:
-            raise unittest.SkipTest(f"commit {BEFORE} is not in this clone")
-
-        added = subprocess.run(
-            ["git", "worktree", "add", "--detach", str(cls.worktree), BEFORE],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        if added.returncode == 0:
-            cls.addClassCleanup(
-                subprocess.run,
-                ["git", "worktree", "remove", "--force", str(cls.worktree)],
-                cwd=ROOT,
-                capture_output=True,
-            )
-        else:
-            # Read-only .git fallback (e.g. sandboxed test runs): unpack exact tree of e083da7.
-            cls.worktree.mkdir(parents=True, exist_ok=True)
-            archived = subprocess.run(["git", "archive", BEFORE], cwd=ROOT, capture_output=True, check=True)
-            subprocess.run(["tar", "-x", "-C", str(cls.worktree)], input=archived.stdout, check=True)
-
-        # Build the sample project using e083da7's own schema (v24) and code.
         cls.old_app = cls.tmp / "old-app"
-        cls.old_app.mkdir()
-        build_script = (
-            "import sqlite3, sys; from pathlib import Path; "
-            f"sys.path.insert(0, {str(cls.worktree)!r}); "
-            f"sys.path.insert(0, {str(cls.worktree / 'tests')!r}); "
-            "import sample_family as s; "
-            f"p = s.build(Path({str(cls.old_app)!r})); "
-            "c = sqlite3.connect(p / 'photo_organizer.db'); "
-            "c.execute(\"UPDATE persons SET occupation='miller', education='milling' WHERE id=1\"); "
-            "c.execute(\"UPDATE persons SET occupation='seamstress' WHERE id=2\"); "
-            "c.commit(); c.close()"
-        )
-        built = subprocess.run(
-            [sys.executable, "-c", build_script],
-            cwd=cls.worktree,
-            env={**os.environ, "MNEMOSYNE_APP_DIR": str(cls.old_app)},
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        if built.returncode != 0:
-            raise RuntimeError(built.stderr[-2000:])
-
-        # Run e083da7's own backend server to produce authentic v24 ZIP, shared archive and GEDCOM.
-        old_server = Server(cls.old_app)
-        with mock.patch("test_backend.ROOT", cls.worktree):
-            old_call = old_server.__enter__()
-        try:
-            old_profile = old_call(
-                "/api/share-profiles",
-                {
-                    "name": "Old Cousins",
-                    "rules": {"include": [{"rule": "everyone"}], "exclude": [{"rule": "events", "ids": [1]}]},
-                    "options": {"living_policy": "include"},
-                },
-            )
-            cls.old_zip = old_call("/api/projects/export", raw=True)
-            cls.old_share_zip = old_call(f"/api/share-profiles/{old_profile['id']}/export", raw=True)
-            cls.old_gedcom_zip = old_call("/api/export/gedcom?photo_mode=all", raw=True)
-        finally:
-            old_server.__exit__()
+        with zipfile.ZipFile(ROOT / "tests" / "archives" / "schema-24-round-trips.zip") as kept:
+            kept.extractall(cls.old_app)
+        cls.old_zip, cls.old_share_zip, cls.old_gedcom_zip = (
+            (cls.old_app / name).read_bytes() for name in ("whole.zip", "shared.zip", "gedcom.zip"))
 
         # Start HEAD's backend on a fresh project with all new features.
         cls.new_app = cls.tmp / "new-app"
@@ -603,14 +537,14 @@ class ArchiveFromE083da7Worktree(unittest.TestCase):
         self.call(f"/api/projects/{project_id}/activate", {}, "POST")
 
     def test_old_archives_import_and_merge_without_losing_new_data(self):
-        # 1. None of the e083da7 archives contain private markers.
+        # 1. None of the old archives contain private markers.
         for label, blob in (("zip", self.old_zip), ("share", self.old_share_zip), ("gedcom", self.old_gedcom_zip)):
             files, _ = inspect_zip(blob)
             for name, content in files.items():
                 self.assertNotIn(MARKER, name, label)
                 self.assertNotIn(MARKER.encode(), content, f"{label}:{name}")
 
-        # 2. Import e083da7 plain ZIP and shared ZIP as new projects on HEAD.
+        # 2. Import the old plain ZIP and shared ZIP as new projects on HEAD.
         for label, blob in (("plain", self.old_zip), ("shared", self.old_share_zip)):
             with self.subTest(import_old=label):
                 imported = upload(self.port, "/api/projects/import", blob)["id"]
@@ -629,7 +563,7 @@ class ArchiveFromE083da7Worktree(unittest.TestCase):
                         self.assertEqual(conn.execute("SELECT COUNT(*) FROM events").fetchall(), [(0,)])
                 self.go_home()
 
-        # 3. Merge-import e083da7 ZIP into a project that already has given_dates and multiple positions.
+        # 3. Merge-import the old ZIP into a project that already has given_dates and multiple positions.
         seen = upload(self.port, "/api/import/merge/preview", self.old_zip)
         self.call(
             "/api/import/merge/confirm",
@@ -655,7 +589,7 @@ class ArchiveFromE083da7Worktree(unittest.TestCase):
         with closing(sqlite3.connect(self.new_db)) as conn:
             self.assertIsNone(positions.read(conn)[2]["occupation"])
 
-        # 4. Import e083da7 GEDCOM into an empty project on HEAD.
+        # 4. Import the old GEDCOM into an empty project on HEAD.
         empty = self.call("/api/projects", {"name": "Old gedcom target"})["id"]
         self.activate(empty)
         self.addCleanup(self.go_home)

@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url'
 
 const src = join(dirname(fileURLToPath(import.meta.url)), '../../frontend/src')
 const { layoutBranches } = await import(join(src, 'branchLayout.ts'))
-const { WHOLE_TREE, assignGenerations, buildRelationMaps, treePeople } = await import(join(src, 'treePeople.ts'))
+const { WHOLE_TREE, assignGenerations, buildRelationMaps, treePeople, unfolded } = await import(join(src, 'treePeople.ts'))
 const { treeGeometry } = await import(join(src, 'treeGeometry.ts'))
+const { withoutPrivate } = await import(join(src, 'treePicture.ts'))
 const { drawKinship, layoutKinship } = await import(join(src, 'kinshipLayout.ts'))
 
 let failed = 0, checks = 0
@@ -378,6 +379,30 @@ if (process.argv.includes('--times')) for (const size of [330, 1150]) for (const
   let tree
   const times = Array.from({ length: 7 }, () => { const start = performance.now(); tree = drawTree(relations, last, WHOLE_TREE, 'base'); return performance.now() - start })
   console.log(`${tree.ids.size} people in the tree${mixed ? ', with second marriages and cousins who married' : ''}: ${Math.round(times[0])} ms at first, then ${Math.round(times.slice(1).sort((a, b) => a - b)[3])} ms`)
+}
+
+{ // A folded branch takes along whoever married into it, but nobody who belongs to the tree another way.
+  const folded = (couples, id, ...closed) => { const { ids, maps } = drawTree(relationsOf(couples), id, WHOLE_TREE, 'base'); return sorted(unfolded(id, ids, new Set(closed), maps)) }
+  same('nothing folded', folded(DEEP, 1), sorted(drawTree(relationsOf(DEEP), 1, WHOLE_TREE, 'base').ids))
+  same('a brother whose son is married', folded([[1, 2, 3, 4], [4, 5, 6], [6, 7, 8]], 3, 4), [1, 2, 3, 4, 5])
+  same('a cousin who married a cousin', folded([[1, 2, 3, 4, 5], [4, 6, 7], [5, 8, 9], [7, 9, 10]], 3, 4), [1, 2, 3, 4, 5, 6, 8, 9])
+}
+
+// ── The saved picture: nobody private ─────────────────────────────────────────
+
+{ // 1 and 2 have 3 and 4; 3 married 5, their child is 6; 6 married 7, their child is 8.
+  const couples = [[1, 2, 3, 4], [3, 5, 6], [6, 7, 8]]
+  const seen = (secret, of = couples) => { const { gone, unknown } = withoutPrivate(new Set(of.flat()), new Set(secret), relationsOf(of)); return [sorted(gone), sorted(unknown)] }
+  same('nobody is private', seen([]), [[], []])
+  same('a private child at the end', seen([8]), [[8], []])
+  same('a private brother without a family', seen([4]), [[4], []])
+  same('a private husband whose child has the mother', seen([7]), [[7], []])
+  same('one of two grandparents', seen([1]), [[1], []])
+  same('somebody between the grandparents and a child', seen([3]), [[], [3]])
+  same('two in a row between others', seen([3, 6]), [[], [3, 6]])
+  same('a whole branch', seen([6, 7, 8]), [[6, 7, 8], []])
+  same('both parents of a brother and a sister: one is enough', seen([1, 2], [[1, 2, 3, 4]]), [[1], [2]])
+  same('everybody is private', seen([1, 2, 3, 4], [[1, 2, 3, 4]]), [[1, 2, 3, 4], []])
 }
 
 // ── The tree as it opens: 3 up, 3 down, 1 aside ───────────────────────────────

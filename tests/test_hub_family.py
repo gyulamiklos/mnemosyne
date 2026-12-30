@@ -707,6 +707,14 @@ class WhoAnAccountIs(FamilyCase):
             self.assertEqual(self.of(whose), number)
             self.assertIn(number, [p["id"] for p in self.listed()["people"]], "with a face and relatives")
 
+    def test_an_open_invitation_does_not_make_two_of_one_person(self):
+        invitation = self.invite("Ida Invited", person_id=CLARA)
+        _, editor = self.editor("Ivan First")
+        self.assertEqual(self.say(editor, CLARA).status, 204)
+        late = cookies(self.accept(invitation, "Ida Invited", "thirteen red apples"))["account"]
+        self.assertIsNone(self.session(late)["person_id"], "the page asks them who they are")
+        self.assertEqual(self.say(late, OTTO).status, 204)
+
     def test_once_chosen_only_an_administrator_changes_it(self):
         account_id, editor = self.editor("Ivo Once")
         self.assertEqual(self.say(editor, None).status, 204, "nobody yet, and nobody still")

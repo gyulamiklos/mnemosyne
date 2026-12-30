@@ -265,6 +265,14 @@ def rename_member(conn: sqlite3.Connection, member_id: str, name: str, keep_sess
 
 # --- who one is in the tree --------------------------------------------------------------
 
+def _is_somebody(conn: sqlite3.Connection, person: str | None) -> bool:
+    """Whether a member who is in is this person already. Inside the transaction that links somebody."""
+    return conn.execute("""SELECT 1 FROM accounts WHERE person = :person AND removed_at IS NULL
+                           UNION ALL SELECT 1 FROM members m JOIN branches b ON b.id = m.branch_id
+                           WHERE m.person = :person AND m.approved_at IS NOT NULL AND m.revoked_at IS NULL
+                             AND b.revoked_at IS NULL""", {"person": person}).fetchone() is not None
+
+
 def choose_person(conn: sqlite3.Connection, account_id: str, person: str | None) -> bool:
     """Their own choice, which counts at once. It is made only once: after that an administrator changes it, so
     neither a slip nor a stolen session makes somebody another person. False if the account was removed."""
@@ -276,10 +284,7 @@ def choose_person(conn: sqlite3.Connection, account_id: str, person: str | None)
             raise PersonSet
         if person is None or account.person == person:
             return True
-        if conn.execute("""SELECT 1 FROM accounts WHERE person = :person AND removed_at IS NULL
-                           UNION ALL SELECT 1 FROM members m JOIN branches b ON b.id = m.branch_id
-                           WHERE m.person = :person AND m.approved_at IS NOT NULL AND m.revoked_at IS NULL
-                             AND b.revoked_at IS NULL""", {"person": person}).fetchone():
+        if _is_somebody(conn, person):
             raise PersonTaken
         conn.execute("UPDATE accounts SET person = ? WHERE id = ?", (person, account_id))
     return True
@@ -500,7 +505,9 @@ def accept(conn: sqlite3.Connection, token: str, name: str, password: str) -> Ac
     password_hash = hash_password(password)
     with transaction(conn):
         row = invitation(conn, token)       # again, now that nobody else can use it
-        account_id = _insert(conn, name, row["role"], password_hash, row["person"])
+        # Somebody may have said meanwhile that they are this person; then the page asks who has come.
+        person = None if _is_somebody(conn, row["person"]) else row["person"]
+        account_id = _insert(conn, name, row["role"], password_hash, person)
         conn.execute("UPDATE invitations SET used_at = ? WHERE id = ?", (now(), row["id"]))
     return by_id(conn, account_id)
 

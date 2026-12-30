@@ -226,7 +226,7 @@ def repository_files() -> set[str]:
 
 def changed_files() -> list[str]:
     """Staged, unstaged and untracked. A renamed file counts under both names."""
-    return sorted(git("diff", "--name-only", "--no-renames", "HEAD") | git("ls-files", "--others", "--exclude-standard"))
+    return sorted(git("diff", "--name-only", "--no-renames", "HEAD") | git("diff", "--cached", "--name-only", "--no-renames") | git("ls-files", "--others", "--exclude-standard"))
 
 
 # ── Units and shares ──────────────────────────────────────────────────────────
@@ -329,6 +329,8 @@ def run(units, scratch: Path) -> tuple[dict[str, float], int]:
             unit = waiting[done]
             passed, ran, skipped, times[unit], text = done.result()
             tests, left_out = tests + ran, left_out + skipped
+            if skipped:
+                print(f"skipped {skipped} in {unit}", flush=True)
             if not passed:
                 failed.append(unit)
                 print(f"FAILED {unit}" + ("" if ran + skipped else ": no test ran"), flush=True)

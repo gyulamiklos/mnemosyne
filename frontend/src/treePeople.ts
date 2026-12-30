@@ -70,6 +70,16 @@ export function buildRelationMaps(relations: TreeRelation[], visibleIds: Set<num
   return { childrenOf, parentsOf, spousesOf, siblingOf }
 }
 
+/** Who is left when the branches of `collapsed` are folded: without their descendants, and without whoever was in the tree only through one of these. */
+export function unfolded(probandId: number, visible: Set<number>, collapsed: Set<number>, { childrenOf, parentsOf, spousesOf, siblingOf }: RelationMaps): Set<number> {
+  const hidden = new Set<number>(), queue = [...collapsed].filter(id => visible.has(id))
+  for (const id of queue) for (const child of childrenOf.get(id) ?? []) if (!hidden.has(child)) { hidden.add(child); queue.push(child) }
+  if (!hidden.size || hidden.has(probandId)) return new Set([...visible].filter(id => !hidden.has(id)))
+  const left = new Set([probandId])
+  for (const id of left) for (const map of [childrenOf, parentsOf, spousesOf, siblingOf]) for (const next of map.get(id) ?? []) if (visible.has(next) && !hidden.has(next)) left.add(next)
+  return left
+}
+
 // ── The relatives of the person in the middle ─────────────────────────────────────────────────
 /** How far the tree reaches from the person in the middle. */
 export interface TreeDepth {

@@ -3,8 +3,9 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useT } from '../SettingsContext'
 import { Button, Field, Icon, Input } from '../ui'
 import { api, ApiError, PERSON_SET } from './api'
+import { SECONDARY } from './bits'
 import { Door, DOOR_TITLE } from './Door'
-import { mayOf, useMay, useSayWho, useSignOut } from './data'
+import { mayOf, useHome, useMay, useMe, useSayWho, useSignOut } from './data'
 import { goToWrong, useNewPassword, type PasswordError } from './NewPassword'
 import { PersonRow } from './people'
 import { href, navigate } from './route'
@@ -123,8 +124,21 @@ export function WhoAmI({ me }: { me: Me }) {
   )
 }
 
+/** Who one is, for whoever has chosen or was linked: it is changed by an administrator only. */
+function IAm() {
+  const t = useT(), { role } = useMe(), home = useHome().data
+  return (
+    <div className="px-5 pb-6">
+      {home?.me && <div className="rounded-lg bg-raised px-3.5"><PersonRow project={home.tree} person={home.me} /></div>}
+      <p className="mt-4 text-soft">{t(role === 'administrator' ? 'hub.myself.changeOwn' : 'hub.myself.change')}</p>
+      {role === 'administrator' && <a href={href('members')} className={`${SECONDARY} mt-5 w-full`}>{t('hub.members.title')}</a>}
+    </div>
+  )
+}
+
 export function MyselfSheet({ onClose }: { onClose: () => void }) {
-  const t = useT(), { edit: counts } = useMay()
+  const t = useT(), { edit: counts } = useMay(), [isSet] = useState(useMe().person_id != null)
+  if (isSet) return <Sheet title={t('hub.myself.row')} onClose={onClose}><IAm /></Sheet>
   // The tree comes in the place of the sheet: going back leads to the first page.
   const said = () => { if (counts) navigate(href('tree'), { replace: true }); else { onClose(); say(t('hub.myself.thanks')) } }
   return <Sheet title={t('hub.myself.title')} onClose={onClose}><div className="px-5 pb-6"><p className="mb-4 text-soft">{t(counts ? 'hub.myself.textCounts' : 'hub.myself.text')}</p><Myself counts={counts} onSaid={said} /></div></Sheet>

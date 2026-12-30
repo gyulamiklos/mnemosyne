@@ -1421,7 +1421,7 @@ def locate_library_root(root_id: int, body: dict, db: Session = Depends(get_db))
     project_manager.set_root_location(pid, root.stable_id, folder)
     library_roots.refresh_paths(db, pdir, library_roots.active_context()[2])
     db.commit()
-    maintenance.start(project_manager.session_factory)
+    maintenance.start(project_manager.session_factory, again=True)
     return {"ok": True, "is_folder": True, "matched": matched, "sampled": len(rels)}
 
 

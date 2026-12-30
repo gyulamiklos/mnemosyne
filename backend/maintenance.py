@@ -31,6 +31,7 @@ _state: dict = {
     "released_duplicates": 0,  # photos no scan would have taken up, waiting again
 }
 _lock = threading.Lock()
+_again = None      # the session factory of a check asked for while one was running
 
 
 def get_status() -> dict:
@@ -92,6 +93,20 @@ def _release_never_scanned(db) -> int:
 
 
 def _run(session_factory) -> None:
+    """One pass, and another one if it was asked for meanwhile (`start(again=True)`)."""
+    global _again
+    while session_factory:
+        following = None
+        try:
+            _check(session_factory)
+        finally:
+            with _lock:
+                following, _again = _again, None
+                _state["running"] = following is not None
+        session_factory = following
+
+
+def _check(session_factory) -> None:
     """Images of a library root whose folder is not reachable here are not
     checked at all — the whole folder being absent says nothing about any one
     photo in it — and a mark left on them from before is cleared, so the
@@ -120,20 +135,23 @@ def _run(session_factory) -> None:
     finally:
         db.close()
         with _lock:
-            _state["running"] = False
             _state["missing_images"], _state["newly_missing"], _state["recovered"] = result
             _state["unreachable_roots"] = unreachable
             _state["released_duplicates"] = released
 
 
-def start(session_factory) -> bool:
+def start(session_factory, again: bool = False) -> bool:
     """Kick off a check pass for the active project. No-op if one is already
-    running or a scan is running."""
+    running or a scan is running. `again`: a check that is running began before
+    something it looks at has changed, so another one follows it."""
+    global _again
     from . import scanner as scanner_mod
 
     with _lock:
         if _state["running"]:
-            return False
+            if again:
+                _again = session_factory
+            return again
         _state["running"] = True
 
     if scanner_mod.get_status()["running"]:

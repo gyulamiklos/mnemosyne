@@ -2202,7 +2202,7 @@ async def receive_package(request: Request, current: Publisher, conn: Db, first:
     anything more for the branch of that tree: changes go there as an upload."""
     settings: Settings = request.app.state.settings
     if is_live_branch(conn, current.branch_id):
-        raise HTTPException(409, "The hub keeps this tree itself now. Changes go up with a connection code of your own, from the hub's Sync page")
+        raise HTTPException(409, "The hub keeps this tree itself now. Changes go up with a connection code of your own, from the hub's page: Settings, Connect the desktop app")
     if first and live.current(conn):
         raise live.NotEmpty
 

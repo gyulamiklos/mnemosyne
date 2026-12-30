@@ -60,6 +60,9 @@ async function journey(sample, size) {
   check((await ask(anna, '/session')).said.person_id === mine.id, 'the choice is not kept')
   step('coming back'); await anna.reload(); await opensOn(anna, mine); await anna.go('#/home'); await anna.sees({ text: 'Szia, ' }); await anna.page.idle(200); check(!(await text(anna)).includes(ASKED), 'they are asked again')
 
+  const settings = async h => { await h.tap({ text: phone ? 'Továbbiak' : 'Beállítások' }); await h.sees('[role=dialog] [data-myself]') }
+  step('in the settings'); await settings(anna); await anna.until('the settings do not say who they are', `document.querySelector('[role=dialog] [data-myself]').textContent.includes(${JSON.stringify(called(mine))})`); await anna.see('settings')
+  await anna.tap('[role=dialog] [data-myself]'); await anna.sees({ text: 'Nem te vagy az? Szólj egy adminisztrátornak, ő módosíthatja.' }); check(!await anna.run(`!!document.querySelector('[role=dialog] ${SEARCH}')`), 'they can choose anew'); await anna.see('settings-mine')
   step('Later'); const bea = await comeIn(await invite('Bea', 'editor'), 'Bea', 'Elfogadom a meghívót')
   await bea.sees({ text: ASKED }); await bea.tap({ text: 'Majd később' }); await bea.sees({ text: 'Szia, Bea!' })
   // Nobody is invited as an administrator, they are made one.
@@ -69,7 +72,8 @@ async function journey(sample, size) {
   step('the tree of nobody'); await bea.go('#/tree'); let first; for (let i = 0; i < 100 && !first; i++) { first = await middle(bea).catch(() => null); if (!first) await bea.page.idle(100) }
   check(first, 'the tree does not open'); { const title = await bea.run(`document.querySelector('h1').textContent.trim()`); check(title === 'Családfa', `above the tree of nobody stands “${title}”`) } await bea.see('tree-of-nobody')
   check(!(await text(bea)).includes('Vissza hozzám'), 'the tree speaks of the reader')
-  step('somebody who is taken'); await bea.go('#/home'); await bea.tap({ in: 'main', text: ASKED }); await bea.sees(`[role=dialog] ${SEARCH}`)
+  step('the settings of nobody'); await bea.go('#/home'); await settings(bea); await bea.sees({ in: '[role=dialog]', text: 'Még nem mondtad meg, ki vagy' }); await bea.tap('[role=dialog] [data-myself]'); await bea.sees(`[role=dialog] ${SEARCH}`); await bea.back(); await bea.back(); await bea.gone('[role=dialog]')
+  step('somebody who is taken'); await bea.tap({ in: 'main', text: ASKED }); await bea.sees(`[role=dialog] ${SEARCH}`)
   await find(bea, mine); await bea.tap(`[role=dialog] [data-person="${mine.id}"]`); bea.expect('/api/session/person', 'status of 409'); await bea.tap({ text: ME })
   await bea.until('nothing says that they are taken', `document.querySelector('[role=alert]')?.textContent.includes('szólj egy adminisztrátornak')`); await bea.see('taken')
   step('then themselves'); await bea.tap({ text: 'Nem én' }); await find(bea, second); await bea.tap(`[role=dialog] [data-person="${second.id}"]`); await bea.tap({ text: ME }); await opensOn(bea, second); await bea.see('tree-after-line')

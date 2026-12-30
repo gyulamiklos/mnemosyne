@@ -5,8 +5,9 @@ import { useSettings, useT, type Lang } from '../SettingsContext'
 import { Button, Field, Icon, Input, Segmented } from '../ui'
 import { ApiError, PASSWORD_WRONG } from './api'
 import { Track } from './bits'
-import { useAppKey, useHasTree, useHidePages, useMay, useMe, useNewOwnPassword, useRename, useSignOut } from './data'
+import { useAppKey, useHasTree, useHidePages, useHome, useMay, useMe, useNewOwnPassword, useRename, useSignOut } from './data'
 import { goToWrong, useNewPassword, type PasswordError } from './NewPassword'
+import { useNameOf } from './people'
 import { usePlaces } from './places'
 import { href, navigate, openOver } from './route'
 import { Sheet } from './Sheet'
@@ -35,7 +36,7 @@ export function useOtherMode() {
 }
 
 export function SettingsSheet({ onClose }: { onClose: () => void }) {
-  return <Sheet title={useT()('hub.set.title')} onClose={onClose}><div className="px-2"><NameRow /><PasswordRow /></div><Choices /><PagesShown /><div className="px-2 pb-3 empty:hidden"><ConnectRow /></div></Sheet>
+  return <Sheet title={useT()('hub.set.title')} onClose={onClose}><div className="px-2"><MyselfRow /><NameRow /><PasswordRow /></div><Choices /><PagesShown /><div className="px-2 pb-3 empty:hidden"><ConnectRow /></div></Sheet>
 }
 
 const PAGE_NAME: Record<HidingPage, string> = { photos: 'hub.nav.photos', events: 'hub.events', documents: 'hub.documents', connections: 'tab.connections' }
@@ -67,6 +68,17 @@ const ROW = 'flex min-h-14 w-full items-center gap-3.5 rounded-lg px-3 text-left
 function NameRow() {
   const t = useT(), me = useMe(), { password } = useMay()
   return <button type="button" data-name className={ROW} onClick={() => openOver('name')}><Icon name="faces" className="size-5 text-soft" /><span className="min-w-0 flex-1"><span className="block">{t(password ? 'hub.name.username' : 'hub.name.title')}</span><span className="block text-sm text-soft [overflow-wrap:anywhere]">{me.name}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></button>
+}
+
+/** Who one is in the tree: here it can be looked up, and said as long as it is open. */
+function MyselfRow() {
+  const me = useMe(), may = useMay(), hasTree = useHasTree()
+  return hasTree && (me.person_id != null || me.sight || may.edit) ? <Myself /> : null
+}
+function Myself() {
+  const t = useT(), me = useMe(), nameOf = useNameOf(), who = useHome().data?.me
+  const said = me.person_id != null ? who && nameOf(who) : t(me.claims_id == null ? 'hub.myself.nobody' : 'hub.myself.said')
+  return <button type="button" data-myself className={ROW} onClick={() => openOver('myself')}><Icon name="tree" className="size-5 text-soft" /><span className="min-w-0 flex-1"><span className="block">{t('hub.myself.row')}</span><span className="block text-sm text-soft [overflow-wrap:anywhere]">{said}</span></span><Icon name="chevron-right" className="size-4 text-soft" /></button>
 }
 
 /** Whoever came with a personal link has none. */
@@ -167,7 +179,7 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
       <Choices />
       <PagesShown />
       {/* Without a tree it is the first row already. */}
-      <div className="px-2"><NameRow /><PasswordRow />{hasTree && <ConnectRow />}<button type="button" className={ROW} onClick={() => openOver('leave')}><Icon name="power" className="size-5 text-soft" /><span className="flex-1">{t('hub.leave.title')}</span></button></div>
+      <div className="px-2"><MyselfRow /><NameRow /><PasswordRow />{hasTree && <ConnectRow />}<button type="button" className={ROW} onClick={() => openOver('leave')}><Icon name="power" className="size-5 text-soft" /><span className="flex-1">{t('hub.leave.title')}</span></button></div>
     </Sheet>
   )
 }
