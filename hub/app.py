@@ -210,6 +210,8 @@ def authorize(request: Request, conn: Db) -> Caller | None:
     """Runs before every endpoint. 401 is for the wrong credential or none, 403 for somebody who
     is signed in and may not do this, or sees too little of the tree for it. What the table does
     not say is refused."""
+    if request.method == "HEAD":        # a newer FastAPI adds it to every GET; 403 would tell which paths there are
+        raise HTTPException(404, "Not Found")
     route = request.method, request.scope["route"].path
     may = roles.TABLE.get(route, frozenset())
     if roles.ANYBODY in may:
