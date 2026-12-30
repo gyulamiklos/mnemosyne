@@ -4,14 +4,17 @@ given it counts: its own files, a photo known by its content, a folder chosen wi
 import hashlib
 import io
 import json
+import shutil
 import sqlite3
 import sys
+import threading
 import time
 import unittest
 import uuid
 import zipfile
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -287,6 +290,125 @@ class OwnProject(FolderCase):
         with self.database() as db, db:
             db.execute("DELETE FROM images WHERE root_id = ?", (ROOT_ID,))
             db.execute("DELETE FROM library_roots WHERE id = ?", (ROOT_ID,))
+
+
+class Missing(FolderCase):
+    """What *Remove all missing* takes, and what *Locate* says to a folder."""
+
+    def here(self, *rels) -> tuple[list[int], int]:
+        """A project whose first photos lie in the folder; their ids, and that of the folder."""
+        for number, rel in enumerate(rels):
+            self.picture(self.outside / rel, (9, number, 90))
+        ids, data = self.names(self.outside, *rels)
+        self.bring_in(data)
+        folder = self.folder()["id"]
+        self.assertTrue(self.call(f"/api/library-roots/{folder}/locate", {"path": str(self.outside)})["ok"])
+        self.settled()
+        return ids, folder
+
+    def recheck(self) -> None:
+        self.assertTrue(self.call("/api/maintenance/run", {})["started"])
+        self.settled()
+
+    def missing(self, query="") -> list[int]:
+        return [i["id"] for i in self.call(f"/api/images/missing{query}")]
+
+    def test_the_missing_ones_of_a_search(self):
+        (one, two), _ = self.here("trip/photo.jpg", "lake/photo.jpg")
+        for rel in ("trip/photo.jpg", "lake/photo.jpg"):
+            (self.outside / rel).unlink()
+        self.recheck()
+        self.assertEqual(self.missing(), sorted([one, two]))
+        self.assertEqual(self.missing("?search=lake"), [two])
+        self.assertEqual(self.missing("?search=nowhere"), [])
+        people = {i: {p["person_id"] for p in self.call(f"/api/images/{i}/persons")} for i in (one, two)}
+        for person in people[one] | people[two]:
+            having = [i for i in sorted([one, two]) if person in people[i]]
+            self.assertEqual(self.missing(f"?include_person_ids={person}"), having)
+            self.assertEqual(self.missing(f"?exclude_person_ids={person}"), [i for i in sorted([one, two]) if i not in having])
+        for query in ("", "?search=lake"):
+            shown = self.call(f"/api/images?filter=missing{query.replace('?', '&')}")
+            self.assertEqual(sorted(i["id"] for i in shown["items"]), self.missing(query), "what the page shows")
+
+    def test_a_file_that_is_back_or_a_folder_that_is_away_is_not_missing(self):
+        (one, two), _ = self.here("trip/photo.jpg", "lake/photo.jpg")
+        for rel in ("trip/photo.jpg", "lake/photo.jpg"):
+            (self.outside / rel).unlink()
+        self.recheck()
+        self.picture(self.outside / "trip/photo.jpg", (9, 0, 90))
+        self.assertEqual(self.missing(), [two], "also before the next check")
+        away = self.outside.with_name("away")
+        self.outside.rename(away)
+        self.addCleanup(away.rename, self.outside)
+        self.assertEqual(self.missing(), [])
+
+    def test_an_empty_folder_is_a_drive_that_is_not_there(self):
+        _, folder = self.here("trip/photo.jpg", "lake/photo.jpg")
+        for rel in ("trip", "lake"):
+            shutil.move(self.outside / rel, self.app / f"unplugged-{rel}")
+        self.keys.unlink()
+        self.assertEqual(list(self.outside.iterdir()), [])
+        self.recheck()
+        self.assertEqual((self.missing(), self.folder()["reachable"], self.folder()["missing_count"]), ([], False, 0))
+
+    def test_removing_touches_no_file_and_no_other_photo(self):
+        (one, two), _ = self.here("trip/photo.jpg", "lake/photo.jpg")
+        (self.outside / "trip/photo.jpg").unlink()
+        self.recheck()
+        folder = self.app / "projects" / self.call("/api/projects/active")["id"]
+        files = lambda: sorted(p for f in (self.outside, folder / "images", folder / "documents") for p in f.rglob("*"))
+        ids = lambda: {i["id"] for i in self.call("/api/images?page_size=200")["items"]}
+        there, photos = files(), ids()
+        self.call("/api/images/bulk-delete", {"image_ids": self.missing()})
+        self.assertEqual((files(), ids()), (there, photos - {one}))
+        self.call("/api/images/bulk-delete", {"image_ids": [two]})
+        self.assertEqual((files(), ids()), (there, photos - {one, two}), "a file that is there stays too")
+
+    def test_locate_says_when_there_is_no_such_folder(self):
+        _, folder = self.here("trip/photo.jpg")
+        for path in (self.outside / "nowhere", self.outside / "trip/photo.jpg"):
+            answer = self.call(f"/api/library-roots/{folder}/locate", {"path": str(path)})
+            self.assertEqual((answer["ok"], answer["is_folder"]), (False, False))
+        empty = self.outside / "empty"
+        empty.mkdir()
+        answer = self.call(f"/api/library-roots/{folder}/locate", {"path": str(empty)})
+        self.assertEqual((answer["ok"], answer["is_folder"], answer["sampled"]), (False, True, 1))
+        self.assertEqual(self.folder()["location"], str(self.outside), "nothing was saved")
+
+    def test_locate_when_the_oldest_photos_are_gone(self):
+        """The folder is the right one, also when what was scanned first is no longer in it."""
+        rows = [(900 + n, f"{'old' if n < 30 else 'new'}/{n}.jpg") for n in range(60)]
+        for _, rel in rows[30:]:
+            self.picture(self.outside / rel, (1, 1, 1))
+        self.bring_in(self.crafted(
+            ("INSERT INTO library_roots (id, stable_id, name, kind, last_known_path) VALUES (?, ?, 'Trip', 'external', ?)",
+             (ROOT_ID, FOLDER_SID, str(self.outside))),
+            *(("INSERT INTO images (id, stable_id, path, mtime, scan_status, root_id, rel_path) VALUES (?, ?, ?, 1.0, 'no_face', ?, ?)",
+               (i, f"many-{i}", f"images/{i}_a.jpg", ROOT_ID, rel)) for i, rel in rows)))
+        self.assertTrue(self.call(f"/api/library-roots/{self.folder()['id']}/locate", {"path": str(self.outside)})["ok"])
+
+
+class Again(unittest.TestCase):
+    def test_a_check_asked_for_during_another_follows_it(self):
+        from backend import maintenance
+        began, go_on, checked = threading.Event(), threading.Event(), []
+
+        def check(factory):
+            checked.append(factory)
+            if len(checked) == 1:
+                began.set()
+                go_on.wait(10)
+        with mock.patch.object(maintenance, "_check", check):
+            self.assertTrue(maintenance.start("old"))
+            self.assertTrue(began.wait(10))
+            self.assertFalse(maintenance.start("ignored"))
+            self.assertTrue(maintenance.start("new", again=True))
+            go_on.set()
+            for _ in range(200):
+                if not maintenance.get_status()["running"]:
+                    break
+                time.sleep(0.05)
+        self.assertEqual((checked, maintenance.get_status()["running"]), (["old", "new"], False))
 
 
 class Endings(unittest.TestCase):

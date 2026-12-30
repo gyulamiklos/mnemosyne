@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import type { LibraryRoot } from '../types'
@@ -15,32 +15,9 @@ function useRoots() {
   return useQuery<LibraryRoot[]>({ queryKey: ['library-roots'], queryFn: api.libraryRoots.list })
 }
 
-/** After a successful locate the backend re-runs the missing check; refresh
- *  everything once it has finished, so missing marks and thumbnails update. */
-function useRefreshAfterCheck() {
-  const qc = useQueryClient()
-  const [watching, setWatching] = useState(false)
-  const { data: status } = useQuery({
-    queryKey: ['maintenance-status'],
-    queryFn: api.scan.maintenanceStatus,
-    enabled: watching,
-    refetchInterval: 800,
-  })
-  useEffect(() => {
-    if (watching && status && !status.running) {
-      setWatching(false)
-      qc.invalidateQueries()
-    }
-  }, [watching, status, qc])
-  return () => {
-    qc.invalidateQueries()
-    setWatching(true)
-  }
-}
-
 function LocateForm({ root, onDone }: { root: LibraryRoot; onDone: () => void }) {
   const t = useT()
-  const refresh = useRefreshAfterCheck()
+  const qc = useQueryClient()
   const [path, setPath] = useState(root.location ?? '')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
@@ -52,10 +29,12 @@ function LocateForm({ root, onDone }: { root: LibraryRoot; onDone: () => void })
     try {
       const res = await api.libraryRoots.locate(root.id, path.trim())
       if (res.ok) {
-        refresh()
+        // The missing check runs again after a locate, and this form is gone before it ends.
+        qc.invalidateQueries()
+        api.scan.maintenanceOver().finally(() => qc.invalidateQueries())
         onDone()
       } else {
-        setMessage({ ok: false, text: t('roots.noMatch', { sampled: res.sampled }) })
+        setMessage({ ok: false, text: res.is_folder ? t('roots.noMatch', { sampled: res.sampled }) : t('roots.noFolder', { path: path.trim() }) })
       }
     } catch (e) {
       setMessage({ ok: false, text: String(e instanceof Error ? e.message : e) })

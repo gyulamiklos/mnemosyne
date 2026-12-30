@@ -1394,9 +1394,10 @@ LOCATE_SAMPLE = 20
 @app.post("/api/library-roots/{root_id}/locate")
 def locate_library_root(root_id: int, body: dict, db: Session = Depends(get_db)):
     """Tell the app where a root's folder is on this machine. Checked first: of
-    up to LOCATE_SAMPLE of the root's photos, at least one must exist under the
-    given folder, so a wrong pick is refused instead of saved; of a folder that
-    came with an archive only pictures inside it count. On success the
+    up to LOCATE_SAMPLE of the root's photos, taken evenly from the oldest to the
+    newest, at least one must exist under the given folder, so a wrong pick is
+    refused instead of saved; of a folder that came with an archive only pictures
+    inside it count. On success the
     location goes to config.json, cached paths are refreshed and the missing
     check re-runs."""
     root = db.get(DBLibraryRoot, root_id)
@@ -1406,28 +1407,40 @@ def locate_library_root(root_id: int, body: dict, db: Session = Depends(get_db))
         raise HTTPException(400, "The project folder is always the project's own folder")
     folder = str(body.get("path") or "").strip()
     if not folder or not Path(folder).is_dir():
-        raise HTTPException(400, f"Directory not found: {folder}")
+        return {"ok": False, "is_folder": False, "matched": 0, "sampled": 0}
     rels = [r[0] for r in db.query(DBImage.rel_path)
             .filter(DBImage.root_id == root_id, DBImage.rel_path.isnot(None))
-            .order_by(DBImage.id).limit(LOCATE_SAMPLE).all()]
+            .order_by(DBImage.id).all()]
+    if len(rels) > LOCATE_SAMPLE:
+        rels = [rels[i * len(rels) // LOCATE_SAMPLE] for i in range(LOCATE_SAMPLE)]
     found = library_roots.file_of_archive if root.from_archive else library_roots.resolve
     matched = sum(1 for rel in rels if (path := found(folder, rel)) and Path(path).exists())
     if rels and matched == 0:
-        return {"ok": False, "matched": 0, "sampled": len(rels)}
+        return {"ok": False, "is_folder": True, "matched": 0, "sampled": len(rels)}
     pid, pdir, _ = library_roots.active_context()
     project_manager.set_root_location(pid, root.stable_id, folder)
     library_roots.refresh_paths(db, pdir, library_roots.active_context()[2])
     db.commit()
-    maintenance.start(project_manager.session_factory)
-    return {"ok": True, "matched": matched, "sampled": len(rels)}
+    maintenance.start(project_manager.session_factory, again=True)
+    return {"ok": True, "is_folder": True, "matched": matched, "sampled": len(rels)}
 
 
 @app.get("/api/images/missing")
-def list_missing_images(db: Session = Depends(get_db)):
-    """Every image currently marked missing — ids for "Remove all missing"."""
-    rows = db.query(DBImage).filter(DBImage.missing_since.isnot(None)).order_by(DBImage.id).all()
-    return [{"id": r.id, "path": r.path,
-             "missing_since": r.missing_since.isoformat()} for r in rows]
+def list_missing_images(
+    search: str = Query(default=""),
+    include_person_ids: str = Query(default=""),
+    include_mode: str = Query(default="or"),
+    exclude_person_ids: str = Query(default=""),
+    db: Session = Depends(get_db),
+):
+    """The missing images the gallery shows with these filters: ids for "Remove all
+    missing". A mark is as old as the last check, and removing takes the faces along,
+    so a file that is back and a folder that is away now are left out."""
+    away = _unavailable_root_ids(db)
+    rows = _images_query(db, search, include_person_ids, include_mode, exclude_person_ids).filter(
+        DBImage.missing_since.isnot(None)).order_by(DBImage.id).all()
+    return [{"id": r.id, "path": r.path, "missing_since": r.missing_since.isoformat()}
+            for r in rows if r.root_id not in away and not Path(r.path).exists()]
 
 
 @app.get("/api/scan/pending")
@@ -1563,20 +1576,8 @@ def _persons_on_images(db: Session, image_ids: list[int]) -> dict[int, list[int]
     return found
 
 
-@app.get("/api/images")
-def list_images(
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=50, ge=1, le=200),
-    filter: str = Query(default="all"),  # all / done / no_face / error / pending / private / missing
-    search: str = Query(default=""),
-    sort: str = Query(default="id_desc"),  # id_desc / exif_date_desc / exif_date_asc (by the date that counts, photo_date.py) / filename_asc
-    include_person_ids: str = Query(default=""),  # comma-separated — show only images with these persons
-    include_mode: str = Query(default="or"),  # or = any person present, and = all persons must be present
-    exclude_person_ids: str = Query(default=""),  # comma-separated — hide images with these persons
-    db: Session = Depends(get_db),
-):
-    # Base query: search + person filters only (no status filter).
-    # Used for status_counts so each tab shows how many results it would return.
+def _images_query(db: Session, search: str, include_person_ids: str, include_mode: str, exclude_person_ids: str):
+    """The photos a search and the person filters of the gallery leave."""
     q_base = db.query(DBImage)
     if search.strip():
         q_base = q_base.filter(DBImage.path.ilike(f"%{search.strip()}%"))
@@ -1617,6 +1618,24 @@ def list_images(
                 .scalar_subquery()
             )
             q_base = q_base.filter(DBImage.id.notin_(excl_subq))
+    return q_base
+
+
+@app.get("/api/images")
+def list_images(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    filter: str = Query(default="all"),  # all / done / no_face / error / pending / private / missing
+    search: str = Query(default=""),
+    sort: str = Query(default="id_desc"),  # id_desc / exif_date_desc / exif_date_asc (by the date that counts, photo_date.py) / filename_asc
+    include_person_ids: str = Query(default=""),  # comma-separated — show only images with these persons
+    include_mode: str = Query(default="or"),  # or = any person present, and = all persons must be present
+    exclude_person_ids: str = Query(default=""),  # comma-separated — hide images with these persons
+    db: Session = Depends(get_db),
+):
+    # Base query: search + person filters only (no status filter).
+    # Used for status_counts so each tab shows how many results it would return.
+    q_base = _images_query(db, search, include_person_ids, include_mode, exclude_person_ids)
 
     # Status counts reflect search + person filters so tab badges stay accurate.
     status_counts = dict(

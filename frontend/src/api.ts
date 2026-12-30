@@ -69,7 +69,7 @@ export const api = {
     list: () => fetchJson<LibraryRoot[]>(`${BASE}/library-roots`),
     rename: (id: number, name: string) => patch<{ ok: boolean }>(`${BASE}/library-roots/${id}`, { name }),
     locate: (id: number, path: string) =>
-      post<{ ok: boolean; matched: number; sampled: number }>(`${BASE}/library-roots/${id}/locate`, { path }),
+      post<{ ok: boolean; is_folder: boolean; matched: number; sampled: number }>(`${BASE}/library-roots/${id}/locate`, { path }),
   },
   scan: {
     start: (path: string, skipDuplicates = false) =>
@@ -81,7 +81,17 @@ export const api = {
     startPending: () => post(`${BASE}/scan/pending`),
     maintenanceStatus: () => fetchJson<MaintenanceStatus>(`${BASE}/maintenance/status`),
     runMaintenance: () => post<{ started: boolean }>(`${BASE}/maintenance/run`),
-    missingImages: () => fetchJson<{ id: number; path: string; missing_since: string }[]>(`${BASE}/images/missing`),
+    /** Resolves when no check of the files is running any more. */
+    maintenanceOver: async () => {
+      while ((await api.scan.maintenanceStatus()).running) await new Promise(done => setTimeout(done, 800))
+    },
+    /** Those the gallery shows with these filters, whose files are still gone. */
+    missingImages: (search: string, includePersonIds: number[], excludePersonIds: number[], includeMode: 'or' | 'and') => {
+      const p = new URLSearchParams({ search, include_mode: includeMode })
+      if (includePersonIds.length) p.set('include_person_ids', includePersonIds.join(','))
+      if (excludePersonIds.length) p.set('exclude_person_ids', excludePersonIds.join(','))
+      return fetchJson<{ id: number; path: string; missing_since: string }[]>(`${BASE}/images/missing?${p}`)
+    },
     duplicateGroups: () => fetchJson<DuplicateGroup[]>(`${BASE}/images/duplicate-groups`),
     resolveDuplicate: (imageId: number, action: 'keep' | 'dismiss' | 'delete') =>
       post<{ ok: boolean; action: string }>(`${BASE}/images/${imageId}/resolve-duplicate?action=${action}`),

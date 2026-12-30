@@ -83,7 +83,7 @@ Vite proxies `/api` to `:8000`, so the frontend is always talked to on 5173 in d
 
 A change is verified when its tests pass and you have run it, not when it compiles. A mended bug or new behaviour of the backend or the hub gets a test.
 
-- **Floor:** `scripts/check.sh` — frontend type check + build, a byte-compile of the Python code, and all tests on a scratch app dir. The pre-commit hook runs it, which takes over ten minutes. `OK` says nothing about how a screen looks or behaves.
+- **Floor:** `scripts/check.sh` — frontend type check + build, a byte-compile of the Python code, and all tests on a scratch app dir, over ten minutes. The pre-commit hook runs it with only the tests that belong to the changed files; every PR runs all of them on GitHub. `OK` says nothing about how a screen looks or behaves.
 - **Frontend:** `cd frontend && npm run build`. This is `tsc && vite build`, so it is also the type check. It must pass before you claim anything.
 - **One test module:** `MNEMOSYNE_APP_DIR=$(mktemp -d) python -m unittest tests.<module>` from the repo root.
 - **Screens:** the scripts in `scripts/browser/` click through the app and the hub in headless Chrome, with the invented family of `scripts/try-looks.sh`.

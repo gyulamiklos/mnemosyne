@@ -41,6 +41,7 @@ desktop.ini
 *.sln
 *.sw?
 *.zip
+!tests/archives/*.zip
 *.tar.gz
 
 # ── Claude Code (personal / per machine) ─────────────────────────────────────

@@ -665,6 +665,159 @@ class HandedOut(FamilyCase):
         self.assertEqual(self.listed()["links_without_maker"], before + 1)
 
 
+class WhoAnAccountIs(FamilyCase):
+    """What an editor or an administrator says about themselves counts at once, but only once."""
+    TAKEN, SET = "This person belongs to another member. Ask an administrator", "You are somebody in the tree already. Only an administrator can change it"
+
+    def setUp(self):
+        self.addCleanup(self.nobody_is_anybody)
+
+    def nobody_is_anybody(self):
+        self.db("UPDATE accounts SET person = NULL")
+        self.db("UPDATE members SET person = NULL, claims = NULL")
+
+    def say(self, cookie, number, project=None):
+        path = "/api/session/person" + (f"?project={project}" if project else "")
+        return self.hub(path, {"person_id": number}, "PUT", cookie=cookie)
+
+    def refused(self, cookie, number, why, project=None):
+        answer = self.say(cookie, number, project)
+        self.assertEqual((answer.status, answer.json()["detail"]), (409, why))
+
+    def set_by_ada(self, member_id, number):
+        self.assertEqual(self.as_ada(f"/api/admin/members/{member_id}/person", {"person_id": number}, "PUT").status, 204)
+
+    def of(self, account_id) -> int | None:
+        return next(a for a in self.listed()["accounts"] if a["id"] == account_id)["person_id"]
+
+    def edit(self, cookie, path, body, method="POST", project=None):
+        project = project or self.hub("/api/member/tree", cookie=cookie).json()["id"]
+        answer = self.hub(f"{path}?project={project}", body, method, cookie=cookie)
+        self.assertIn(answer.status, (200, 201), answer.text)
+        return answer.json()
+
+    def test_it_counts_at_once_and_the_administrators_see_it(self):
+        account_id, editor = self.editor("Ines Here")
+        for cookie, whose, number in ((editor, account_id, CLARA), (self.ada, self.id_of(ADA[0]), OTTO)):
+            self.assertIsNone(self.session(cookie)["person_id"])
+            self.assertEqual(self.say(cookie, number).status, 204)
+            self.assertEqual(self.session(cookie)["person_id"], number)
+            self.assertEqual(self.hub("/api/home", cookie=cookie).json()["me"]["id"], number)
+            self.assertEqual(self.hub("/api/tree", cookie=cookie).json()["me"], number)
+            self.assertEqual(self.of(whose), number)
+            self.assertIn(number, [p["id"] for p in self.listed()["people"]], "with a face and relatives")
+
+    def test_an_open_invitation_does_not_make_two_of_one_person(self):
+        invitation = self.invite("Ida Invited", person_id=CLARA)
+        _, editor = self.editor("Ivan First")
+        self.assertEqual(self.say(editor, CLARA).status, 204)
+        late = cookies(self.accept(invitation, "Ida Invited", "thirteen red apples"))["account"]
+        self.assertIsNone(self.session(late)["person_id"], "the page asks them who they are")
+        self.assertEqual(self.say(late, OTTO).status, 204)
+
+    def test_once_chosen_only_an_administrator_changes_it(self):
+        account_id, editor = self.editor("Ivo Once")
+        self.assertEqual(self.say(editor, None).status, 204, "nobody yet, and nobody still")
+        self.assertEqual((self.say(editor, CLARA).status, self.say(editor, CLARA).status), (204, 204), "twice the same is no change")
+        for number in (OTTO, None):
+            self.refused(editor, number, self.SET)
+        self.assertEqual(self.of(account_id), CLARA)
+        self.set_by_ada(account_id, OTTO)
+        self.refused(editor, CLARA, self.SET)
+        self.assertEqual(self.say(self.ada, CLARA).status, 204)
+        self.refused(self.ada, 5, self.SET)
+        self.set_by_ada(account_id, None)
+        self.assertEqual(self.say(editor, 5).status, 204, "an administrator has set them free")
+
+    def test_somebody_elses_person(self):
+        (first_id, first), (_, second) = self.editor("Jana First"), self.editor("Jory Second")
+        self.assertEqual(self.say(first, CLARA).status, 204)
+        for cookie in (second, self.ada):
+            self.refused(cookie, CLARA, self.TAKEN)
+            self.assertIsNone(self.session(cookie)["person_id"], "nothing has changed")
+        self.assertEqual(self.as_ada(f"/api/admin/members/{first_id}", method="DELETE").status, 204)
+        self.assertEqual(self.say(second, CLARA).status, 204, "the other one is not in any more")
+
+    def test_a_members_person(self):
+        """An approved one's is taken. What is only said takes nothing, or a newcomer could keep somebody out."""
+        member_id, _, _ = self.join(self.code(entry="after approval"))
+        _, viewer, _ = self.join(self.code())
+        self.assertEqual(self.say(viewer, CLARA).status, 204)
+        self.assertEqual((self.session(viewer)["person_id"], self.session(viewer)["claims_id"]), (None, CLARA))
+        account_id, editor = self.editor("Kira Claimed")
+        self.assertEqual(self.say(editor, CLARA).status, 204)
+        self.set_by_ada(account_id, None)
+        self.assertEqual(self.approve(member_id, CLARA), 204)
+        self.refused(editor, CLARA, self.TAKEN)
+        self.assertEqual(self.as_ada(f"/api/admin/members/{member_id}", method="DELETE").status, 204)
+        self.assertEqual(self.say(editor, CLARA).status, 204, "sent away, so not in any more")
+
+    def test_two_at_the_same_moment(self):
+        cookies_ = [self.editor(f"Lia Race {n}")[1] for n in range(4)]
+        with ThreadPoolExecutor(4) as pool:
+            answers = list(pool.map(lambda c: self.say(c, OTTO).status, cookies_))
+        self.assertEqual(sorted(answers), [204, 409, 409, 409])
+        self.assertEqual(self.db("SELECT COUNT(*) FROM accounts WHERE person IS NOT NULL")[0][0], 1)
+
+    def test_who_is_not_in_the_tree(self):
+        _, editor = self.editor("Mona Nobody")
+        for cookie in (editor, self.ada):
+            for number in (3, 9999, -1, 10**30):        # 3 is a "?"
+                self.assertEqual(self.say(cookie, number).status, 422, number)
+            self.assertIsNone(self.session(cookie)["person_id"])
+
+    def test_somebody_who_is_only_in_a_draft(self):
+        """The next free number is given in the draft and in live, to two different people."""
+        account_id, editor = self.editor("Nils Draft")
+        mine = self.edit(editor, "/api/persons", {"first_name": "Only", "last_name": "Drafted"})["id"]
+        self.assertEqual(self.say(editor, mine).status, 422)
+        theirs = self.edit(self.ada, "/api/persons", {"first_name": "Truly", "last_name": "Living"})["id"]
+        self.assertEqual(theirs, mine)
+        shown = self.hub("/api/member/tree", cookie=editor).json()
+        for project in (None, shown["draft"]):
+            self.assertEqual(self.say(editor, mine, project).status, 422, "not the one who has this number in live")
+        self.assertIsNone(self.of(account_id))
+        self.assertEqual(self.say(self.ada, mine, shown["draft"]).status, 404, "the draft of somebody else")
+        self.assertEqual(self.say(editor, theirs, shown["live"]).status, 204, "looking at live")
+        self.assertEqual(self.of(account_id), theirs)
+
+    def test_in_a_draft_one_can_still_be_chosen_who_is_in_live(self):
+        account_id, editor = self.editor("Olga Draft")
+        self.edit(editor, f"/api/persons/{CLARA}", {"occupation": "beekeeper"}, "PATCH")
+        self.assertEqual(self.say(editor, CLARA).status, 204)
+        self.assertEqual((self.of(account_id), self.session(editor)["person_id"]), (CLARA, CLARA))
+        self.assertEqual(self.hub("/api/home", cookie=editor).json()["me"]["id"], CLARA)
+
+    def test_nobody_gains_a_right(self):
+        """Every address without a number answers an editor as before, and so does the row of the account."""
+        account_id, editor = self.editor("Pia Rights")
+        paths = sorted(p for (method, p) in roles.TABLE if method == "GET" and p.startswith("/api/") and "{" not in p)
+
+        def state():
+            row = self.db("SELECT role, publishes, code_id, removed_at FROM accounts WHERE id = ?", account_id)
+            return row, {p: self.hub(p, cookie=editor).status for p in paths}
+        before = state()
+        self.set_by_ada(self.id_of(ADA[0]), OTTO)
+        self.assertEqual(self.say(editor, CLARA).status, 204)
+        self.assertEqual(state(), before)
+        self.assertEqual(before[1]["/api/admin/members"], 403)
+
+    def test_an_account_before_the_link_in_the_same_browser(self):
+        """The account says it, and the viewer whose link was opened there stays as they are."""
+        member_id, link, _ = self.join(self.code())
+        account_id, editor = self.editor("Rita Both")
+        self.assertEqual(self.say(f"{editor}; {link}", CLARA).status, 204)
+        self.assertEqual(self.of(account_id), CLARA)
+        self.assertEqual(self.db("SELECT person, claims FROM members WHERE id = ?", member_id), [(None, None)])
+
+    def test_without_a_session_or_from_another_site(self):
+        _, editor = self.editor("Sara Site")
+        self.assertEqual(self.say(None, CLARA).status, 401)
+        self.assertEqual(self.hub("/api/session/person", {"person_id": CLARA}, "PUT", cookie=editor, origin="https://elsewhere.example").status, 403)
+        self.assertEqual(self.hub("/api/session/person", {"person_id": CLARA, "id": "x"}, "PUT", cookie=editor).status, 422)
+        self.assertIsNone(self.session(editor)["person_id"])
+
+
 class Limits(FamilyCase):
     def test_too_many_from_one_address(self):
         code, address = self.code(), self.elsewhere()

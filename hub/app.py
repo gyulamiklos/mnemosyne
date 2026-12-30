@@ -210,6 +210,8 @@ def authorize(request: Request, conn: Db) -> Caller | None:
     """Runs before every endpoint. 401 is for the wrong credential or none, 403 for somebody who
     is signed in and may not do this, or sees too little of the tree for it. What the table does
     not say is refused."""
+    if request.method == "HEAD":        # a newer FastAPI adds it to every GET; 403 would tell which paths there are
+        raise HTTPException(404, "Not Found")
     route = request.method, request.scope["route"].path
     may = roles.TABLE.get(route, frozenset())
     if roles.ANYBODY in may:
@@ -1492,8 +1494,30 @@ class Myself(Strict):
 
 @root.put("/api/session/person", status_code=204)
 def say_who_i_am(body: Myself, caller: Reader, request: Request, conn: Db):
-    """Only said. `person_id` of the session changes when an administrator agrees."""
-    family.claim(conn, own_grant(caller, conn).member_id, person_chosen(request, conn, body.person_id))
+    """Of a viewer or a newcomer it is only said: `person_id` of the session changes when an administrator
+    agrees. The choice of an account counts at once. An editor picks from their draft, so the number is
+    looked up in the tree they see, or in the one named with `project`."""
+    if caller.account is None:
+        family.claim(conn, own_grant(caller, conn).member_id, person_chosen(request, conn, body.person_id))
+        return
+    try:
+        if not accounts.choose_person(conn, caller.account.id, own_person_chosen(caller, request, conn, body.person_id)):
+            raise HTTPException(401, "Session required")
+    except accounts.PersonTaken:
+        raise HTTPException(409, "This person belongs to another member. Ask an administrator")
+    except accounts.PersonSet:
+        raise HTTPException(409, "You are somebody in the tree already. Only an administrator can change it")
+
+
+def own_person_chosen(caller: Caller, request: Request, conn: sqlite3.Connection, number: int | None) -> str | None:
+    """The same number can be somebody else in live, and whoever is only in a draft cannot be chosen."""
+    if number is None:
+        return None
+    with tree_access(request, caller, conn).reading() as db:
+        stable_id = live.person_stable_id(db, number)
+    if person_number(request, conn, stable_id) is None:
+        raise HTTPException(422, "There is no such person in the tree")
+    return stable_id
 
 
 # --- the administrator -----------------------------------------------------------------
@@ -2180,7 +2204,7 @@ async def receive_package(request: Request, current: Publisher, conn: Db, first:
     anything more for the branch of that tree: changes go there as an upload."""
     settings: Settings = request.app.state.settings
     if is_live_branch(conn, current.branch_id):
-        raise HTTPException(409, "The hub keeps this tree itself now. Changes go up with a connection code of your own, from the hub's Sync page")
+        raise HTTPException(409, "The hub keeps this tree itself now. Changes go up with a connection code of your own, from the hub's page: Settings, Connect the desktop app")
     if first and live.current(conn):
         raise live.NotEmpty
 

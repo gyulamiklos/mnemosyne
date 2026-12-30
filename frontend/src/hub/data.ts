@@ -4,7 +4,7 @@ import { QueryCache, QueryClient, useInfiniteQuery, useQuery, useQueryClient } f
 import { api, ApiError } from './api'
 import { useT } from '../SettingsContext'
 import { group, kinship, type TreePeople } from './tree/kin'
-import { SIGHTS, type Choice, type Contribution, type DatedPhoto, type Me, type PersonField, type Role, type SentVerdict, type Sight, type TreeMember, type Upload, type Waiting, type WholeTree, type HidingPage } from './types'
+import { SIGHTS, type Choice, type Contribution, type DatedPhoto, type Me, type PersonFields, type Role, type SentVerdict, type Sight, type TreeMember, type Upload, type Waiting, type WholeTree, type HidingPage } from './types'
 
 export const SESSION = ['session']
 const KEPT = ['kept'], MINUTE = 60_000
@@ -88,6 +88,14 @@ export function useRename() {
     await newAnswers(client)
   }
 }
+/** Another password. It ends the sessions elsewhere and the key of the own desktop app. */
+export function useNewOwnPassword() {
+  const client = useQueryClient()
+  return async (password: string, current: string) => {
+    try { await api.choosePassword(password, current) } catch (error) { refused(client, error); throw error }
+    void client.invalidateQueries({ queryKey: ['app-key'] })
+  }
+}
 /** What is said another way to an editor whose work goes live without a review: `key.own` instead of `key`. */
 const SAID_TO_PUBLISHERS = new Set([
   'hub.draft.submit', 'hub.draft.again', 'hub.draft.submitHint', 'hub.draft.noneHint',
@@ -110,7 +118,12 @@ export function useHidePages() {
 }
 export function useSayWho() {
   const client = useQueryClient()
-  return async (person: number) => { await api.sayWhoIAm(person); await client.invalidateQueries({ queryKey: SESSION }) }
+  return async (tree: string, person: number) => {
+    await api.sayWhoIAm(tree, person)
+    // It says with whom it begins. `startOf` would take the one of before.
+    client.removeQueries({ queryKey: TREE, type: 'inactive' })
+    await client.invalidateQueries({ queryKey: SESSION })
+  }
 }
 
 export function useSignIn() {
@@ -148,7 +161,7 @@ export function useUpload(soon = false) {
 /** The answer of the hub is the whole list anew: one answer can open or close another question. */
 export const useNewUpload = () => { const client = useQueryClient(); return (upload: Upload) => client.setQueryData(UPLOAD, upload) }
 /** A code that is there and was never used waits for the app: the page notices when it connects. */
-export const useAppKey = () => useQuery({ queryKey: ['app-key'], queryFn: api.appKey, refetchOnMount: 'always', refetchInterval: q => q.state.data?.created_at && !q.state.data.used_at ? 5_000 : false })
+export const useAppKey = (enabled = true) => useQuery({ queryKey: ['app-key'], queryFn: api.appKey, enabled, refetchOnMount: 'always', refetchInterval: q => q.state.data?.created_at && !q.state.data.used_at ? 5_000 : false })
 /** What waits: an upload to settle, the own draft, the proposals and the people for an administrator. `draft` is what an
  *  editor works in; `own` is there too for an administrator who still has one from when they were an editor. */
 export function useWork() {
@@ -193,7 +206,7 @@ export function useChangePerson() {
   const again = () => newAnswers(client)
   return {
     again,
-    change: async (tree: string, id: number, fields: Partial<Record<PersonField, string | null>>) => {
+    change: async (tree: string, id: number, fields: PersonFields) => {
       try { await api.changePerson(tree, id, fields) } catch (error) { refused(client, error); throw error }
       await again()
     },

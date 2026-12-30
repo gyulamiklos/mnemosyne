@@ -27,12 +27,12 @@ export function useNewPassword() {
       <Checkbox label={t('hub.signin.show')} checked={show} onChange={e => setShow(e.target.checked)} className="min-h-control" />
     </>
   )
-  return { password, wrong, fields }
+  return { password, type, wrong, fields }
 }
 
 /** To the first field with something wrong in it. */
-export function goToWrong(error: PasswordError & { name?: string }): boolean {
-  const first = error.name ? 'username' : error.password ? 'new-password' : error.again ? 'again' : null
+export function goToWrong(error: PasswordError & { name?: string; current?: string }): boolean {
+  const first = error.name ? 'username' : error.current ? 'password' : error.password ? 'new-password' : error.again ? 'again' : null
   if (first) document.querySelector<HTMLElement>(`[name="${first}"]`)?.focus()
   return !!first
 }

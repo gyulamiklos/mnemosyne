@@ -7,6 +7,10 @@
  * is closer than the gap of that row allows. So a couple stands over its child, the parents of two
  * different people never stand as close as the two of one couple, and the father's side is left of
  * the mother's side in every row.
+ *
+ * Aunts, uncles and cousins come last. Each brother or sister of an ancestor is a family of their
+ * own and goes outwards, the father's to the left and the mother's to the right, the nearest first,
+ * until there is room in every row. So they never move whoever stands already.
  */
 import type { TreeGeometry } from './treeGeometry'
 
@@ -35,7 +39,12 @@ export function layoutBranches({ probandId, visibleIds, maps, genMap, sexOf, geo
   const row = (id: number) => genMap.get(id) ?? 0
   const placed = new Set<number>()
   const free = (ids: number[] | undefined) => [...new Set(ids)].filter(id => visibleIds.has(id) && !placed.has(id))
-  const matesOf = (id: number) => free(maps.spousesOf.get(id)).filter(s => row(s) === row(id))
+  /** The person in the middle and the ancestors. They have places of their own, also when relatives married each other. */
+  const line = new Set([probandId])
+  for (const id of line) for (const p of maps.parentsOf.get(id) ?? []) if (visibleIds.has(p) && row(p) < row(id)) line.add(p)
+  const aside = (ids: number[] | undefined) => free(ids).filter(id => !line.has(id))
+  const matesOf = (id: number) => aside(maps.spousesOf.get(id)).filter(s => row(s) === row(id))
+  const childrenOf = (ids: number[]) => aside(ids.flatMap(p => (maps.childrenOf.get(p) ?? []).filter(c => row(c) > row(p))))
   /** Father first, so that his side is on the left. */
   const inOrder = (parents: number[]) => [...parents].sort((a, b) =>
     (Number(sexOf(b) === 'M') - Number(sexOf(a) === 'M')) || (Number(sexOf(a) === 'F') - Number(sexOf(b) === 'F')) || a - b)
@@ -47,13 +56,14 @@ export function layoutBranches({ probandId, visibleIds, maps, genMap, sexOf, geo
     for (const [r, [left, right]] of b.rows) b.rows.set(r, [left + by, right + by])
     return b
   }
+  /** Takes `b` into `a`. */
   const unite = (a: Block, b: Block): Block => {
-    const rows = new Map(a.rows)
     for (const [r, [left, right]] of b.rows) {
-      const has = rows.get(r)
-      rows.set(r, has ? [Math.min(has[0], left), Math.max(has[1], right)] : [left, right])
+      const has = a.rows.get(r)
+      a.rows.set(r, has ? [Math.min(has[0], left), Math.max(has[1], right)] : [left, right])
     }
-    return { x: new Map([...a.x, ...b.x]), rows }
+    for (const [id, x] of b.x) a.x.set(id, x)
+    return a
   }
   /** Moves `b` beside `a`: `side` 1 to its right, -1 to its left. `a` stays where it is. */
   const beside = (a: Block, b: Block, side: 1 | -1, gap: (row: number) => number): Block => {
@@ -80,7 +90,7 @@ export function layoutBranches({ probandId, visibleIds, maps, genMap, sexOf, geo
       const at = (maps.parentsOf.get(child) ?? []).filter(p => block.x.has(p)).map(p => block.x.get(p)!)
       return at.reduce((s, x) => s + x, 0) / Math.max(1, at.length)
     }
-    const children = free(members.flatMap(m => maps.childrenOf.get(m) ?? [])).filter(c => row(c) > row(id)).sort((a, b) => above(a) - above(b))
+    const children = childrenOf(members).sort((a, b) => above(a) - above(b))
     if (!children.length) return block
     const middle = (Math.min(...children.map(above)) + Math.max(...children.map(above))) / 2
     let below: Block | null = null
@@ -96,13 +106,15 @@ export function layoutBranches({ probandId, visibleIds, maps, genMap, sexOf, geo
     return unite(block, move(below, middle - centre))
   }
   /** Brothers and sisters stand close, unless one of them brings a family. */
-  const between = (a: Block, b: Block, r: number) => [a, b].every(x => x.rows.size === 1 && x.rows.get(r)![1] - x.rows.get(r)![0] <= NW + 1) ? HG : families
+  const alone = (b: Block) => b.rows.size === 1 && [...b.rows.values()].every(([left, right]) => right - left <= NW + 1)
+  const between = (a: Block, b: Block, r: number) => a.rows.has(r) && alone(a) && alone(b) ? HG : families
 
   /** An ancestor with everybody above. Who else belongs to them stands on the outer side. The ancestor is at 0. */
   function ancestor(id: number, outer: 1 | -1): Block {
     let block = one(id)
     for (const m of matesOf(id)) block = beside(block, one(m), outer, () => couple)
-    for (const s of free(maps.siblingOf.get(id)).filter(s => row(s) === row(id)))
+    // Who is only linked as a brother or sister and has nobody below stays beside them; the others are side branches.
+    for (const s of aside(maps.siblingOf.get(id)).filter(s => row(s) === row(id) && !childrenOf([s, ...matesOf(s)]).length && !(maps.parentsOf.get(s) ?? []).some(p => line.has(p))))
       if (!placed.has(s)) block = beside(block, family(s), outer, () => families)
     const above = parents(id, families)
     return above ? unite(block, above) : block
@@ -119,8 +131,8 @@ export function layoutBranches({ probandId, visibleIds, maps, genMap, sexOf, geo
 
   // ── The person in the middle, brothers and sisters, and both directions ──
   const ownParents = inOrder((maps.parentsOf.get(probandId) ?? []).filter(p => visibleIds.has(p)))
-  const siblings = free([...ownParents.flatMap(p => maps.childrenOf.get(p) ?? []), ...(maps.siblingOf.get(probandId) ?? [])])
-    .filter(s => s !== probandId && row(s) === row(probandId))
+  const siblings = aside([...ownParents.flatMap(p => maps.childrenOf.get(p) ?? []), ...(maps.siblingOf.get(probandId) ?? [])])
+    .filter(s => row(s) === row(probandId))
   const married = matesOf(probandId).length > 0
   siblings.forEach(s => placed.add(s))
   let tree = family(probandId)
@@ -149,6 +161,29 @@ export function layoutBranches({ probandId, visibleIds, maps, genMap, sexOf, geo
     tree = unite(tree, move(above, (Math.min(...own) + Math.max(...own)) / 2))
   }
 
+  // ── Side branches, the nearest generation first ──
+  const outwards = (ids: number[], to: 1 | -1) => {
+    let last: { row: number; alone: boolean } | undefined
+    for (const id of ids) {
+      if (placed.has(id)) continue
+      const next = family(id), mine = { row: row(id), alone: alone(next) }
+      const close = last?.alone && mine.alone && last.row === mine.row
+      tree = beside(tree, next, to, r => close && r === mine.row ? HG : families)
+      last = mine
+    }
+  }
+  const sideOf = new Map<number, 1 | -1>()
+  ownParents.slice(0, 2).forEach((p, i) => sideOf.set(p, i ? 1 : -1))
+  for (const [id, to] of sideOf) {      // a Map also gives what is added on the way
+    const ofBoth = (c: number) => (maps.parentsOf.get(c) ?? []).filter(p => line.has(p)).length
+    const theirs = childrenOf([id])
+    outwards((to < 0 ? theirs.reverse() : theirs).sort((a, b) => ofBoth(b) - ofBoth(a)), to)
+    outwards(aside(maps.siblingOf.get(id)), to)
+    // The outer one of two grandparents has the shorter way to brothers and sisters.
+    const next = inOrder((maps.parentsOf.get(id) ?? []).filter(p => line.has(p)))
+    for (const p of to < 0 ? next : next.reverse()) if (!sideOf.has(p)) sideOf.set(p, to)
+  }
+
   // ── Whoever is reached in no other way: beside the nearest relative, where there is room ──
   const x = tree.x
   const nearest = (id: number, wanted: number, gap: number) => {
@@ -167,7 +202,10 @@ export function layoutBranches({ probandId, visibleIds, maps, genMap, sexOf, geo
       const mate = known(maps.spousesOf.get(id), true)
       const anchor = mate ?? known(maps.siblingOf.get(id), true) ?? known(maps.parentsOf.get(id), false) ?? known(maps.childrenOf.get(id), false)
       if (anchor === undefined) continue
-      x.set(id, nearest(id, x.get(anchor)!, mate === undefined ? families : couple)); found = true
+      found = true
+      // With somebody below them they are a family like the others.
+      if (childrenOf([id, ...matesOf(id)]).length) { tree = beside(tree, family(id), x.get(anchor)! < x.get(probandId)! ? -1 : 1, () => families); continue }
+      unite(tree, move(one(id), nearest(id, x.get(anchor)!, mate === undefined ? families : couple)))
     }
   }
   for (const id of visibleIds) if (!x.has(id)) x.set(id, nearest(id, Math.max(...x.values()) + NW + families, families))

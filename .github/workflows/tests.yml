@@ -1,0 +1,47 @@
+name: Tests
+
+# Every test, on four machines side by side. A commit runs only those of the changed files (scripts/check.sh).
+# On its own, so that neither the bundles nor the release of build.yml wait for it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: part ${{ matrix.part }} of 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The layout tests read the TypeScript files themselves, which needs 22.18 or newer. No npm ci: they use no package.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # The version of bundle.yml.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      # For the tests of deploy/: the copies are sealed with gpg and sent with rsync.
+      - name: Install the programs of the server
+        run: sudo apt-get update -q && sudo apt-get install -y -q cryptsetup-bin gnupg rsync
+
+      - name: Run the tests
+        run: python scripts/run_tests.py --all --part ${{ matrix.part }}/4

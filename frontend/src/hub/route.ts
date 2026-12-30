@@ -11,7 +11,7 @@ export type Screen = 'home' | 'signin' | 'invite' | 'tree' | 'people' | 'person'
 const SCREENS: Screen[] = ['home', 'signin', 'invite', 'tree', 'people', 'person', 'photos', 'events', 'event', 'draft', 'review', 'settle', 'send', 'members', 'documents', 'connections', 'history']
 
 /** `list` says which photos the viewer turns through: `all`, `person:40` or `event:6`. */
-export type Overlay = 'sheet' | 'photo' | 'edit' | 'search' | 'message' | 'who' | 'menu' | 'settings' | 'leave' | 'invite' | 'member' | 'text' | 'give' | 'look' | 'undo' | 'restore' | 'gathering' | 'settling' | 'code' | 'name' | 'myself'
+export type Overlay = 'sheet' | 'photo' | 'edit' | 'search' | 'message' | 'who' | 'menu' | 'settings' | 'leave' | 'invite' | 'member' | 'text' | 'give' | 'look' | 'undo' | 'restore' | 'gathering' | 'settling' | 'code' | 'name' | 'password' | 'myself'
 export interface Route { screen: Screen; id: string | null; list: string; over: Map<Overlay, string> }
 
 function parse(hash: string): Route {

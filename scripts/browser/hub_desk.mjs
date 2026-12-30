@@ -21,6 +21,8 @@ const PANEL = '.person-panel'
 /** The parts of the panel have no names of their own: each is found by its heading. */
 const part = async (h, heading) => { const at = `[data-part="${heading}"]`; await h.until(`no part “${heading}”`, `(() => { for (const s of document.querySelectorAll('.person-panel section')) s.dataset.part = s.querySelector('h3')?.textContent.replace(/ \\(.*/, '') ?? ''; return !!document.querySelector('${at}') })()`); return at }
 const press = async (h, heading, text) => h.tap({ in: await part(h, heading), text })
+/** The panel of somebody else stays until the page has followed the address. */
+const who = (h, { first_name }) => h.until(`${first_name} is not in the panel`, `document.querySelector('${PANEL} h2')?.textContent.includes(${JSON.stringify(first_name)})`)
 /** Another occupation, in the editor of the person. */
 async function work(h, occupation) {
   await h.tap({ in: `${PANEL} header`, text: 'Szerkesztés' }); await h.type('[role=dialog] input[placeholder^="pl. tanár"]', occupation)
@@ -47,10 +49,10 @@ async function editor(sample) {
   await h.tap('#rail a[href="#/tree"]'); await strip(h, 'A vázlatodba kerül'); await h.sees('[data-node]')
   await h.go(`#/tree/${gabor}`); await h.sees(PANEL); await h.see('tree', { shot: false })
   // `tap` presses with the mouse, so a button something else lies over, or that takes no clicks, does nothing.
-  const generations = () => h.run(`[...document.querySelectorAll('.tree-bar [role=group] .tabular-nums')].map(e => +e.textContent)`), [up, down] = await generations()
-  await h.tap('[aria-label="Ősök: egy nemzedékkel kevesebb"]'); await h.tap('[aria-label="Leszármazottak: egy nemzedékkel több"]')
-  check(`${await generations()}` === `${[up - 1, down + 1]}`, 'the buttons for the generations do nothing')
-  await h.tap('[aria-label="Ősök: egy nemzedékkel több"]'); await h.tap('[aria-label="Leszármazottak: egy nemzedékkel kevesebb"]')
+  const generations = () => h.run(`[...document.querySelectorAll('.tree-bar [role=group] .tabular-nums')].map(e => +e.textContent)`), [up, down, side] = await generations()
+  await h.tap('[aria-label="Ősök: egy nemzedékkel kevesebb"]'); await h.tap('[aria-label="Leszármazottak: egy nemzedékkel több"]'); await h.tap('[aria-label="Oldalágak: távolabbi rokonok is"]')
+  await h.until('the buttons for the generations and the side branches do nothing', `[...document.querySelectorAll('.tree-bar [role=group] .tabular-nums')].map(e => +e.textContent).join() === '${[up - 1, down + 1, side + 1]}'`)
+  await h.tap('[aria-label="Ősök: egy nemzedékkel több"]'); await h.tap('[aria-label="Leszármazottak: egy nemzedékkel kevesebb"]'); await h.tap('[aria-label="Oldalágak: csak közelebbi rokonok"]')
 
   steps.editor = 'somebody is changed'
   await work(h, 'méhész'); await strip(h, 'A vázlatodban egy változás van')
@@ -63,14 +65,14 @@ async function editor(sample) {
   await h.until('the child is not in the panel', `document.querySelector('${PANEL}').textContent.includes('Hajnalka')`)
 
   steps.editor = 'a marriage'
-  await h.go(`#/person/${single.id}`); await h.sees(PANEL); await press(h, 'Kapcsolatok', 'Szerkesztés'); await press(h, 'Kapcsolatok', '+ Házastárs'); await newPerson(h, 'Lázár', 'Tollas')
+  await h.go(`#/person/${single.id}`); await who(h, single); await press(h, 'Kapcsolatok', 'Szerkesztés'); await press(h, 'Kapcsolatok', '+ Házastárs'); await newPerson(h, 'Lázár', 'Tollas')
   await press(h, 'Kapcsolatok', '+ házassági adatok'); await h.type(`${PANEL} input[placeholder="Házasság éve"]`, '1931'); await press(h, 'Kapcsolatok', 'Mentés')
   await h.until('the marriage is not in the panel', `/Házasság: 1931/.test(document.querySelector('${PANEL}').textContent)`)
   await press(h, 'Kapcsolatok', 'Kész')
   await h.until('the changed are not marked in the list', `document.querySelectorAll('main [data-person] .ui-tag, main [data-person]').length > 0 && [...document.querySelectorAll('main li')].filter(e => e.textContent.includes('a vázlatodban')).length >= 4`)
   await h.see('people')
-  await h.go(`#/tree/${gabor}`); await h.sees('[data-changed]')
-  check(await h.run(`getComputedStyle(document.querySelector('.tree-print[aria-pressed=true]')).boxShadow !== 'none'`), 'the chosen one is not marked in the tree')
+  await h.go(`#/tree/${gabor}`); await who(h, before); await h.sees('[data-changed]')
+  await h.until('the chosen one is not marked in the tree', `getComputedStyle(document.querySelector('.tree-print[aria-pressed=true]')).boxShadow !== 'none'`)
   await h.see('draft')
 
   steps.editor = 'a document from the panel'
@@ -84,10 +86,10 @@ async function editor(sample) {
   const parentsOf = id => relations.filter(r => r.type === 'parent' && r.person_b_id === id).map(r => r.person_a_id), old = people.find(p => p.first_name && !parentsOf(p.id).length && relations.some(r => r.type === 'parent' && parentsOf(r.person_a_id).includes(p.id)))
   const grandchild = people.find(p => p.id === relations.find(r => r.type === 'parent' && parentsOf(r.person_a_id).includes(old.id)).person_b_id)
   h.expect('/api/relations')
-  await h.go(`#/person/${old.id}`); await h.until('somebody else is in the panel', `document.querySelector('${PANEL} h2')?.textContent.includes(${JSON.stringify(old.first_name)})`)
+  await h.go(`#/person/${old.id}`); await who(h, old)
   await press(h, 'Kapcsolatok', 'Szerkesztés'); await press(h, 'Kapcsolatok', '+ Szülő'); await h.type('.picker-scrim input', grandchild.name); await h.tap('.picker-scrim .overflow-y-auto button')
   await h.until('nobody says why', `document.querySelector('.toasts')?.textContent.includes('Így nem lehetnek rokonok')`)
-  await h.go(`#/tree/${gabor}`); await h.until('Gábor is not in the panel', `document.querySelector('${PANEL} h2')?.textContent.includes('Gábor')`)
+  await h.go(`#/tree/${gabor}`); await who(h, before)
 
   steps.editor = 'the shared tree'
   await h.tap({ in: '[data-strip]', text: 'A közös fa' }); await strip(h, 'Ezt a fát látja mindenki'); await h.sees(PANEL)
@@ -99,6 +101,7 @@ async function editor(sample) {
   await h.tap({ in: '[data-strip]', text: 'Mi változott?' }); await h.sees('[data-change]')
   await h.until('the draft does not tell both occupations', holds('main', 'méhész;\nharangozó, falusi templom, 1931 –'))
   const row = await h.run(`[...document.querySelectorAll('[data-change]')].find(e => e.textContent.includes('méhész')).dataset.change`)
+  await h.page.idle()      // the draft gets another number, and a portrait of the old one that still loads would come back refused
   await h.tap(`[data-change="${row}"] [data-undo]:enabled`); await h.gone(`[data-change="${row}"]`)
   await h.go(`#/tree/${gabor}`); await h.until('the undone change is still in the panel', `document.querySelector('${PANEL}') && !document.querySelector('${PANEL}').textContent.includes('méhész') && document.querySelector('${PANEL}').textContent.includes('Hajnalka')`)
 
@@ -132,7 +135,7 @@ async function administrator(sample) {
   steps.administrator = 'two people who are one'
   // Whoever stands in the panel stays. From the end of the list: the viewer looks at the first ones of this hub meanwhile.
   const [one, other] = (await ask(h, '/persons')).filter(p => p.first_name && !p.is_placeholder).slice(-2)
-  await h.go(`#/person/${one.id}`); await h.until('somebody else is in the panel', `document.querySelector('${PANEL} h2')?.textContent.includes(${JSON.stringify(one.first_name)})`)
+  await h.go(`#/person/${one.id}`); await who(h, one)
   await h.tap({ in: PANEL, text: 'Összevonás másik személlyel' }); await h.type('.picker-scrim input', other.name); await h.tap('.picker-scrim .overflow-y-auto button')
   await h.tap({ in: `${PANEL} .z-50`, text: 'Összevon' }); await h.gone(`${PANEL} .z-50`); await h.sees(PANEL)
   const left = (await ask(h, '/persons')).map(p => p.id)
@@ -146,11 +149,11 @@ async function administrator(sample) {
 }
 
 async function viewer(sample) {
-  const h = await enter(sample, 'viewer'), people = await ask(h, '/persons'), some = people.filter(p => !p.is_placeholder).slice(0, 12)
+  const h = await enter(sample, 'viewer'), people = await ask(h, '/persons'), some = people.filter(p => p.first_name && !p.is_placeholder).slice(0, 12)
   steps.viewer = 'nothing to edit with'
   await h.tap('#rail a[href="#/tree"]'); await h.sees('[data-node]'); await h.gone('[data-strip]')
-  for (const { id } of some) {
-    await h.go(`#/${id % 2 ? 'tree' : 'person'}/${id}`); await h.sees(PANEL)
+  for (const { id, first_name } of some) {
+    await h.go(`#/${id % 2 ? 'tree' : 'person'}/${id}`); await who(h, { first_name })
     for (const tab of ['Bio', 'Események', 'Dokumentumok', 'Megjegyzések']) {
       await h.tap({ in: '.person-tabs', text: tab }); await h.page.idle(100)
       const found = await controls(h); if (found.length) fail('viewer', `can edit on ${tab} of ${id}: ${found.join(', ')}`)

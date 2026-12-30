@@ -1,5 +1,5 @@
 /** The only place in the hub's page that knows URLs. */
-import type { Alike, AppKey, AllEvents, AllPhotos, Change, Choice, Contribution, Decided, Draft, CodeEntry, FamilyCode, Found, Gatherings, HistoryPage, Home, Invited, KnownPlace, KnownValue, Me, Members, OneEvent, OnePerson, OnePhoto, OneProposal, PersonField, Role, Said, Scanned, Sent, SentVerdict, Sight, Told, Upload, WaitingPage, WholeTree, HidingPage } from './types'
+import type { Alike, AppKey, AllEvents, AllPhotos, Change, Choice, Contribution, Decided, Draft, CodeEntry, FamilyCode, Found, Gatherings, HistoryPage, Home, Invited, KnownPlace, KnownValue, Me, Members, OneEvent, OnePerson, OnePhoto, OneProposal, PersonFields, Role, Said, Scanned, Sent, SentVerdict, Sight, Told, Upload, WaitingPage, WholeTree, HidingPage } from './types'
 
 /** `status` 0 means that no answer came at all. `wait` is in how many seconds it may be tried again. */
 export class ApiError extends Error {
@@ -12,6 +12,8 @@ export class ApiError extends Error {
 
 /** The sentences of hub/drafts.py that the page has something better to say about. */
 export const DRAFT_FROZEN = 'The draft is submitted and cannot be changed', OTHER_TREE = 'The tree is another one now, load it again'
+export const PASSWORD_WRONG = 'The present password is wrong'
+export const PERSON_SET = 'You are somebody in the tree already. Only an administrator can change it'
 
 async function ask<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let response: Response
@@ -70,8 +72,10 @@ export const api = {
   scanned: (token: string) => ask<Scanned>('/family/look', 'POST', { token }),
   joinFamily: (token: string, name: string, password: string) => ask<Me>('/family/join', 'POST', { token, name, password }),
   /** Only for whoever came in with the link for a new one: all others are asked for the present one. */
-  choosePassword: (password: string) => ask<void>('/session/password', 'PUT', { current: '', new: password }),
-  sayWhoIAm: (person_id: number | null) => ask<void>('/session/person', 'PUT', { person_id }),
+  /** Without the present one only after a forgotten password. */
+  choosePassword: (password: string, current = '') => ask<void>('/session/password', 'PUT', { current, new: password }),
+  /** `project` is the tree the number was read from: that of an editor can be their draft. */
+  sayWhoIAm: (project: string, person_id: number) => ask<void>(`/session/person?${inTree(project)}`, 'PUT', { person_id }),
   rename: (name: string, password: string) => ask<void>('/session/name', 'PUT', { name, ...password ? { password } : {} }),
 
   home: (today: string) => ask<Home>(`/home?${new URLSearchParams({ today })}`),
@@ -88,7 +92,7 @@ export const api = {
   places: (project: string) => ask<KnownPlace[]>(`/places?${inTree(project)}`),
   fieldValues: (project: string) => ask<Record<string, KnownValue[]>>(`/field-values?${inTree(project)}`),
   /** Into the draft of an editor, into the tree of an administrator. */
-  changePerson: (project: string, id: number, fields: Partial<Record<PersonField, string | null>>) => ask<unknown>(`/persons/${id}?${inTree(project)}`, 'PATCH', fields),
+  changePerson: (project: string, id: number, fields: PersonFields) => ask<unknown>(`/persons/${id}?${inTree(project)}`, 'PATCH', fields),
   /** `box` in pixels of the photo: somebody whose face nobody has found. */
   addFace: (project: string, photo: number, box: number[], person_id: number) => ask<unknown>(`/images/${photo}/faces?${inTree(project)}`, 'POST', { box, person_id }),
   nameFace: (project: string, face: number, person_id: number) => ask<unknown>(`/faces/${face}/person?${inTree(project)}`, 'PUT', { person_id }),

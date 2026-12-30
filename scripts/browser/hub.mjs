@@ -74,11 +74,11 @@ const TRIES = {
     const h = await visit(hub.address, '/', phone, 'styles'); h.expect(NOT_IN)
     await h.signIn(hub.admin, hub.password); await h.sees({ text: 'Szia, Eszter!' }); await h.sees({ text: 'Újdonságok' })
     // Every style, dark and light: the arrangement stays, the texts can be read.
-    if (phone) await h.tap({ text: 'Továbbiak' }); else await h.tap({ text: 'Megjelenés és nyelv' })
+    if (phone) await h.tap({ text: 'Továbbiak' }); else await h.tap({ text: 'Beállítások' })
     for (const look of ['Album', 'Ágak', 'Alap']) for (const mode of ['Sötét', 'Világos']) {
       await h.tap({ text: look }); await h.tap({ text: mode }); await h.see(`settings-${look}-${mode}`, { shot: look === 'Alap' })
       await h.escape(); await h.gone('[role=dialog]'); await h.see(`home-${look}-${mode}`, { shot: mode === 'Sötét' })
-      if (phone) await h.tap({ text: 'Továbbiak' }); else await h.tap({ text: 'Megjelenés és nyelv' })
+      if (phone) await h.tap({ text: 'Továbbiak' }); else await h.tap({ text: 'Beállítások' })
     }
     await h.tap({ text: 'English' }); await h.sees({ text: 'Style' }); await h.see('english'); await h.escape(); await h.sees({ text: 'Hello Eszter!' })
     if (!phone) {
@@ -152,7 +152,7 @@ const TRIES = {
     await passwords('három kis malac', 'három kis farkas'); await editor.sees({ text: 'A két jelszó nem egyezik.' }); await editor.see('differs')
     await passwords('jelszojelszo', 'jelszojelszo'); await editor.sees({ text: 'Ezt túl könnyű kitalálni' })
     await editor.type('input[name=username]', hub.admin); await passwords('három kis malac', 'három kis malac'); await editor.sees({ text: 'Ez a név nem használható' })
-    await editor.type('input[name=username]', bela); await editor.tap({ text: 'Elfogadom a meghívót' }); await editor.sees({ text: `Szia, ${bela}!` }); await editor.sees({ text: 'Újdonságok' })
+    await editor.type('input[name=username]', bela); await editor.tap({ text: 'Elfogadom a meghívót' }); await editor.tap({ text: 'Majd később' }); await editor.sees({ text: `Szia, ${bela}!` }); await editor.sees({ text: 'Újdonságok' })
     if (await editor.run('location.pathname + location.hash') !== '/') fail(editor.where, 'the invitation stays in the address')
     const used = await visit(hub.address, join, phone, 'used invitation'); used.expect('/api/invitations/look'); await used.sees({ text: 'Ez a meghívó már nem érvényes' })
     // A role counts at once; signing out everywhere too.
@@ -170,10 +170,11 @@ const TRIES = {
 
   async empty(_, phone) {
     const hub = await emptyHub
-    const h = await visit(hub.address, '/', phone, 'empty'); h.expect(NOT_IN, '/api/home', '/api/review')
-    await h.signIn(hub.admin, hub.password); await h.sees({ text: 'Itt még nincs semmi' }); await h.see('home')
-    await h.go('#/members'); await h.sees({ text: 'Rajtad kívül még senki' }); await h.see('members')
-    await h.tap({ text: 'Meghívok valakit' }); await h.type('input[name=invited]', 'Valaki'); h.expect('/api/admin/invitations'); await h.tap({ text: 'Elkészítem a linket' }); await h.sees({ text: 'A hubon még nincs családfa' })
+    const h = await visit(hub.address, '/', phone, 'empty'); h.expect(NOT_IN)
+    // Every address leads to the three steps until there is a tree; hub_empty.mjs goes through them.
+    const steps = async () => { await h.sees('[data-step="1"][aria-current=step]'); await h.sees({ text: 'Kérj egy kapcsolati kódot' }) }
+    await h.signIn(hub.admin, hub.password); await h.sees(HOME); await steps(); await h.see('home')
+    await h.go('#/members'); await h.reload(); await steps(); await h.see('members')
   },
 }
 

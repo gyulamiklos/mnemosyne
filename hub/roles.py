@@ -37,7 +37,7 @@ OWN: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/api/session"): READERS,
     ("DELETE", "/api/session"): READERS,
     ("PUT", "/api/session/password"): READERS,
-    ("PUT", "/api/session/person"): frozenset({VIEWER, NEWCOMER}),
+    ("PUT", "/api/session/person"): READERS,
     ("PUT", "/api/session/name"): READERS,
     ("POST", "/api/invitations/look"): _only(ANYBODY),
     ("POST", "/api/invitations/accept"): _only(ANYBODY),

@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from 'react'
+import { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Avatar, Button, Dialog, EmptyState, Field, Icon, IconButton, Input, Menu, PageHeader, SearchField, Segmented, Select, Tag, Toolbar } from '../ui'
 import { LineKeyRow, LineLetters, RingAvatar, useLines } from '../lineMarks'
@@ -169,6 +169,27 @@ function computeGroups(persons: PersonFull[], relations: Relation[]): FamilyGrou
   }
   // Skip single-person groups — they appear only in "All"
   return groups.filter(g => g.persons.length >= 2).sort((a, b) => b.persons.length - a.persons.length)
+}
+
+const GROUP_NAMES = 'mnemosyne_group_names'
+
+/** The names given to the groups, by project: a group is known by the id of a person, and ids start from 1 in every project. */
+function storedGroupNames(): Record<string, unknown> {
+  try { return Object(JSON.parse(localStorage.getItem(GROUP_NAMES) ?? '{}')) }
+  catch { return {} }
+}
+
+/**
+ * The names in one project. They used to stand in the same object without a project; those go to the
+ * first one that asks, in a single write, so they are never in two projects or in none.
+ */
+function groupNamesOf(project: string): Record<string, string> {
+  const stored = Object.entries(storedGroupNames())
+  const old = Object.fromEntries(stored.filter(([, value]) => typeof value === 'string')) as Record<string, string>
+  const byProject = Object.fromEntries(stored.filter(([, value]) => typeof value !== 'string')) as Record<string, Record<string, string>>
+  const names = { ...byProject[project], ...old }
+  if (Object.keys(old).length) localStorage.setItem(GROUP_NAMES, JSON.stringify({ ...byProject, [project]: names }))
+  return names
 }
 
 // ── FamilyDropdown ────────────────────────────────────────────────────────────
@@ -407,10 +428,10 @@ export default function FamilyTreeTab({
     } catch { return null }
   })
   const [rollingBack, setRollingBack] = useState(false)
-  const [groupNames, setGroupNames] = useState<Record<string, string>>(() => {
-    try { return JSON.parse(localStorage.getItem('mnemosyne_group_names') ?? '{}') }
-    catch { return {} }
-  })
+  const { data: projects } = useQuery({ queryKey: ['projects'], queryFn: api.project.list, staleTime: 10_000 })
+  const project = projects?.find(p => p.is_active)?.id
+  const [groupNames, setGroupNames] = useState<Record<string, string>>({})
+  useLayoutEffect(() => setGroupNames(project ? groupNamesOf(project) : {}), [project])
   const [ownId, setOwnId] = useState<number | null>(null)
   const [selectedId, setSelectedId] = onPerson ? [personId, onPerson] : [ownId, setOwnId]
 
@@ -485,9 +506,10 @@ export default function FamilyTreeTab({
   const selected = persons.find(p => p.id === selectedId && !p.is_placeholder) ?? null
 
   function renameGroup(key: string, name: string) {
-    const next = { ...groupNames, [key]: name }
+    if (!project) return
+    const next = { ...groupNamesOf(project), [key]: name }
     setGroupNames(next)
-    localStorage.setItem('mnemosyne_group_names', JSON.stringify(next))
+    localStorage.setItem(GROUP_NAMES, JSON.stringify({ ...storedGroupNames(), [project]: next }))
   }
 
   const unlinkedCount = persons.filter(p => !linkedIds.has(p.id)).length

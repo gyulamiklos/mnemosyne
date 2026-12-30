@@ -20,7 +20,7 @@ import { HubFrame } from './HubFrame'
 import { Join } from './Join'
 import { Later } from './Later'
 import { BRAND } from './Mark'
-import { LeaveSheet, MenuSheet, NameSheet, SettingsSheet, useOtherMode } from './Menu'
+import { LeaveSheet, MenuSheet, NameSheet, PasswordSheet, SettingsSheet, useOtherMode } from './Menu'
 import { InviteSheet, Members, MemberSheet } from './Members'
 import { ChooseAnother } from './NewPassword'
 import { Portrait, useNameOf } from './people'
@@ -47,7 +47,7 @@ const DESK: Screen[] = ['tree', 'people', 'person', 'photos', 'events', 'event',
 /** What is on photos; and what takes seeing everything. */
 const PICTURES: Screen[] = ['photos', 'events', 'event', 'connections'], ALL: Screen[] = ['documents']
 /** What a hub without a tree has: the way to the first one, and the menu. */
-const TREELESS: Screen[] = ['home', 'settle'], TREELESS_OVER: Overlay[] = ['menu', 'settings', 'leave', 'name']
+const TREELESS: Screen[] = ['home', 'settle'], TREELESS_OVER: Overlay[] = ['menu', 'settings', 'leave', 'name', 'password']
 
 export function App() {
   // Esc does what the back button does. The pieces that need the key themselves have taken it by then.
@@ -86,7 +86,7 @@ function Inside() {
   const { own } = useWork(), bar = !!own?.count && own.state !== 'submitted' && screen !== 'draft' && !(wide && onDesk(screen) && me.role === 'editor')
   const mine = home?.me, name = mine ? nameOf(mine) : me.name
   const later = (place: { icon: Parameters<typeof Later>[0]['icon']; label: string }) => <Later icon={place.icon} title={place.label} />
-  const here = screen === 'home' ? null : [places.tree, places.people, places.photos, places.events, places.documents, places.connections, ...work].find(p => p.here)?.label
+  const here = screen === 'home' ? null : [places.tree, places.people, places.photos, places.events, places.documents, places.connections, ...work, places.connect].find(p => p?.here)?.label
   const page = (): ReactNode => {
     if (wide && onDesk(screen)) {
       const title = here ?? BRAND
@@ -104,7 +104,7 @@ function Inside() {
       case 'connections': return later(places.connections)
       // An address somebody has kept shows nothing that their role has no use for.
       case 'draft': case 'review': case 'history': case 'send': case 'settle': case 'members': {
-        if (!work.some(p => p.to === (screen === 'history' ? 'review' : screen))) return <Home />
+        if (screen === 'settle' ? !places.connect : !work.some(p => p.to === (screen === 'history' ? 'review' : screen))) return <Home />
         return screen === 'members' ? <Members /> : screen === 'send' ? <SendPage /> : screen === 'settle' ? <Settle /> : screen === 'draft' ? <DraftPage /> : screen === 'history' ? <History /> : id ? <ReviewOne /> : <ReviewList />
       }
       default: return <Home />
@@ -132,7 +132,8 @@ function Inside() {
       case 'member': return me.role === 'administrator' && <MemberSheet key={value} id={value} onClose={close} />
       case 'code': return me.role === 'administrator' && <CodeSheet key={value} value={value} onClose={close} />
       case 'name': return <NameSheet onClose={close} />
-      case 'myself': return !may.edit && me.person_id == null && <MyselfSheet onClose={close} />
+      case 'password': return may.password && <PasswordSheet onClose={close} />
+      case 'myself': return <MyselfSheet onClose={close} />
       case 'gathering': return me.role === 'administrator' && <GatheringSheet key={value} value={value} onClose={close} />
       default: return null
     }

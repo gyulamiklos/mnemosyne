@@ -143,6 +143,8 @@ export interface OnePerson {
 /** What somebody may write into the tree on a phone. */
 export const PERSON_FIELDS = ['last_name', 'first_name', 'nickname', 'birth_date', 'birth_place', 'death_date', 'death_place', 'occupation'] as const
 export type PersonField = typeof PERSON_FIELDS[number]
+/** What is sent of somebody: the fields that changed, and a list of occupations or schools as a whole. */
+export type PersonFields = Partial<Record<PersonField, string | null>> & { occupations?: Position[]; educations?: Position[] }
 export interface Change { id: string; kind: string; number: number | null; action: string; field?: string | null }
 export interface KnownPlace { value: string; key: string; count: number; is_settlement: boolean }
 export interface KnownValue { value: string; key: string; count: number; is_part: boolean }

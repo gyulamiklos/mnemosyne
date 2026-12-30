@@ -61,6 +61,8 @@ export default function Desk() {
       openTree(shown, host, same)
       before.current = { shown, draft: !!hasDraft, client }
     }
+    // The calls follow the first change of a draft before this page has heard of it. Drawn again meanwhile, it would lead them back.
+    if (was?.shown === shown) { openTree(treeNow(), host, true); before.current = { ...was, draft: !!hasDraft }; return }
     if (was && !other) return change(was.client)
     // The draft was begun elsewhere, by a photo or on the phone: the page and what is open on it go on in there.
     if (was && !was.draft && hasDraft && was.shown === live) { change(was.client, true); void was.client.invalidateQueries(); return }

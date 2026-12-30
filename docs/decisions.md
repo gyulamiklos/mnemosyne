@@ -2,12 +2,67 @@
 
 One entry per lasting decision, newest first. A changed decision is edited in place (with the date of the change), not duplicated. Older decisions live in `docs/development.md` and `CLAUDE.md`, next to the code they explain; this log starts in 2026-11.
 
+## 2026-12-30 · Nobody private is on the saved picture of the tree (the user's decision)
+- **Decision:** a private person is left out of the PNG of the tree. Where one of them links two others who would otherwise not hang together, a question mark stands in their place. The screen shows them as before.
+- **Mine:** everybody else keeps their place, so there can be a gap; the export window says in one sentence that somebody was left out, only when that is so. The PNG of the kinship window is as before.
+- **Undo:** `withoutPrivate` in `frontend/src/treePicture.ts`.
+- **Affects:** `TreeView.tsx`, `TreeExportModal.tsx`, `treePicture.ts`, `scripts/browser/tree_controls.mjs`.
+
+## 2026-12-29 · Sending photos comes first in the hub's menu, connecting the desktop app is in the settings
+- **The user's decision:** *Send photos* is the first row under *Working together*. *Sync* leaves the menu, is called *Connect the desktop app* (*Asztali app összekötése*) and stands in the settings. It is in the menu only while something waits to be settled, and on a hub without a tree for the administrator.
+- **Why:** a relative took *hub, code, sync* for something one has to understand before sending photos.
+- **Decision (approved by the user, 2026-12-30):** the settings are called *Settings* (*Beállítások*) instead of *Look and language*.
+- **Undo:** `hub.set.title`, and the desktop app's texts that name it.
+- **Decision (approved by the user, 2026-12-30):** while an upload waits, the row in the menu is called *Settle the upload*, like its page.
+- **Undo:** the last row of `work` in `frontend/src/hub/places.ts`.
+- **Decision (approved by the user, 2026-12-30):** on a phone's first page the button to send photos stands second, under the button of the tree, which stays the main one.
+- **Undo:** `send` in `frontend/src/hub/Home.tsx`.
+- **Affects:** `places.ts`, `Menu.tsx`, `App.tsx`, `Settle.tsx` and `Home.tsx` in `frontend/src/hub/`, `hubTab.*` and `home.needsKey` in the dictionaries.
+
+## 2026-12-29 · Editors and administrators say who they are in the tree
+- **The user's decision:** they are asked too, and their choice counts at once, without approval. An administrator can change it on *Members*. A person who is somebody else's already is refused, and the page sends them to an administrator.
+- **From the plan of the run:** the choice is made once; every later change is an administrator's, so neither a slip nor a stolen session makes somebody another person.
+- **Added 2026-12-30:** *Settings → You in the tree* shows who one is and asks whoever has not said it. If a person was taken while an invitation for them was open, whoever accepts it is asked who they are.
+- **Decision (approved by the user, 2026-12-30):** this holds also when the chosen person was deleted from the tree since.
+- **Why:** an editor could otherwise delete their person to become somebody else.
+- **Undo:** `choose_person` in `hub/accounts.py`.
+- **Decision (approved by the user, 2026-12-30):** on a phone the title over the tree says only *Family tree* while the reader is nobody.
+- **Why:** with a name there, the person in the middle looks like the reader.
+- **Undo:** `const title` in `frontend/src/hub/Tree.tsx`.
+- **Affects:** `hub/accounts.py`, `hub/app.py`, `hub/roles.py`, `docs/hub-access.md`, `Family.tsx`, `Join.tsx`, `Home.tsx` and `Tree.tsx` in `frontend/src/hub/`.
+
+## 2026-12-29 · Side branches and the whole tree at a computer
+- **The user's decision:** a stepper for side branches beside *Ancestors* and *Descendants*, and one button for the whole tree; the tree opens as before.
+- **Decision (approved by the user, 2026-12-30):** the steppers are hidden while the whole tree is shown; the wheel zooms around the pointer and the buttons around the chosen person; the key of the lines is hidden where it does not fit beside the bar, as in a window of 1024 px.
+- **Why:** the steppers count nothing in the whole tree; zooming around the middle of a large tree led into empty space; the longer bar pushed the key onto a row of its own over the tree.
+- **Undo:** `!whole` in `TreeTools`, `zoomBy` and `zoomStep`, and `@min-[1170px]:flex`, all in `TreeView.tsx`.
+- **Affects:** `TreeView.tsx`, `TreeExportModal.tsx`, `scripts/browser/tree_controls.mjs`.
+
+## 2026-12-29 · Side branches of the tree go as far down as they go up
+- **The user's decision:** the tree opens as before; the whole tree is every blood relative and their husbands and wives, not the parents of those who married in.
+- **Decision (approved by the user, 2026-12-30):** level 1 is brothers and sisters only, 2 adds nephews, nieces, aunts, uncles and first cousins, 3 adds their children, great-aunts, great-uncles and second cousins.
+- **Why:** nephews at level 1 would change the tree as it opens.
+- **Undo:** the depth given to `follow` in `bloodRelatives`, and the sums in `layouts.mjs`.
+- **Affects:** `treePeople.ts`, `branchLayout.ts`, `scripts/browser/layouts.mjs`.
+
+## 2026-12-29 · A commit runs the tests of its files, GitHub runs all (the user's decision)
+- **Decision:** the pre-commit hook runs the build and only the tests that belong to the changed files; every pull request and `main` run the whole set on four machines, and no release waits for it.
+- **Why:** every commit waited over ten minutes.
+- **How the tests are chosen:** from what the tests and all they reach import, start or read, in favour of too many. A change to `hub/` or `backend/` therefore still runs most of them.
+- **The cost:** a wrong choice shows only on GitHub, so look at the *Tests* run before merging.
+- **Affects:** `scripts/run_tests.py`, `scripts/test_times.json`, `scripts/check.sh`, `.github/workflows/tests.yml`.
+
 ## 2026-12-29 · A release does not wait for macOS (the user's decision)
 - **Decision:** Windows and Linux are published when they are built, and the Mac bundle is added to the same release when GitHub has a runner for it.
 - **Why:** without a macOS runner within 15 minutes nothing was published for anybody, which was most merges of two days.
 - **Mine:** build numbers start above 100, because the repository began anew and installed apps would take a lower number of the same day for an older build.
 - **The cost:** a release can be without a Mac file for a while, and a run without a runner still ends as failed.
 - **Affects:** `.github/workflows/build.yml` and `bundle.yml`.
+
+## 2026-12-29 · The README is a page for visitors (the user's decision)
+- **Decision:** `README.md` stays one page with pictures. What a feature does for the user is in `docs/user-guide.md`, how it works and why in `docs/development.md`. The pictures show the invented family only, and `scripts/browser/readme_shots.mjs` takes them.
+- **Why:** people who do not work on the code look at the repository too, and nearly all of the README was for developers.
+- **Affects:** `README.md`, `docs/`, `CLAUDE.md` → *Where things are documented*.
 
 ## 2026-12-29 · One shared link that lets in editors (the wish: the user's; how: awaiting the user's approval)
 - **Decision:** a family code can be for editors. Whoever opens it chooses a name and a password and is an editor at once, without a personal invitation.

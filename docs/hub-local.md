@@ -59,9 +59,9 @@ Ha a router új címet ad a gépnek, a régi linkek nem nyílnak meg. Állíts b
 
 Akinek saját Mnemosyne-je van, abból is küldhet a közös fába. Szerkesztőnek vagy adminisztrátornak kell lennie a hubon.
 
-1. A hub oldalán: **Szinkronizálás** → **Kódot kérek**. A kód csak egyszer látható, és csak az övé.
+1. A hub oldalán: **Beállítások** → **Asztali app összekötése** → **Kódot kérek**. A kód csak egyszer látható, és csak az övé.
 2. A saját alkalmazásában a **Családi hub** lapon beilleszti a kódot, kiválasztja, mit küld, átnézi, és elküldi.
-3. A hub **Szinkronizálás** oldalán eldönti a kérdéses dolgokat: ugyanaz az ember-e két hasonló nevű, melyik dátum a jó, kihez tartozik, akinek nincs kapcsolata.
+3. A hubon, **A feltöltés rendezése** oldalon eldönti a kérdéses dolgokat: ugyanaz az ember-e két hasonló nevű, melyik dátum a jó, kihez tartozik, akinek nincs kapcsolata.
 4. **Beküldi**, és az adminisztrátor átnézi. Az adminisztrátor saját feltöltése azonnal bekerül.
 
 A feltöltés semmit sem töröl a hubról. Ha később újra küld, csak az új dolgok jönnek.

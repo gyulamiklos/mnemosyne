@@ -104,7 +104,8 @@ function Shown({ family }: { family: Family }) {
       </span>
     )
   }, [person, whole.tree, changes, nameOrder, t])
-  const title = t('hub.tree.of', { name: name(root) })
+  // Whoever has not said who they are must not take the person it begins with for themselves.
+  const title = root === start && whole.me == null ? t('hub.nav.tree') : t('hub.tree.of', { name: name(root) })
   const handleLabel = useCallback((h: Toggle, n: TreeNode) => t(`hub.tree.${h.branch}.${h.open ? 'close' : 'open'}`, { name: name(n.id), n: h.count }), [t, name])
   const label = useCallback((n: number) => [name(n), yearsOf(person.get(n)!)].filter(Boolean).join(', '), [name, person])
   const familyName = useCallback((n: number) => person.get(n)?.last_name, [person])

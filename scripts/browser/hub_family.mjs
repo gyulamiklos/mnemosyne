@@ -34,7 +34,7 @@ async function journey(sample, size) {
   check(mine && asked, 'the sample has too few living people')
   const toMembers = async () => { await a.go('#/home'); await a.go('#/members'); await a.sees({ in: 'main', text: 'Kód a családnak' }) }
   const SECRET = 'öt kedves lámpás'
-  const settings = h => h.tap(phone ? 'header button[aria-label="Továbbiak"]' : { text: 'Megjelenés és nyelv' })
+  const settings = h => h.tap(phone ? 'header button[aria-label="Továbbiak"]' : { text: 'Beállítások' })
 
   /** The two choices, the link and the sheet of paper. */
   const code = async (entry, name) => {
@@ -140,7 +140,7 @@ async function journey(sample, size) {
   check(await a.run(`document.querySelector('[role=dialog] [data-warning]')?.textContent.includes('jóváhagyásod nélkül')`), 'nothing says that they edit without a review'); await a.see('code-new-editors')
   await a.type('[name=code]', 'Szerkesztők'); await a.tap(inside('Elkészítem a kódot')); await a.sees('[name=link]'); await a.sees(inside('Aki megnyitja, felhasználónevet és jelszót választ, és azonnal szerkesztő lesz.')); await a.see('code-ready-editors')
   const third = (await a.run(`document.querySelector('[name=link]').value`)).replace(sample.address, ''); await a.tap(inside('Kész')); await a.gone('[role=dialog]')
-  const edit = await join_(third, 'Edit', 'Belépek'); await edit.sees({ text: 'Szia, ' }); await edit.see('editor-home')
+  const edit = await join_(third, 'Edit', 'Belépek'); await edit.sees({ text: 'Ki vagy a családfában?' }); await edit.tap({ text: 'Majd később' }); await edit.sees({ text: 'Szia, ' }); await edit.see('editor-home')
   { const me = (await ask(edit, '/session')).said; check(me.role === 'editor' && me.publishes, `came in as ${JSON.stringify(me)}`) }
   await toMembers(); await a.tap(main('Szerkesztők')); await a.sees(inside('Edit')); await a.see('code-editors'); await a.back()
 

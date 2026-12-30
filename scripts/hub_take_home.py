@@ -68,6 +68,9 @@ def main() -> None:
         invited = there("/api/admin/invitations", {"name": EDITOR, "role": "editor", "person_id": None})
         editor = Browser(address)
         editor("/api/invitations/accept", {"token": invited["path"].partition("#")[2], "name": EDITOR, "password": PASSWORD})
+        # Reviewed: whoever is new publishes their own changes.
+        account = next(m["id"] for m in there("/api/admin/members")["accounts"] if m["name"] == EDITOR)
+        there(f"/api/admin/members/{account}/publishes", {"publishes": False}, "PUT")
 
         with closing(sqlite3.connect(project / "photo_organizer.db")) as db:
             ids = {first: number for number, first in db.execute("SELECT id, first_name FROM persons")}
@@ -104,6 +107,10 @@ def main() -> None:
         with closing(sqlite3.connect(project / "photo_organizer.db", timeout=20)) as db, db:
             photo = db.execute("INSERT INTO images (stable_id, path, mtime, scan_status) VALUES (?, ?, 1, 'done')",
                                ("22222222-0000-4000-8000-000000000001", str(sled))).lastrowid
+            # With Jonas on it: a photo of nobody stays at home, and its event with it.
+            db.execute("INSERT INTO faces (image_id, bbox_json, embedding, det_score, cluster_id) VALUES "
+                       "(?, '[1,1,20,20]', ?, 0.9, (SELECT id FROM clusters WHERE person_id = ?))",
+                       (photo, sample_family._embedding(photo), ids["Jonas"]))
         ride = here("/api/events", {"title": "Szánkózás", "date": "1931-01", "person_id": ids["Jonas"]})["id"]
         here(f"/api/events/{ride}/images", {"image_id": photo})
 

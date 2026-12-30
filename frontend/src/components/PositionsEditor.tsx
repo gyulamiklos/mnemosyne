@@ -1,26 +1,14 @@
 /** The list of a person's occupations, or of their schools, in the person editor. A draft: nothing is written here. */
 import { useRef } from 'react'
 import { useT } from '../SettingsContext'
-import type { Position } from '../types'
+import { blankPosition, namelessPosition, type PositionDraft, type PositionKind } from '../positionDrafts'
 import { Button, Field, IconButton } from '../ui'
 import { FIELD } from '../ui/Field'
 import { DatePartPicker } from './DatePartPicker'
 import VocabInput from './VocabInput'
 
-export type PositionKind = 'occupation' | 'education'
-export type PositionDraft = Required<Record<keyof Position, string>> & { key: number }
-
-let last = 0
-const blank = (): PositionDraft => ({ key: ++last, what: '', place: '', date_from: '', date_to: '' })
-/** With nothing stored there is one empty entry to write in. */
-export const draftPositions = (said: Position[]): PositionDraft[] => said.length ? said.map(p => ({ ...blank(), ...p })) : [blank()]
-/** As they are sent: no empty entry and no empty part. */
-export const saidPositions = (draft: PositionDraft[]): Position[] => draft.map(({ key: _, ...p }) =>
-  Object.fromEntries(Object.entries(p).map(([part, text]) => [part, text.trim()]).filter(([, text]) => text)) as Position).filter(p => Object.keys(p).length)
-
 const wrongYear = (date: string) => !!date && !/^\d{4}$/.test(date.split('-')[0])
-const nameless = (p: PositionDraft) => !p.what.trim() && !p.place.trim() && !!(p.date_from || p.date_to)
-export const wrongPosition = (p: PositionDraft) => nameless(p) || wrongYear(p.date_from) || wrongYear(p.date_to)
+export const wrongPosition = (p: PositionDraft) => namelessPosition(p) || wrongYear(p.date_from) || wrongYear(p.date_to)
 
 export function PositionsEditor({ kind, draft, onChange, tried }: {
   kind: PositionKind
@@ -31,9 +19,9 @@ export function PositionsEditor({ kind, draft, onChange, tried }: {
 }) {
   const t = useT(), added = useRef(0)
   const set = (key: number, part: Partial<PositionDraft>) => onChange(draft.map(p => p.key === key ? { ...p, ...part } : p))
-  const add = () => { const one = blank(); added.current = one.key; onChange([...draft, one]) }
+  const add = () => { const one = blankPosition(); added.current = one.key; onChange([...draft, one]) }
   const up = (at: number) => onChange(draft.map((p, i) => i === at - 1 ? draft[at] : i === at ? draft[at - 1] : p))
-  const remove = (key: number) => { const left = draft.filter(p => p.key !== key); onChange(left.length ? left : [blank()]) }
+  const remove = (key: number) => { const left = draft.filter(p => p.key !== key); onChange(left.length ? left : [blankPosition()]) }
   const several = draft.length > 1
 
   const day = (p: PositionDraft, part: 'date_from' | 'date_to', label: string) => {
@@ -50,8 +38,8 @@ export function PositionsEditor({ kind, draft, onChange, tried }: {
         {draft.map((p, i) => (
           <li key={p.key} data-position={kind} className={`flex items-start gap-2 ${i ? 'border-t border-line pt-5' : ''}`}>
             <div className="grid min-w-0 flex-1 items-start gap-x-6 gap-y-3.5 md:grid-cols-2">
-              <div data-wrong={tried && nameless(p) || undefined}>
-                <Field label={t(`person.${kind}`)} error={tried && nameless(p) ? t('personEdit.nameless') : undefined}>
+              <div data-wrong={tried && namelessPosition(p) || undefined}>
+                <Field label={t(`person.${kind}`)} error={tried && namelessPosition(p) ? t('personEdit.nameless') : undefined}>
                   {ids => <VocabInput field={kind} ids={ids} value={p.what} onChange={what => set(p.key, { what })} autoFocus={added.current === p.key} placeholder={t(`person.${kind}Ph`)} className={FIELD} />}
                 </Field>
               </div>
